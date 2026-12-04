@@ -51,6 +51,15 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     await expect(dock.getByRole('button', { name: /Close Drawing/ })).toHaveCount(0);
   });
 
+  test('the divider beside an auto-sized palette is inert: no grip, no resize cursor', async ({ page }) => {
+    // The inert rule ties the orientation rules on specificity, so only its place in the sheet makes it win.
+    const divider = cad(page).locator('.dock-docked .splitter-divider[data-inert]');
+    await expect(divider).toHaveCount(1);
+    await expect(divider).not.toHaveAttribute('tabindex');
+    const look = await divider.evaluate((el) => ({ cursor: getComputedStyle(el).cursor, grip: getComputedStyle(el, '::before').backgroundImage }));
+    expect(look).toEqual({ cursor: 'default', grip: 'none' });
+  });
+
   test('a palette beside the drawing lays out vertically, a floating one horizontally', async ({ page }) => {
     const dock = cad(page);
     await expect(dock.getByRole('group', { name: 'Draw tools' })).toHaveClass(/cad-palette--vertical/);

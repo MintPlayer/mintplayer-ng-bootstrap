@@ -220,6 +220,23 @@ describe('a layout that changes only its weights (#474 gap 8)', () => {
   });
 });
 
+describe('a layout from outside, with debugLayoutIntegrity on', () => {
+  /*
+   * The gap 8 fix first ran the whole after-render pass when a layout arrived,
+   * before the front had rendered it: the integrity check read the old DOM,
+   * missed the new pane and threw, and the layout was never shown.
+   */
+  it('adopts a layout with a pane the old one did not have', async () => {
+    await mount();
+    dock.debugLayoutIntegrity = true;
+    await settle();
+    dock.layout = { root: { kind: 'stack', panes: ['ghost'] } };
+    await settle();
+    expect(tab('ghost')).not.toBeNull();
+    expect(tab('explorer')).toBeNull();
+  });
+});
+
 describe('a floating window holding a split (#474 gap 4)', () => {
   const MERGED: DockLayout = {
     root: { kind: 'stack', panes: ['editor'] },

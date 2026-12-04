@@ -278,5 +278,18 @@ owner; these were decided during implementation.
 - **No version bump (M11).** The packages carry `0.0.0-PLACEHOLDER`; the release tooling (#445) sets
   versions from the CHANGELOG, whose `### Breaking` entry makes this a major for ui-core and
   web-components.
+- **D1 schedules the layout frame, not the whole after-render pass.** Calling `afterRender()` from
+  `replaceLayout` ran the integrity check against the DOM of the *previous* layout; with
+  `debugLayoutIntegrity` on (the demo's dev mode) it threw on any newly added pane, and the layout was
+  never shown. Only the deferred part (push weights, measure, intersections) belongs there; the
+  MutationObserver runs the rest once the front has rendered. Found by the ng e2e against a dev
+  server; CI serves a production build, where the check is off.
+- **A double-click on a floating toolbar's caption is matched to its press.** The press starts a
+  toolbar drag, which captures the pointer on the root (the dragged element is re-rendered between
+  tray and window), so `click` and `dblclick` target the root. Hit-testing the point does not work
+  either: the dragged window is click-through, and Firefox dispatches the `dblclick` before the front
+  re-renders the drag state away. `onPointerDown` records the caption's toolbar instead.
+- **Inert dividers: rule order.** The inert rule ties the orientation rules on specificity, so it
+  must come after them in `splitter.scoped.scss`, or the grip and the resize cursor come back.
 - **The demo's Windows menu is a toggle group** (`aria-pressed` buttons) rather than a menu: it is a
   demo of the functions, not of a menu pattern.

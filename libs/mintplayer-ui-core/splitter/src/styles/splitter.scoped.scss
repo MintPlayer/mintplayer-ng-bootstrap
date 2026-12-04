@@ -70,18 +70,6 @@
   display: none;
 }
 
-// A divider beside a panel with its own size moves nothing: no grip, no cursor.
-.splitter > .splitter-panel > .splitter-divider[data-inert] {
-  cursor: default;
-}
-
-.splitter > .splitter-panel > .splitter-divider[data-inert]::before,
-.splitter > .splitter-panel > .splitter-divider[data-inert]:hover::before {
-  background-image: none;
-  background-color: var(--mp-splitter-divider-color);
-  border-radius: 0;
-}
-
 .splitter > .splitter-panel > .splitter-divider {
   box-sizing: border-box;
   flex-shrink: 0;
@@ -161,6 +149,19 @@
 
 .splitter.vertical > .splitter-panel:not(:last-child) > .splitter-pane {
   margin-bottom: calc(-1 * var(--mp-splitter-thumb-margin));
+}
+
+// A divider beside a panel with its own size moves nothing: no grip, no cursor.
+// After the orientation rules: they have the same specificity, so order decides.
+.splitter > .splitter-panel > .splitter-divider[data-inert] {
+  cursor: default;
+}
+
+.splitter > .splitter-panel > .splitter-divider[data-inert]::before,
+.splitter > .splitter-panel > .splitter-divider[data-inert]:hover::before {
+  background-image: none;
+  background-color: var(--mp-splitter-divider-color);
+  border-radius: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

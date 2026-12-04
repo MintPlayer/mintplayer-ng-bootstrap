@@ -2208,8 +2208,16 @@ function attachDock(api: Api): () => void {
     return window && isToolbarWindow(window, paneOptions()) && window.root?.kind === 'stack' ? window.root.panes[0] : null;
   };
 
+  /**
+   * The toolbar whose floating window's caption was pressed last. That press starts a toolbar
+   * drag, which captures the pointer on the root, so the click and dblclick that follow target
+   * the root; and the window, click-through while dragged, may not be under the pointer either.
+   */
+  let captionPress: string | null = null;
+
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target;
+    captionPress = null;
     if (closestOwn(target, '.dock-floating__close, .dock-caption__close')) {
       // The chrome or caption would otherwise start a drag on the close button.
       event.stopPropagation();
@@ -2233,6 +2241,7 @@ function attachDock(api: Api): () => void {
       const toolbar = index >= 0 ? toolbarOfWindow(index) : null;
       if (toolbar) {
         event.stopPropagation();
+        captionPress = toolbar;
         startToolbarDrag(event, toolbar);
       } else if (index >= 0) beginFloatingDrag(event, index, chrome);
       return;
@@ -2293,8 +2302,9 @@ function attachDock(api: Api): () => void {
       onIntersectionDoubleClick(event, handle);
       return;
     }
+    // A toolbar window's caption: its dblclick arrives on the root (see captionPress).
     const chrome = closestOwn(event.target, '.dock-floating__chrome');
-    const index = chrome ? floatingIndexOf(chrome) : -1;
+    const index = chrome ? floatingIndexOf(chrome) : event.target === root && captionPress ? toolbarWindowIndex(captionPress) : -1;
     if (index >= 0 && toolbarOfWindow(index)) dockToolbarBack(index);
   };
 
@@ -2469,11 +2479,8 @@ function attachDock(api: Api): () => void {
 
   let rendered: number | null = null;
   const frame = (fn: () => void) => (win?.requestAnimationFrame ? win.requestAnimationFrame(fn) : setTimeout(fn, 16));
-  const afterRender = () => {
-    seatPaneHosts();
-    restoreFocus();
-    verifyIntegrity();
-    observeSizes();
+  /** Next frame, once the framework has rendered: weights into the splitters, then measure. */
+  const scheduleLayoutFrame = () => {
     if (rendered !== null) return;
     rendered = frame(() => {
       rendered = null;
@@ -2481,6 +2488,14 @@ function attachDock(api: Api): () => void {
       measureSizes();
       scheduleIntersections();
     }) as number;
+  };
+  /** The DOM changed: seat the pane hosts in it, and check it against the layout. */
+  const afterRender = () => {
+    seatPaneHosts();
+    restoreFocus();
+    verifyIntegrity();
+    observeSizes();
+    scheduleLayoutFrame();
   };
 
   const insideHost = (node: Node) => [...hosts.values()].some((host) => host.contains(node));
@@ -2529,8 +2544,11 @@ function attachDock(api: Api): () => void {
   /**
    * A layout from outside: from the consumer, or ours again after `panes`
    * changed (intake reads it). Dropped while a gesture owns the layout. Ends
-   * in `afterRender`: a change of weights alone moves no element, so nothing
-   * else would push them into the splitters (#474 D1, gap 8).
+   * by scheduling the layout frame: a change of weights alone moves no
+   * element, so the MutationObserver never fires and nothing else would push
+   * them into the splitters (#474 D1, gap 8). Not `afterRender` itself: the
+   * new state is not rendered yet, so seating and the integrity check would
+   * read the old DOM (and, with `debugLayoutIntegrity`, throw).
    */
   function replaceLayout(input: DockLayoutSnapshot) {
     if (interacting()) return;
@@ -2539,7 +2557,7 @@ function attachDock(api: Api): () => void {
     work = next;
     syncPaneHosts();
     api.setState({ layout: cloneDockSnapshot(work) });
-    afterRender();
+    scheduleLayoutFrame();
   }
 
   syncPaneHosts();
