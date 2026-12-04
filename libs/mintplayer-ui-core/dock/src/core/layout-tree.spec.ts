@@ -5,7 +5,9 @@ import {
   cloneLayoutNode,
   collectPaneNames,
   countPanesInTree,
+  dockNodeAtEdge,
   dockNodeBeside,
+  dockNodeBesideAncestor,
   findFirstPaneName,
   findParentSplit,
   findStackContainingPane,
@@ -254,6 +256,61 @@ describe('dockNodeBeside', () => {
     const target = stack('a');
     const result = dockNodeBeside(target, target, stack('new'), zone) as DockSplitNode;
     expect(result.direction).toBe(direction);
+  });
+
+  it('gives the newcomer the share it is handed: wrap (#474 D3)', () => {
+    const target = stack('a');
+    const result = dockNodeBeside(target, target, stack('new'), 'left', 0.25) as DockSplitNode;
+    expect(result.sizes).toEqual([0.25, 0.75]);
+  });
+
+  it('gives the newcomer the share it is handed: splice, the others keeping their proportions', () => {
+    const target = stack('b');
+    const root: DockSplitNode = { kind: 'split', direction: 'horizontal', sizes: [0.6, 0.4], children: [stack('a'), target] };
+    dockNodeBeside(root, target, stack('new'), 'right', 0.5);
+    expect(root.sizes?.map((s) => Number(s.toFixed(3)))).toEqual([0.3, 0.2, 0.5]);
+  });
+});
+
+describe('dockNodeAtEdge (#474 D17)', () => {
+  it('wraps a root that runs across the edge axis', () => {
+    const root = stack('a');
+    const result = dockNodeAtEdge(root, stack('new'), 'top', 0.25) as DockSplitNode;
+    expect(result).toMatchObject({ kind: 'split', direction: 'vertical', sizes: [0.25, 0.75] });
+    expect((result.children[0] as DockStackNode).panes).toEqual(['new']);
+    expect(result.children[1]).toBe(root);
+  });
+
+  it('splices into a root that runs along it, at its start or end', () => {
+    const root: DockSplitNode = { kind: 'split', direction: 'horizontal', sizes: [0.5, 0.5], children: [stack('a'), stack('b')] };
+    const result = dockNodeAtEdge(root, stack('new'), 'right', 0.2) as DockSplitNode;
+    expect(result).toBe(root);
+    expect(result.children.map((c) => (c as DockStackNode).panes[0])).toEqual(['a', 'b', 'new']);
+    expect(result.sizes?.map((s) => Number(s.toFixed(3)))).toEqual([0.4, 0.4, 0.2]);
+  });
+
+  it('becomes the root of an empty dock', () => {
+    const node = stack('new');
+    expect(dockNodeAtEdge(null, node, 'left', 0.3)).toBe(node);
+  });
+});
+
+describe('dockNodeBesideAncestor (#474 S5)', () => {
+  it('docks beside the highest ancestor that runs along the zone axis: left of a whole column', () => {
+    const b = stack('b');
+    const column: DockSplitNode = { kind: 'split', direction: 'vertical', children: [b, stack('c')], sizes: [0.5, 0.5] };
+    const result = dockNodeBesideAncestor(column, b, stack('a'), 'left', 0.3) as DockSplitNode;
+    expect(result).toMatchObject({ kind: 'split', direction: 'horizontal', sizes: [0.3, 0.7] });
+    expect(result.children[1]).toBe(column);
+  });
+
+  it('splices into the split that holds the column', () => {
+    const b = stack('b');
+    const column: DockSplitNode = { kind: 'split', direction: 'vertical', children: [b, stack('c')], sizes: [0.5, 0.5] };
+    const root: DockSplitNode = { kind: 'split', direction: 'horizontal', children: [column, stack('d')], sizes: [0.5, 0.5] };
+    dockNodeBesideAncestor(root, b, stack('a'), 'left', 0.2);
+    expect(root.children[0]).toMatchObject({ panes: ['a'] });
+    expect(root.children[1]).toBe(column);
   });
 });
 
@@ -1016,9 +1073,20 @@ describe('normalizeFloatingLayout', () => {
     expect(result.id).toBe('w');
   });
 
-  it('substitutes a default box when bounds are missing entirely', () => {
+  it('places a window without bounds at the origin, sized by its content (#474 D16)', () => {
     const result = normalizeFloatingLayout({ id: 'w', zIndex: 1, root: null } as never);
-    expect(result.bounds).toEqual({ left: 0, top: 0, width: 320, height: 200 });
+    expect(result.bounds).toEqual({ left: 0, top: 0 });
+  });
+
+  it('keeps a missing axis missing: auto, not 320 x 200 (#474 D16)', () => {
+    const result = normalizeFloatingLayout({ id: 'w', zIndex: 1, root: null, bounds: { left: 5, top: 6, width: 400 } });
+    expect(result.bounds).toEqual({ left: 5, top: 6, width: 400 });
+    expect('height' in result.bounds).toBe(false);
+  });
+
+  it('carries the tray slot a floating toolbar remembers', () => {
+    const tray = { side: 'left' as const, row: 1, index: 2 };
+    expect(normalizeFloatingLayout({ bounds, root: null, tray }).tray).toEqual(tray);
   });
 
   it.each([['left'], ['top']])('replaces a non-finite %s with 0', (key) => {
@@ -1031,15 +1099,14 @@ describe('normalizeFloatingLayout', () => {
     expect(result.bounds[key as 'left' | 'top']).toBe(0);
   });
 
-  it('replaces non-finite width/height with the defaults, not the minimums', () => {
+  it('reads a non-finite width or height as auto, not as a minimum', () => {
     const result = normalizeFloatingLayout({
       id: 'w',
       zIndex: 1,
       root: null,
       bounds: { left: 0, top: 0, width: Number.NaN, height: Number.POSITIVE_INFINITY },
     });
-    expect(result.bounds.width).toBe(320);
-    expect(result.bounds.height).toBe(200);
+    expect(result.bounds).toEqual({ left: 0, top: 0 });
   });
 
   it('clamps a window smaller than its chrome can operate at', () => {

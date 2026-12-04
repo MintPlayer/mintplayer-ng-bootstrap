@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import type { DockToolbarTrays } from '../dock-layout';
+import {
+  findInTrays,
+  insertIntoTrays,
+  moveToolbarByKey,
+  removeFromTrays,
+  trayDropAt,
+  trayPanes,
+  type DockTrayGeometry,
+} from './trays';
+
+const TRAYS: DockToolbarTrays = {
+  top: [{ panes: ['file', 'edit'] }, { panes: ['view'] }],
+  left: [{ panes: ['tools'] }],
+};
+
+describe('tray operations (#474 D10)', () => {
+  it('lists and finds toolbars', () => {
+    expect(trayPanes(TRAYS)).toEqual(['file', 'edit', 'view', 'tools']);
+    expect(findInTrays(TRAYS, 'view')).toEqual({ side: 'top', row: 1, index: 0 });
+    expect(findInTrays(TRAYS, 'nope')).toBeNull();
+  });
+
+  it('removes a toolbar, dropping an emptied row and side', () => {
+    expect(removeFromTrays(TRAYS, 'view')).toEqual({ top: [{ panes: ['file', 'edit'] }], left: [{ panes: ['tools'] }] });
+    expect(removeFromTrays(TRAYS, 'tools')).toEqual({ top: TRAYS.top });
+    expect(TRAYS.top).toHaveLength(2);
+  });
+
+  it('inserts into a row, at a clamped index, or as a new row', () => {
+    expect(insertIntoTrays(TRAYS, 'x', { side: 'top', row: 0, index: 1 }).top?.[0].panes).toEqual(['file', 'x', 'edit']);
+    expect(insertIntoTrays(TRAYS, 'x', { side: 'top', row: 0, index: 99 }).top?.[0].panes).toEqual(['file', 'edit', 'x']);
+    expect(insertIntoTrays(TRAYS, 'x', { side: 'top', row: 0, index: 0 }, true).top?.map((r) => r.panes)).toEqual([['x'], ['file', 'edit'], ['view']]);
+    expect(insertIntoTrays(TRAYS, 'x', { side: 'bottom', row: 3, index: 0 }).bottom).toEqual([{ panes: ['x'] }]);
+  });
+
+  it('moves a toolbar within its row and across rows with the arrows', () => {
+    expect(moveToolbarByKey(TRAYS, 'file', 'ArrowRight')?.top?.[0].panes).toEqual(['edit', 'file']);
+    expect(moveToolbarByKey(TRAYS, 'file', 'ArrowLeft')).toBeNull();
+    // The top tray counts rows from the outside in: Down is the next row inwards.
+    expect(moveToolbarByKey(TRAYS, 'edit', 'ArrowDown')?.top?.map((r) => r.panes)).toEqual([['file'], ['view', 'edit']]);
+    // Up from the outer row opens a new row outside it, unless the toolbar is alone there.
+    expect(moveToolbarByKey(TRAYS, 'edit', 'ArrowUp')?.top?.map((r) => r.panes)).toEqual([['edit'], ['file'], ['view']]);
+    expect(moveToolbarByKey(TRAYS, 'tools', 'ArrowLeft')).toBeNull();
+    expect(moveToolbarByKey(TRAYS, 'tools', 'ArrowDown')).toBeNull();
+  });
+});
+
+describe('trayDropAt', () => {
+  const dock = { left: 0, top: 0, right: 1000, bottom: 600 };
+  const top: DockTrayGeometry = {
+    side: 'top',
+    rect: { left: 0, top: 0, right: 1000, bottom: 40 },
+    rows: [
+      {
+        rect: { left: 0, top: 0, right: 1000, bottom: 40 },
+        toolbars: [
+          { pane: 'file', rect: { left: 0, top: 0, right: 200, bottom: 40 } },
+          { pane: 'edit', rect: { left: 200, top: 0, right: 400, bottom: 40 } },
+        ],
+      },
+    ],
+  };
+  const empty = (side: DockTrayGeometry['side']): DockTrayGeometry => ({ side, rect: { left: 0, top: 0, right: 0, bottom: 0 }, rows: [] });
+  const trays = [top, empty('bottom'), empty('left'), empty('right')];
+
+  it('finds the slot between two toolbars, before the first and after the last', () => {
+    expect(trayDropAt(trays, dock, 50, 20)).toEqual({ side: 'top', row: 0, index: 0, newRow: false });
+    expect(trayDropAt(trays, dock, 250, 20)).toEqual({ side: 'top', row: 0, index: 1, newRow: false });
+    expect(trayDropAt(trays, dock, 800, 20)).toEqual({ side: 'top', row: 0, index: 2, newRow: false });
+  });
+
+  it('opens a new row just inside the tray', () => {
+    expect(trayDropAt(trays, dock, 500, 50)).toEqual({ side: 'top', row: 1, index: 0, newRow: true });
+  });
+
+  it('takes an empty tray from a band along the dock edge', () => {
+    expect(trayDropAt(trays, dock, 500, 590)).toEqual({ side: 'bottom', row: 0, index: 0, newRow: true });
+    expect(trayDropAt(trays, dock, 10, 300)).toEqual({ side: 'left', row: 0, index: 0, newRow: true });
+    expect(trayDropAt(trays, dock, 500, 300)).toBeNull();
+  });
+});
