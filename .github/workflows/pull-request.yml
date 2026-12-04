@@ -369,21 +369,21 @@ jobs:
           path: dist
 
       - name: Dry-run publish (dist/libs)
-        uses: MintPlayer/github-actions/publish-npm-packages@b08fbddf0b285a8633ac138b89d79ceb8cc8c888
+        uses: MintPlayer/github-actions/publish-npm-packages@publish-npm-packages-v1
         with:
           folder: dist/libs
           dry-run: true
           registries: |
             [
-              { "url": "https://registry.npmjs.org", "token": "${{ secrets.PUBLISH_TO_NPMJS }}", "provenance": false }
+              { "url": "https://registry.npmjs.org", "provenance": false }
             ]
 
       - name: Dry-run publish (snippets source)
-        uses: MintPlayer/github-actions/publish-npm-packages@b08fbddf0b285a8633ac138b89d79ceb8cc8c888
+        uses: MintPlayer/github-actions/publish-npm-packages@publish-npm-packages-v1
         with:
           folder: libs/mintplayer-ng-bootstrap-snippets
           dry-run: true
           registries: |
             [
-              { "url": "https://registry.npmjs.org", "token": "${{ secrets.PUBLISH_TO_NPMJS }}", "provenance": false }
+              { "url": "https://registry.npmjs.org", "provenance": false }
             ]

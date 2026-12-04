@@ -274,6 +274,12 @@ jobs:
   # topo-sorts the discovered libs by peerDependencies, and fans out to
   # every registry it's given.
   #
+  # registry.npmjs.org takes no token: npm publishes through trusted
+  # publishing (OIDC), so both jobs need `id-token: write`, and every
+  # package names this repository and publish-master.yml as its trusted
+  # publisher on npmjs.com (#476). GitHub Packages has no trusted
+  # publishing and keeps github.token.
+  #
   # ng-bootstrap-snippets is unusual: it publishes from libs/ (source,
   # not dist/) and only goes to NPM, never to GitHub Packages — so it
   # gets its own job with a different `folder` root.
@@ -308,14 +314,12 @@ jobs:
           plan: ${{ needs.build.outputs.plan }}
 
       - name: Publish to NPM + GitHub Packages
-        # Pinned to b08fbdd (v1.1.0) — the v1.1.0 tag isn't pushed yet on
-        # MintPlayer/github-actions. Promote to @v1 once that tag lands.
-        uses: MintPlayer/github-actions/publish-npm-packages@b08fbddf0b285a8633ac138b89d79ceb8cc8c888
+        uses: MintPlayer/github-actions/publish-npm-packages@publish-npm-packages-v1
         with:
           folder: dist/libs
           registries: |
             [
-              { "url": "https://registry.npmjs.org", "token": "${{ secrets.PUBLISH_TO_NPMJS }}" },
+              { "url": "https://registry.npmjs.org" },
               { "url": "https://npm.pkg.github.com", "token": "${{ github.token }}" }
             ]
 
@@ -345,12 +349,12 @@ jobs:
           plan: ${{ needs.build.outputs.plan }}
 
       - name: Publish snippets to NPM
-        uses: MintPlayer/github-actions/publish-npm-packages@b08fbddf0b285a8633ac138b89d79ceb8cc8c888
+        uses: MintPlayer/github-actions/publish-npm-packages@publish-npm-packages-v1
         with:
           folder: libs/mintplayer-ng-bootstrap-snippets
           registries: |
             [
-              { "url": "https://registry.npmjs.org", "token": "${{ secrets.PUBLISH_TO_NPMJS }}" }
+              { "url": "https://registry.npmjs.org" }
             ]
 
       - name: Publish to Visual Studio Marketplace
