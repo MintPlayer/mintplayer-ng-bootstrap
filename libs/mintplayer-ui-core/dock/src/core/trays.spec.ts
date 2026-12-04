@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { DockToolbarTrays } from '../dock-layout';
 import {
+  dropIntoTrays,
   findInTrays,
   insertIntoTrays,
   moveToolbarByKey,
+  moveToolbarToSide,
   removeFromTrays,
   trayDropAt,
   trayPanes,
@@ -44,6 +46,22 @@ describe('tray operations (#474 D10)', () => {
     expect(moveToolbarByKey(TRAYS, 'edit', 'ArrowUp')?.top?.map((r) => r.panes)).toEqual([['edit'], ['file'], ['view']]);
     expect(moveToolbarByKey(TRAYS, 'tools', 'ArrowLeft')).toBeNull();
     expect(moveToolbarByKey(TRAYS, 'tools', 'ArrowDown')).toBeNull();
+  });
+
+  it('drops a toolbar measured in place: a row it leaves empty shifts the rows after it', () => {
+    const trays: DockToolbarTrays = { top: [{ panes: ['view'] }, { panes: ['file', 'edit'] }] };
+    // Row 1 as measured is row 0 once 'view' has left its row.
+    expect(dropIntoTrays(trays, 'view', { side: 'top', row: 1, index: 1, newRow: false }).top?.map((r) => r.panes)).toEqual([['file', 'view', 'edit']]);
+    // Back into its own row: it stays alone there.
+    expect(dropIntoTrays(trays, 'view', { side: 'top', row: 0, index: 0, newRow: false })).toEqual(trays);
+    // A toolbar that shares its row shifts nothing.
+    expect(dropIntoTrays(trays, 'edit', { side: 'top', row: 0, index: 1, newRow: false }).top?.map((r) => r.panes)).toEqual([['view', 'edit'], ['file']]);
+  });
+
+  it('moves a toolbar to the end of a tray’s innermost row', () => {
+    expect(moveToolbarToSide(TRAYS, 'file', 'top').top?.map((r) => r.panes)).toEqual([['edit'], ['view', 'file']]);
+    expect(moveToolbarToSide(TRAYS, 'view', 'left').left).toEqual([{ panes: ['tools', 'view'] }]);
+    expect(moveToolbarToSide(TRAYS, 'view', 'bottom').bottom).toEqual([{ panes: ['view'] }]);
   });
 });
 

@@ -1,0 +1,161 @@
+import type {
+  DockClosedPane,
+  DockFloatingStackLayout,
+  DockLayout,
+  DockLayoutNode,
+  DockLayoutSnapshot,
+  DockPanesOptions,
+  DockToolbarTrays,
+} from '../dock-layout';
+import { cloneLayoutNode, collectPaneNames, findFirstPaneName, forEachStack, normalizeFloatingLayout, normalizeLayoutNode } from './layout-tree';
+import { dockPaneKind } from './panes';
+import { DOCK_TRAY_SIDES, cleanTrays, insertIntoTrays, removeFromTrays, trayPanes } from './trays';
+
+/**
+ * The layout's three intake functions — any accepted shape to a snapshot, a
+ * detached copy, and the canonical form — plus the questions every other part
+ * asks of a snapshot. Intake is silent sanitizing: whatever arrives is turned
+ * into a layout the dock can display, never an error.
+ */
+
+export type DockLayoutLike = DockLayoutSnapshot | DockLayout;
+
+export const EMPTY_DOCK_LAYOUT: DockLayoutSnapshot = { root: null, floating: [] };
+
+const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/** Rows of strings only; anything else a consumer's JSON holds is dropped. */
+function sanitizeTrays(trays: unknown): DockToolbarTrays | undefined {
+  if (!trays || typeof trays !== 'object') return undefined;
+  const source = trays as Record<string, unknown>;
+  const result: DockToolbarTrays = {};
+  DOCK_TRAY_SIDES.forEach((side) => {
+    const rows = source[side];
+    if (!Array.isArray(rows)) return;
+    result[side] = rows
+      .filter((row): row is { panes: unknown[] } => !!row && Array.isArray((row as { panes?: unknown }).panes))
+      .map((row) => ({ panes: row.panes.filter((pane): pane is string => typeof pane === 'string') }));
+  });
+  return cleanTrays(result);
+}
+
+function sanitizeClosed(closed: unknown): DockClosedPane[] | undefined {
+  if (!Array.isArray(closed)) return undefined;
+  const entries = closed.filter(
+    (entry): entry is DockClosedPane => !!entry && typeof (entry as DockClosedPane).pane === 'string' && Array.isArray((entry as DockClosedPane).at),
+  );
+  return entries.length > 0 ? json(entries) : undefined;
+}
+
+/** Any accepted layout shape as a snapshot (a bare node is the docked root). A legacy `titles` key is dropped (#474 D5). */
+export function toDockSnapshot(value: DockLayoutLike | DockLayoutNode | null | undefined): DockLayoutSnapshot {
+  if (!value) return { root: null, floating: [] };
+  if ((value as DockLayoutNode).kind) return { root: value as DockLayoutNode, floating: [] };
+  const layout = value as DockLayoutLike;
+  const result: DockLayoutSnapshot = {
+    root: layout.root ?? null,
+    floating: Array.isArray(layout.floating) ? layout.floating.map((floating) => normalizeFloatingLayout(floating)) : [],
+  };
+  const toolbars = sanitizeTrays(layout.toolbars);
+  if (toolbars) result.toolbars = toolbars;
+  const closed = sanitizeClosed(layout.closed);
+  if (closed) result.closed = closed;
+  return result;
+}
+
+/** A deep copy: the core mutates its working tree, never the consumer's. */
+export function cloneDockSnapshot(snapshot: DockLayoutSnapshot): DockLayoutSnapshot {
+  const result: DockLayoutSnapshot = {
+    root: cloneLayoutNode(snapshot.root),
+    floating: json(snapshot.floating ?? []) as DockFloatingStackLayout[],
+  };
+  if (snapshot.toolbars) result.toolbars = json(snapshot.toolbars);
+  if (snapshot.closed) result.closed = json(snapshot.closed);
+  return result;
+}
+
+/** A floating window that holds exactly one toolbar (#474 D10). */
+export function isToolbarWindow(window: DockFloatingStackLayout, panes: DockPanesOptions | null | undefined): boolean {
+  return window.root?.kind === 'stack' && window.root.panes.length === 1 && dockPaneKind(panes, window.root.panes[0]) === 'toolbar';
+}
+
+/** A floating window at (40, 40), sized by its content: where a pane with nowhere else to go appears. */
+export function fallbackFloating(pane: string): DockFloatingStackLayout {
+  return { bounds: { left: 40, top: 40 }, root: { kind: 'stack', panes: [pane], activePane: pane }, activePane: pane };
+}
+
+/**
+ * The canonical form:
+ * - empty stacks pruned, 0/1-child splits collapsed, same-direction splits
+ *   flattened, floating windows without content dropped, and every floating
+ *   window's `activePane` pointing at a pane it holds;
+ * - with `panes`, toolbars found in a stack moved to the first row of the top
+ *   tray, and anything in a tray that is not a toolbar floated (#474 D9);
+ * - trays without empty rows or duplicates, and without a pane the tree holds;
+ * - `closed` keeping one entry per pane that is not open (#474 D15).
+ *
+ * It mutates the snapshot's trees: hand it a copy.
+ */
+export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: DockPanesOptions | null): DockLayoutSnapshot {
+  let toolbars = snapshot.toolbars;
+  const floating = [...snapshot.floating];
+  if (panes) {
+    const isToolbar = (pane: string) => dockPaneKind(panes, pane) === 'toolbar';
+    const strays: string[] = [];
+    const strip = (node: DockLayoutNode | null) =>
+      forEachStack(node, (stack) => {
+        strays.push(...stack.panes.filter(isToolbar));
+        stack.panes = stack.panes.filter((pane) => !isToolbar(pane));
+      });
+    strip(snapshot.root);
+    floating.filter((window) => !isToolbarWindow(window, panes)).forEach((window) => strip(window.root));
+    const misplaced = trayPanes(toolbars).filter((pane) => !isToolbar(pane));
+    toolbars = misplaced.reduce<DockToolbarTrays | undefined>((trays, pane) => removeFromTrays(trays, pane), toolbars);
+    toolbars = strays.reduce<DockToolbarTrays | undefined>(
+      (trays, pane) => insertIntoTrays(trays, pane, { side: 'top', row: 0, index: Number.MAX_SAFE_INTEGER }),
+      toolbars,
+    );
+    floating.push(...misplaced.map(fallbackFloating));
+  }
+  const windows = floating
+    .map((window) => {
+      const root = normalizeLayoutNode(window.root);
+      if (!root) return null;
+      const held = collectPaneNames(root);
+      const next: DockFloatingStackLayout = { ...window, root };
+      if (!next.activePane || !held.includes(next.activePane)) {
+        const fallback = findFirstPaneName(root);
+        if (fallback) next.activePane = fallback;
+        else delete next.activePane;
+      }
+      return next;
+    })
+    .filter((window): window is DockFloatingStackLayout => window !== null);
+  const root = normalizeLayoutNode(snapshot.root);
+  const placed = new Set([...collectPaneNames(root), ...windows.flatMap((window) => collectPaneNames(window.root))]);
+  const unplaced: DockToolbarTrays = {};
+  DOCK_TRAY_SIDES.forEach((side) => {
+    const rows = toolbars?.[side];
+    if (rows) unplaced[side] = rows.map((row) => ({ panes: row.panes.filter((pane) => !placed.has(pane)) }));
+  });
+  const trays = cleanTrays(unplaced);
+  const open = new Set([...placed, ...trayPanes(trays)]);
+  const latest = new Map<string, DockClosedPane>();
+  (snapshot.closed ?? []).filter((entry) => !open.has(entry.pane)).forEach((entry) => {
+    latest.delete(entry.pane);
+    latest.set(entry.pane, entry);
+  });
+  const result: DockLayoutSnapshot = { root, floating: windows };
+  if (trays) result.toolbars = trays;
+  if (latest.size > 0) result.closed = [...latest.values()];
+  return result;
+}
+
+/** Every pane the layout places: docked, floating, then in the trays. */
+export function dockPaneNames(snapshot: DockLayoutSnapshot): string[] {
+  return [
+    ...collectPaneNames(snapshot.root),
+    ...snapshot.floating.flatMap((window) => collectPaneNames(window.root)),
+    ...trayPanes(snapshot.toolbars),
+  ];
+}

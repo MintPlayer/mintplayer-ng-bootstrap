@@ -49,15 +49,19 @@ export function normalizeSplitNode(split: DockSplitNode): void {
  * children keep their *relative* proportions inside what is left — so inserting
  * into a 70/30 split gives 47/23 alongside the new 33, not 33/33/33. Anything
  * else would silently re-balance a layout the user had arranged.
+ *
+ * `share`, when given, is the newcomer's weight instead (#474 D3: a merge that
+ * grows a floating window hands the newcomer exactly its own pixels).
  */
 export function insertWeight(
   sizes: number[] | undefined,
   index: number,
   totalChildren: number,
+  share?: number,
 ): number[] {
   const existingCount = totalChildren - 1;
   const normalized = normalizeSizesArray(sizes, existingCount);
-  const newWeight = 1 / totalChildren;
+  const newWeight = share !== undefined && Number.isFinite(share) && share > 0 && share < 1 ? share : 1 / totalChildren;
   const remaining = 1 - newWeight;
   const result: number[] = [];
   for (let i = 0; i < totalChildren; i += 1) {

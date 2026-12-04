@@ -1,4 +1,5 @@
 import type {
+  DockFloatingPaneBounds,
   DockFloatingStackLayout,
   DockLayoutNode,
   DockSplitNode,
@@ -113,12 +114,16 @@ export function replaceNodeInTree(
  * already runs along the needed axis the newcomer is spliced in as a sibling,
  * keeping the split flat. Only when the axis differs is a new split introduced
  * around the target.
+ *
+ * `share` is the newcomer's weight in the split it joins (#474 D3); without it
+ * a splice takes an equal share and a wrap halves the target.
  */
 export function dockNodeBeside(
   root: DockLayoutNode | null,
-  targetNode: DockStackNode,
+  targetNode: DockLayoutNode,
   newNode: DockLayoutNode,
   zone: DropZone,
+  share?: number,
 ): DockLayoutNode | null {
   const orientation = zone === 'left' || zone === 'right' ? 'horizontal' : 'vertical';
   const placeBefore = zone === 'left' || zone === 'top';
@@ -131,18 +136,77 @@ export function dockNodeBeside(
       parentInfo.parent.sizes,
       insertIndex,
       parentInfo.parent.children.length,
+      share,
     );
     return root ?? newNode;
   }
 
+  const weight = validShare(share) ?? 0.5;
   const split: DockSplitNode = {
     kind: 'split',
     direction: orientation,
     children: placeBefore ? [newNode, targetNode] : [targetNode, newNode],
-    sizes: [0.5, 0.5],
+    sizes: placeBefore ? [weight, 1 - weight] : [1 - weight, weight],
   };
 
   return replaceNodeInTree(root, targetNode, split);
+}
+
+const validShare = (share: number | undefined): number | null =>
+  share !== undefined && Number.isFinite(share) && share > 0 && share < 1 ? share : null;
+
+/**
+ * Dock `newNode` along an outer edge of the whole layout (#474 D17): spliced
+ * in at the start or end of a root that already runs along the edge's axis,
+ * otherwise wrapped together with the root. `share` is its weight.
+ */
+export function dockNodeAtEdge(
+  root: DockLayoutNode | null,
+  newNode: DockLayoutNode,
+  side: 'left' | 'right' | 'top' | 'bottom',
+  share: number,
+): DockLayoutNode {
+  if (!root) return newNode;
+  const orientation = side === 'left' || side === 'right' ? 'horizontal' : 'vertical';
+  const before = side === 'left' || side === 'top';
+  const weight = validShare(share) ?? 0.25;
+  if (root.kind === 'split' && root.direction === orientation) {
+    const index = before ? 0 : root.children.length;
+    root.children.splice(index, 0, newNode);
+    root.sizes = insertWeight(root.sizes, index, root.children.length, weight);
+    return root;
+  }
+  return {
+    kind: 'split',
+    direction: orientation,
+    children: before ? [newNode, root] : [root, newNode],
+    sizes: before ? [weight, 1 - weight] : [1 - weight, weight],
+  };
+}
+
+/**
+ * Dock `newNode` on side `zone` of the column or row that `reference` heads
+ * (#474 S5): the highest ancestor of `reference` whose parent split runs along
+ * the zone's axis takes it as a sibling. With no such ancestor, the whole
+ * layout is wrapped. So a pane that stood left of a column comes back left of
+ * the column, not left of one stack inside it.
+ */
+export function dockNodeBesideAncestor(
+  root: DockLayoutNode | null,
+  reference: DockLayoutNode,
+  newNode: DockLayoutNode,
+  zone: 'left' | 'right' | 'top' | 'bottom',
+  share?: number,
+): DockLayoutNode | null {
+  if (!root) return newNode;
+  const orientation = zone === 'left' || zone === 'right' ? 'horizontal' : 'vertical';
+  let node: DockLayoutNode = reference;
+  let anchor: DockLayoutNode | null = null;
+  for (let parent = findParentSplit(root, node); parent; parent = findParentSplit(root, node)) {
+    if (parent.parent.direction === orientation) anchor = node;
+    node = parent.parent;
+  }
+  return anchor ? dockNodeBeside(root, anchor, newNode, zone, share) : dockNodeAtEdge(root, newNode, zone, share ?? 0.5);
 }
 
 /** Visit every stack in document order, with the path that reaches it. */
@@ -329,28 +393,34 @@ export function resolveSplitNode(
 }
 
 /**
- * Give a floating window a complete, finite set of bounds and a detached root.
+ * Give a floating window finite bounds and a detached root.
  *
  * Every field is defended because floating layouts arrive from the `layout`
- * attribute, i.e. from JSON a consumer wrote: a missing `bounds`, a NaN left
- * from a bad parse, or a window sized to nothing would each render an
- * unusable window rather than fail loudly. The minimums (160x120) are the
- * smallest size at which a window's chrome is still operable.
+ * attribute, i.e. from JSON a consumer wrote: a NaN left from a bad parse, or a
+ * window sized to nothing, would render an unusable window rather than fail
+ * loudly. The minimums (160x120) are the smallest size at which a window's
+ * chrome is still operable.
+ *
+ * A missing or non-finite `width` or `height` stays missing: that axis is
+ * **auto**, sized by the window's content (#474 D16).
  */
 export function normalizeFloatingLayout(
   layout: DockFloatingStackLayout,
 ): DockFloatingStackLayout {
-  const bounds = layout.bounds ?? { left: 0, top: 0, width: 320, height: 200 };
-  return {
+  const bounds: Partial<DockFloatingPaneBounds> = layout.bounds ?? {};
+  const next: DockFloatingPaneBounds = {
+    left: Number.isFinite(bounds.left) ? (bounds.left as number) : 0,
+    top: Number.isFinite(bounds.top) ? (bounds.top as number) : 0,
+  };
+  if (Number.isFinite(bounds.width)) next.width = Math.max(bounds.width as number, 160);
+  if (Number.isFinite(bounds.height)) next.height = Math.max(bounds.height as number, 120);
+  const result: DockFloatingStackLayout = {
     id: layout.id,
-    bounds: {
-      left: Number.isFinite(bounds.left) ? bounds.left : 0,
-      top: Number.isFinite(bounds.top) ? bounds.top : 0,
-      width: Number.isFinite(bounds.width) ? Math.max(bounds.width, 160) : 320,
-      height: Number.isFinite(bounds.height) ? Math.max(bounds.height, 120) : 200,
-    },
+    bounds: next,
     zIndex: layout.zIndex,
     root: layout.root ? cloneLayoutNode(layout.root) : null,
     activePane: layout.activePane,
   };
+  if (layout.tray) result.tray = { side: layout.tray.side, row: layout.tray.row, index: layout.tray.index };
+  return result;
 }

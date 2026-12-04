@@ -42,7 +42,18 @@ export default {
     },
     'splitter-panel': {
       core: 'splitterPanelCore',
-      doc: 'One panel of a splitter. Its content fills the panel.',
+      doc: [
+        'One panel of a splitter. Its content fills the panel. `size` makes it its content\'s size (`auto`) or',
+        'fixed px, so the dividers beside it do not move; `minSize` and `maxSize` bound what a divider can do.',
+      ].join('\n'),
+      inputs: {
+        type: 'SplitterPanelInputs',
+        fields: {
+          size: { default: 'null', kind: false },
+          minSize: { default: 'null', kind: 'number' },
+          maxSize: { default: 'null', kind: 'number' },
+        },
+      },
     },
   },
 } satisfies ComponentGroup;

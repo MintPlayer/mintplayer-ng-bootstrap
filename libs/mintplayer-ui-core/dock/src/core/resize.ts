@@ -1,4 +1,4 @@
-import type { DockFloatingPaneBounds } from '../dock-layout';
+import type { DockBox } from './geometry';
 
 /**
  * The arithmetic of every resize gesture in the dock, separated from the events
@@ -45,13 +45,16 @@ function floorFor(nominal: number, hostExtent: number): number {
  * `left`/`top` edge has to move the origin as well, and the window is capped so
  * that origin never crosses zero — otherwise a fast drag past the edge would
  * put the title bar off-screen, where it cannot be grabbed back.
+ *
+ * `start` is the window as drawn, an auto axis (#474 D16) as measured; the
+ * caller writes back only the axes the handle drives.
  */
 export function resizeFloatingBounds(
-  start: DockFloatingPaneBounds,
+  start: DockBox,
   edges: FloatingResizeEdges,
   delta: { x: number; y: number },
   host: { width: number; height: number },
-): DockFloatingPaneBounds {
+): DockBox {
   const minWidth = floorFor(FLOATING_MIN_WIDTH, host.width);
   const minHeight = floorFor(FLOATING_MIN_HEIGHT, host.height);
 
