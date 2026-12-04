@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { BsDockManager } from '@mintplayer/vue-bootstrap/dock';
+import { computed, ref } from 'vue';
+import { BsDockManager, closeDockPane, dockOpenPanes, isDockPaneOpen, openDockPane } from '@mintplayer/vue-bootstrap/dock';
 import { BsCodeSnippet } from '@mintplayer/vue-bootstrap/code-snippet';
-import type { DockLayoutInput } from '@mintplayer/vue-bootstrap/dock';
+import type { DockLayoutInput, DockPanesOptions } from '@mintplayer/vue-bootstrap/dock';
 
 const layout = ref<DockLayoutInput>({
   root: {
@@ -15,20 +15,84 @@ const layout = ref<DockLayoutInput>({
     ],
   },
   floating: [],
-  titles: {
-    'panel-1': 'Panel 1',
-    'panel-2': 'Panel 2',
-    'panel-3': 'Panel 3',
-  },
 });
 
-const SOURCE = `<BsDockManager v-model:layout="layout">
+/** Titles and kinds live beside the layout, never in it (#474). */
+const panes: DockPanesOptions = {
+  'panel-1': { title: 'Panel 1' },
+  'panel-2': { title: 'Panel 2' },
+  'panel-3': { title: 'Panel 3' },
+};
+
+/* ----- a CAD-like shell: trays, palettes, a locked drawing (#474) ----- */
+
+const cadPanes: DockPanesOptions = {
+  drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+  draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+  modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+  standard: { title: 'Standard', kind: 'toolbar' },
+  status: { title: 'Status bar', kind: 'toolbar', closable: false },
+};
+
+const cadLayout = ref<DockLayoutInput>({
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    sizes: [1, 5],
+    children: [
+      { kind: 'stack', panes: ['draw'] },
+      { kind: 'stack', panes: ['drawing'] },
+    ],
+  },
+  floating: [{ bounds: { left: 420, top: 64 }, root: { kind: 'stack', panes: ['modify'] } }],
+  toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
+});
+
+const drawTools = [
+  { name: 'Line', glyph: '╱' },
+  { name: 'Rectangle', glyph: '▭' },
+  { name: 'Circle', glyph: '◯' },
+  { name: 'Polygon', glyph: '⬠' },
+];
+const modifyTools = [
+  { name: 'Move', glyph: '✥' },
+  { name: 'Rotate', glyph: '⟳' },
+  { name: 'Mirror', glyph: '⇋' },
+];
+const standardCommands = ['New', 'Open', 'Save', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Zoom in', 'Zoom out', 'Zoom to fit'];
+
+/** The Windows menu: one toggle per pane that can close, pressed while it is open. */
+const windows = computed(() => {
+  const open = new Set(dockOpenPanes(cadLayout.value));
+  return ['draw', 'modify', 'standard'].map((pane) => ({ pane, title: cadPanes[pane]?.title ?? pane, open: open.has(pane) }));
+});
+
+function toggleWindow(pane: string): void {
+  const current = cadLayout.value;
+  cadLayout.value = isDockPaneOpen(current, pane) ? closeDockPane(current, pane, cadPanes) : openDockPane(current, pane, cadPanes);
+}
+
+const SOURCE = `<BsDockManager v-model:layout="layout" :panes="panes">
   <template #pane="{ pane }">
     <div v-if="pane === 'panel-1'" class="p-3">…</div>
     <div v-else-if="pane === 'panel-2'" class="p-3">…</div>
     <div v-else class="p-3">…</div>
   </template>
 </BsDockManager>`;
+
+const TOOLS_SOURCE = `<!-- panes: { draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+            standard: { title: 'Standard', kind: 'toolbar' }, … } -->
+<BsDockManager v-model:layout="layout" :panes="panes">
+  <!-- 'vertical' beside the drawing, 'horizontal' above or below it, or floating -->
+  <template #pane="{ pane, orientation }">
+    <MyPalette v-if="pane === 'draw'" :orientation="orientation" />
+  </template>
+</BsDockManager>
+
+// A Windows menu: pure functions over the layout, in every framework.
+layout.value = isDockPaneOpen(layout.value, pane)
+  ? closeDockPane(layout.value, pane, panes)
+  : openDockPane(layout.value, pane, panes); // back where it stood`;
 </script>
 
 <template>
@@ -51,9 +115,11 @@ const SOURCE = `<BsDockManager v-model:layout="layout">
         <li>On a floating pane's edge or corner handle: arrows resize along that handle's axis (10px per step, <kbd>Shift</kbd> for 1px)</li>
         <li>Floating-pane close button — <kbd>Enter</kbd> / <kbd>Space</kbd> closes the window</li>
         <li><kbd>M</kbd> on a focused tab — arm pane move mode. Only the bare key arms it; <kbd>Ctrl</kbd>/<kbd>Alt</kbd>/<kbd>⌘</kbd> + <kbd>M</kbd> is left to the browser or the app.</li>
-        <li>In move mode: <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> dock the pane to the top / right / bottom / left of the current stack · <kbd>F</kbd> tears it off into a floating window · <kbd>Esc</kbd> cancels</li>
+        <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a tool window's title — arm move mode for that pane; its × closes the pane.</li>
+        <li>In move mode: <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> dock the pane to the top / right / bottom / left of the current stack · <kbd>Shift</kbd> with <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> docks it along that outer edge of the whole dock · <kbd>F</kbd> tears it off into a floating window · <kbd>Esc</kbd> cancels</li>
         <li>In move mode, to reach a stack other than the current one: <kbd>→</kbd> / <kbd>↓</kbd> and <kbd>←</kbd> / <kbd>↑</kbd> cycle forward and backward through every drop target — the four sides of each other docked stack, then “float” — announcing “<em>side</em> of <em>pane names</em>, option N of M” and outlining the target. <kbd>Enter</kbd> commits the highlighted target; it lands exactly where the equivalent mouse drop would.</li>
         <li>Move mode stays armed while focus moves around inside the dock and cancels once focus leaves it; the commit always applies to the pane that was focused when <kbd>M</kbd> was pressed. Letters typed into an <code>input</code>, <code>textarea</code>, <code>select</code> or <code>contenteditable</code> inside a pane stay text and commit nothing.</li>
+        <li>While dragging a pane or a window, four edge guides appear at the dock's edges: dropping on one docks it along that whole edge.</li>
       </ul>
     </details>
 
@@ -61,6 +127,7 @@ const SOURCE = `<BsDockManager v-model:layout="layout">
       <h2>Basic usage</h2>
       <BsDockManager
         v-model:layout="layout"
+        :panes="panes"
         style="height: 100%"
       >
         <template #pane="{ pane }">
@@ -80,5 +147,162 @@ const SOURCE = `<BsDockManager v-model:layout="layout">
       <h2>Source</h2>
       <BsCodeSnippet :code="SOURCE" language="html" />
     </section>
+
+    <section>
+      <h2>Tool windows and toolbars</h2>
+      <p>
+        A CAD-like shell. Toolbars live in trays along the edges (drag one by its dotted thumb, or out of
+        every tray to float it); tool palettes get a caption and lay out in a column beside the drawing and
+        in a row above or below it. The drawing cannot be moved or closed. The Windows buttons close a pane
+        and reopen it where it stood.
+      </p>
+      <details class="mb-2">
+        <summary>Keyboard shortcuts</summary>
+        <ul class="mb-0">
+          <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a toolbar's thumb — arm toolbar move mode.</li>
+          <li>In toolbar move mode: <kbd>T</kbd> / <kbd>B</kbd> / <kbd>L</kbd> / <kbd>R</kbd> moves it to the top / bottom / left / right tray · <kbd>←</kbd> / <kbd>→</kbd> along its row (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray) · the other two arrows to the next row in or out · <kbd>F</kbd> floats it · <kbd>Enter</kbd> finishes · <kbd>Esc</kbd> puts it back.</li>
+          <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a palette's caption title — arm pane move mode, with the keys above.</li>
+          <li>Double-click a floating toolbar's caption to put it back in its tray.</li>
+        </ul>
+      </details>
+      <div class="dock-demo__windows" role="group" aria-label="Windows">
+        <button
+          v-for="w in windows"
+          :key="w.pane"
+          type="button"
+          class="btn btn-secondary"
+          :aria-pressed="w.open"
+          @click="toggleWindow(w.pane)"
+        >{{ w.title }}</button>
+      </div>
+      <BsDockManager v-model:layout="cadLayout" :panes="cadPanes" aria-label="Drawing workspace" class="dock-demo__cad">
+        <template #pane="{ pane, orientation, overflowing }">
+          <div v-if="pane === 'drawing'" class="cad-drawing" role="img" aria-label="Drawing canvas"></div>
+          <div
+            v-else-if="pane === 'draw' || pane === 'modify'"
+            :class="['cad-palette', { 'cad-palette--vertical': orientation === 'vertical' }]"
+            role="group"
+            :aria-label="pane === 'draw' ? 'Draw tools' : 'Modify tools'"
+          >
+            <button
+              v-for="tool in pane === 'draw' ? drawTools : modifyTools"
+              :key="tool.name"
+              type="button"
+              class="cad-tool"
+              :aria-label="tool.name"
+              :title="tool.name"
+            >{{ tool.glyph }}</button>
+          </div>
+          <div
+            v-else-if="pane === 'standard'"
+            :class="['cad-toolbar', { 'cad-toolbar--overflowing': overflowing }]"
+            role="group"
+            aria-label="Standard commands"
+          >
+            <button v-for="command in standardCommands" :key="command" type="button" class="cad-command">{{ command }}</button>
+          </div>
+          <div v-else-if="pane === 'status'" class="cad-status">Ready · Snap: on · Grid: 10 mm</div>
+        </template>
+      </BsDockManager>
+      <BsCodeSnippet :code="TOOLS_SOURCE" language="html" />
+    </section>
   </div>
 </template>
+
+<style scoped>
+/* The "Tool windows and toolbars" section (#474): a CAD-like shell. */
+
+.dock-demo__windows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.dock-demo__windows button[aria-pressed='false'] {
+  opacity: 0.65;
+}
+
+.dock-demo__cad {
+  height: 28rem;
+  border: 1px solid var(--bs-border-color-translucent);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.cad-drawing {
+  min-width: 12rem;
+  min-height: 8rem;
+  height: 100%;
+  background-color: var(--bs-body-bg);
+  background-image:
+    linear-gradient(var(--bs-border-color-translucent) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bs-border-color-translucent) 1px, transparent 1px);
+  background-size: 1.25rem 1.25rem;
+}
+
+.cad-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+}
+
+.cad-palette--vertical {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.cad-tool,
+.cad-command {
+  appearance: none;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.25rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cad-tool {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  line-height: 1;
+}
+
+.cad-command {
+  flex: 0 0 auto;
+  padding: 0.125rem 0.5rem;
+  white-space: nowrap;
+}
+
+.cad-tool:hover,
+.cad-command:hover {
+  background: var(--bs-secondary-bg);
+}
+
+.cad-tool:focus-visible,
+.cad-command:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 1px;
+}
+
+.cad-toolbar {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.125rem 0.25rem;
+}
+
+/* A shrunk toolbar fades out at its end: the rest scrolls into view. */
+.cad-toolbar--overflowing {
+  mask-image: linear-gradient(to right, #000 85%, transparent);
+}
+
+.cad-status {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.875rem;
+  color: var(--bs-secondary-color);
+  white-space: nowrap;
+}
+</style>

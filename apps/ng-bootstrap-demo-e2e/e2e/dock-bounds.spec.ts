@@ -24,7 +24,8 @@ interface RectInfo {
   hostHeight: number;
 }
 
-const dock = (page: Page) => page.locator('bs-dock-manager');
+/** The page's first dock: the main demo (the tool-window section below it has its own). */
+const dock = (page: Page) => page.locator('bs-dock-manager').first();
 
 /** The floating window titled `title`, measured against the dock surface. */
 async function getPaneAndHostRects(page: Page, title: string): Promise<RectInfo | null> {
@@ -63,7 +64,8 @@ function expectPaneInsideHost(rects: RectInfo, tolerance = 1): void {
 /** Loads the demo and waits until the core is live (tabs enable on the client). */
 async function gotoDock(page: Page): Promise<void> {
   await page.goto('/enterprise/dock');
-  await expect(dock(page).getByRole('tab', { name: 'Panel 5', exact: true })).toBeEnabled({ timeout: 15_000 });
+  // Panel 5 is a tool window (#474): its title is a button, and it has no tab.
+  await expect(dock(page).getByRole('button', { name: 'Move pane: Panel 5', exact: true })).toBeEnabled({ timeout: 15_000 });
 }
 
 /** Reads a JSON snippet section of the demo ("Live layout" / "Captured snapshot"). */
@@ -157,16 +159,15 @@ test.describe('bs-dock-manager — floating-pane bounds clamping (#347)', () => 
             activePane: 'ghost',
           },
         ],
-        titles: { 'panel-1': 'Panel 1', ghost: 'Ghost' },
       }),
     );
     await page.getByRole('button', { name: 'Apply layout JSON' }).click();
 
-    // The render clamps the window inside the surface...
+    // The render clamps the window inside the surface (a pane with no options shows its name)...
     await expect
       .poll(
         async () => {
-          const r = await getPaneAndHostRects(page, 'Ghost');
+          const r = await getPaneAndHostRects(page, 'ghost');
           return (
             !!r &&
             r.paneLeft >= r.hostLeft - 1 &&

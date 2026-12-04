@@ -20,6 +20,39 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Breaking
 
+- **Dock: pane options, toolbars in trays, tool windows, edge guides and open/close by name (issue #474).**
+  - **`layout.titles` is removed.** Titles move to the new `panes` input (`DockPanesOptions`), which is
+    set by code and never stored in the layout: `{ title, kind, closable, movable, floatable, chrome,
+    size, minSize, maxSize }` per pane name. Intake drops a stored `titles` key; with no `panes` input a
+    pane shows its name.
+  - **Pane kinds.** `'document'` (the default, unchanged), `'tool'` (a caption bar with the title, a
+    move button and a ×, small tabs below the panel at two or more panes, a `region` body for one; a
+    floating window that is one tool stack shows a single caption) and `'toolbar'` (lives in one of
+    four trays along the dock's edges, or in a floating toolbar window). Intake moves a toolbar found
+    in the tree to the top tray. The `layout` gains `toolbars` (rows per side) and `closed`.
+  - **`chrome: 'none'`** renders a lone pane with no caption, no tabs and no ×.
+  - **Sizing.** `size: 'auto'` or a pixel size locks a pane's extent across its split; `minSize` /
+    `maxSize` bound it. The splitter panel gained `size`, `minSize` and `maxSize` inputs, and dividers
+    beside a locked panel are inert. A floating window's `bounds.width` / `bounds.height` may be left
+    out: that axis sizes to its content until the user resizes it.
+  - **`minPaneSize` input** (default 48) replaces the hard-coded 48px panel minimum.
+  - **The pane slot** receives `{ pane, kind, floating, active, orientation, overflowing }`:
+    `orientation` is `'vertical'` beside the docked area or in a side tray and `'horizontal'` above or
+    below it or floating; `overflowing` is true while a toolbar is shrunk in a full row.
+  - **Open and close by name:** `closeDockPane`, `closeDockPanes`, `openDockPane`, `isDockPaneOpen`
+    and `dockOpenPanes`, pure functions over a layout, exported by every front's dock entry. A closed
+    pane leaves ordered anchors behind, and reopening puts it back where it stood.
+  - **`panesClosed` output** (`panesclosed` in Lit) carries every pane one user close removed.
+  - **Edge guides:** a drag shows four guides at the dock's edges that dock along a whole edge;
+    Shift+T/R/B/L does the same in move mode.
+  - **Labels:** `closeFloating` is replaced by `close` (`{titles}`, a localized list); `closed` takes
+    `{titles}`. New keys: `edge*`, `side*`, `dockedEdge`, `movePane`, `moveToolbar`, `toolbarMoveMode`,
+    `toolbarDocked`, `toolbarMoved`, `captionSeparator` and `locale`. `dockTitle` is removed from
+    `@mintplayer/ui-core/dock` (use `dockPaneTitle`).
+  - **Fixed:** a layout that changes only its weights now moves the dividers; a floating window
+    docked onto another window's edge grows that window and gets its pixel share, and its caption, ×
+    and announcement name every pane it holds.
+
 - **The datatable owns its filter state; overlays keep their content (issue #465).** Ticks in a
   column filter panel used to vanish on reopen when the consumer's panel kept its own state, because
   the panel was destroyed on close.

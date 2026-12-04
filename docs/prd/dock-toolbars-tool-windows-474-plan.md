@@ -160,7 +160,8 @@ running demo. None of it is committed as product code.
 - **Regenerate** the fronts (`nx run mintplayer-ui-core:compile-components`) and refresh `cem`.
 
 ### M4: sizing
-- **The splitter** (from S1): panel inputs `size`, `minSize`, `maxSize` and `resizable`. `rescale`,
+- **The splitter** (from S1): panel inputs `size`, `minSize` and `maxSize` (no `resizable`: a divider
+  beside a locked panel is inert by itself, see "As built"). `rescale`,
   `dragSizes` and `keySizes` work on flexible panels only. Inert dividers. A splitter without the new
   inputs is unchanged, and its existing specs prove that.
 - **The dock** (from S2): a pure constraint function in `core/` that feeds each split's panels. The
@@ -250,3 +251,32 @@ running demo. None of it is committed as product code.
   - The Windows menu: on `openDockPane` and `isDockPaneOpen`.
   - Titles: from `panes`.
 - **Then** its tests, the dependency bump, and one Spark PR.
+
+## As built
+
+Where the implementation differs from the milestones above, and why. M0 (the grill) was skipped by the
+owner; these were decided during implementation.
+
+- **No toolbar partial.** The compiler refuses a `:style` bag on a partial's root, and a toolbar needs
+  its `--dock-shrink` there, so the toolbar markup is written out twice: in `dock-tray.view.vue` and in
+  the floating window of `dock-manager.view.vue`. Both read the same `toolbarView` bags.
+- **A tool window's title is a button.** It arms move mode (Enter, Space, M) and starts a drag, like a
+  docked caption's title. The dialog is then named by `aria-label` (its title), not by
+  `aria-labelledby`, which would read "Move pane: …".
+- **No `resizable` panel input.** A divider is inert when the panel on either side is locked (a pixel
+  or `'auto'` size); a separate flag added nothing the locks do not already say.
+- **Lists of titles fall back to English, never to the runtime's locale.** `dockList` uses
+  `labels.locale`, else the dock's `lang`, else `'en'`. A test run under a Dutch Windows locale read
+  "Explorer en Search" before this.
+- **Two tray helpers beyond S3:** `dropIntoTrays` (a pointer drop; it corrects the target row when
+  the dragged toolbar's own row empties) and `moveToolbarToSide` (T/B/L/R in move mode: the end of the
+  innermost row).
+- **Keyboard float sizes by kind.** F on a document pane opens a 320×200 window, as before; a tool
+  pane or a toolbar opens an auto-sized window (D16).
+- **`DockLayoutLike` accepts every shape `layout` does** (a bare node and `null` included), so the
+  open/close functions take a consumer's signal value as is.
+- **No version bump (M11).** The packages carry `0.0.0-PLACEHOLDER`; the release tooling (#445) sets
+  versions from the CHANGELOG, whose `### Breaking` entry makes this a major for ui-core and
+  web-components.
+- **The demo's Windows menu is a toggle group** (`aria-pressed` buttons) rather than a menu: it is a
+  demo of the functions, not of a menu pattern.

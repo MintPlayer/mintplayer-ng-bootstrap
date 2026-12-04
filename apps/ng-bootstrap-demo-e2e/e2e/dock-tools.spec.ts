@@ -1,0 +1,209 @@
+import { test, expect, Page, Locator } from '@playwright/test';
+
+/**
+ * #474: toolbars in trays, tool windows, edge guides and open/close by name,
+ * driven through the demo's "Tool windows and toolbars" section (a CAD-like
+ * shell) and, for the edge guides, through the main demo above it.
+ *
+ * Every assertion reads committed DOM (tray membership, `data-*` hooks, the
+ * live region) rather than Angular outputs, which an e2e cannot observe.
+ */
+
+const cad = (page: Page) => page.getByRole('region', { name: 'Drawing workspace' });
+const mainDock = (page: Page) => page.locator('bs-dock-manager').first();
+const thumb = (page: Page, title: string) => cad(page).getByRole('button', { name: `Move toolbar: ${title}`, exact: true });
+const announcement = async (dock: Locator) => (await dock.locator('[role="status"]').textContent()) ?? '';
+const traySide = (dock: Locator, pane: string) =>
+  dock.locator(`.dock-toolbar[data-pane="${pane}"]`).evaluate((el) => el.closest<HTMLElement>('.dock-tray')?.dataset['side'] ?? 'floating');
+
+/** The docked area and the top tray, measured. */
+async function dockedRects(dock: Locator): Promise<{ dockedTop: number; dockedHeight: number; trayHeight: number }> {
+  return await dock.evaluate((host) => {
+    const docked = host.querySelector<HTMLElement>('.dock-docked')!.getBoundingClientRect();
+    const tray = host.querySelector<HTMLElement>('.dock-tray--top')!.getBoundingClientRect();
+    return { dockedTop: docked.top, dockedHeight: docked.height, trayHeight: tray.height };
+  });
+}
+
+test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)', () => {
+  test.describe.configure({ timeout: 60_000 });
+
+  /* The thumbs render disabled on the server and enable once the core is live. */
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/enterprise/dock');
+    await expect(thumb(page, 'Standard')).toBeEnabled({ timeout: 15_000 });
+    await cad(page).scrollIntoViewIfNeeded();
+  });
+
+  test('toolbars sit in their trays and the palettes get the tool look', async ({ page }) => {
+    const dock = cad(page);
+    await expect(dock.locator('.dock-tray--top .dock-toolbar[data-pane="standard"]')).toHaveAttribute('role', 'group');
+    await expect(dock.locator('.dock-tray--bottom .dock-toolbar[data-pane="status"]')).toBeVisible();
+    await expect(dock.locator('.dock-tray--left')).toHaveAttribute('data-empty', 'true');
+    // A docked palette: a caption with its title button and ×, a region body, no tab strip.
+    await expect(dock.getByRole('button', { name: 'Move pane: Draw', exact: true })).toBeEnabled();
+    await expect(dock.getByRole('button', { name: 'Close Draw', exact: true })).toBeVisible();
+    await expect(dock.getByRole('region', { name: 'Draw', exact: true })).toBeVisible();
+    await expect(dock.getByRole('tab', { name: 'Draw', exact: true })).toHaveCount(0);
+    // The locked drawing has no chrome at all.
+    await expect(dock.getByRole('tab', { name: 'Drawing', exact: true })).toHaveCount(0);
+    await expect(dock.getByRole('button', { name: /Close Drawing/ })).toHaveCount(0);
+  });
+
+  test('a palette beside the drawing lays out vertically, a floating one horizontally', async ({ page }) => {
+    const dock = cad(page);
+    await expect(dock.getByRole('group', { name: 'Draw tools' })).toHaveClass(/cad-palette--vertical/);
+    await expect(dock.getByRole('group', { name: 'Modify tools' })).not.toHaveClass(/cad-palette--vertical/);
+  });
+
+  test('an auto-sized palette window fits its content with no scrollbar', async ({ page }) => {
+    const dock = cad(page);
+    const window = dock.getByRole('dialog', { name: 'Modify' });
+    await expect(window).toHaveAttribute('data-auto-width', 'true');
+    await expect(window).toHaveAttribute('data-auto-height', 'true');
+    const fits = async () =>
+      await window.evaluate((el) =>
+        Array.from(el.querySelectorAll<HTMLElement>('.dock-floating__stack, [data-dock-pane-body]')).every(
+          (node) => node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1,
+        ),
+      );
+    expect(await fits()).toBe(true);
+    // And in the dark theme, whose borders and fonts are the same size.
+    await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+    expect(await fits()).toBe(true);
+  });
+
+  test('keyboard: a toolbar moves tray by tray, Escape puts it back', async ({ page }) => {
+    const dock = cad(page);
+    await thumb(page, 'Standard').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => announcement(dock)).toMatch(/Move mode for toolbar Standard/);
+
+    await page.keyboard.press('l');
+    await expect.poll(() => traySide(dock, 'standard')).toBe('left');
+    await expect(dock.locator('.dock-toolbar[data-pane="standard"]')).toHaveAttribute('data-orientation', 'vertical');
+
+    await page.keyboard.press('b');
+    await expect.poll(() => traySide(dock, 'standard')).toBe('bottom');
+    // Along the row: in front of the status bar.
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => announcement(dock)).toMatch(/Toolbar Standard: bottom tray, row 1, position 1 of 2/);
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => traySide(dock, 'standard')).toBe('top');
+    await expect.poll(() => announcement(dock)).toMatch(/Move cancelled/);
+    await expect(thumb(page, 'Standard')).toBeFocused();
+  });
+
+  test('keyboard: F floats a toolbar and a double-click on its caption docks it back', async ({ page }) => {
+    const dock = cad(page);
+    await thumb(page, 'Standard').focus();
+    await page.keyboard.press('m');
+    await page.keyboard.press('f');
+    const window = dock.locator('.dock-floating[data-kind="toolbar"]');
+    await expect(window).toHaveCount(1);
+    await expect(dock.locator('.dock-tray--top')).toHaveAttribute('data-empty', 'true');
+
+    await window.locator('.dock-floating__chrome').dblclick();
+    await expect(window).toHaveCount(0);
+    await expect.poll(() => traySide(dock, 'standard')).toBe('top');
+  });
+
+  test('pointer: dragging a thumb onto the bottom row docks the toolbar there', async ({ page }) => {
+    const dock = cad(page);
+    const from = (await thumb(page, 'Standard').boundingBox())!;
+    const status = (await dock.locator('.dock-toolbar[data-pane="status"]').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 40, from.y + 40, { steps: 5 });
+    await page.mouse.move(status.x + status.width - 4, status.y + status.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(() => traySide(dock, 'standard')).toBe('bottom');
+    await expect(dock.locator('.dock-tray--top')).toHaveAttribute('data-empty', 'true');
+  });
+
+  test('a full top row shrinks its toolbar and leaves the docked area where it was', async ({ page }) => {
+    const dock = cad(page);
+    const before = await dockedRects(dock);
+    await dock.evaluate((el: HTMLElement) => {
+      el.style.width = '320px';
+    });
+    await expect(dock.locator('.dock-toolbar[data-pane="standard"]')).toHaveAttribute('data-overflowing', 'true');
+    // The commands now scroll along the row; the demo marks the overflow through the slot.
+    await expect(dock.getByRole('group', { name: 'Standard commands' })).toHaveClass(/cad-toolbar--overflowing/);
+    const after = await dockedRects(dock);
+    expect(after.trayHeight).toBeCloseTo(before.trayHeight, 0);
+    expect(after.dockedTop).toBeCloseTo(before.dockedTop, 0);
+    expect(after.dockedHeight).toBeCloseTo(before.dockedHeight, 0);
+  });
+
+  test('the Windows toggles close a palette and reopen it where it stood', async ({ page }) => {
+    const dock = cad(page);
+    const toggle = page.getByRole('group', { name: 'Windows' }).getByRole('button', { name: 'Draw', exact: true });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    const docked = await dock.getByRole('region', { name: 'Draw', exact: true }).boundingBox();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(dock.getByRole('region', { name: 'Draw', exact: true })).toHaveCount(0);
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    const reopened = await dock.getByRole('region', { name: 'Draw', exact: true }).boundingBox();
+    expect(reopened!.x).toBeCloseTo(docked!.x, 0);
+  });
+
+  test('the × on a palette closes it and announces it', async ({ page }) => {
+    const dock = cad(page);
+    await dock.getByRole('button', { name: 'Close Modify', exact: true }).click();
+    await expect(dock.getByRole('dialog', { name: 'Modify' })).toHaveCount(0);
+    await expect.poll(() => announcement(dock)).toMatch(/Closed Modify\./);
+    await expect(page.getByRole('group', { name: 'Windows' }).getByRole('button', { name: 'Modify', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+});
+
+test.describe('bs-dock-manager — edge guides (#474 D17)', () => {
+  test.describe.configure({ timeout: 60_000 });
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/enterprise/dock');
+    await expect(mainDock(page).getByRole('tab', { name: 'Panel 2', exact: true })).toBeEnabled({ timeout: 15_000 });
+  });
+
+  test('Shift+L in move mode docks a pane along the whole left edge', async ({ page }) => {
+    const dock = mainDock(page);
+    await dock.getByRole('tab', { name: 'Panel 3', exact: true }).focus();
+    await page.keyboard.press('m');
+    await expect.poll(() => announcement(dock)).toMatch(/Move mode for pane Panel 3/);
+    await page.keyboard.press('Shift+L');
+    await expect.poll(() => announcement(dock)).toMatch(/Pane Panel 3 docked along the left edge/);
+    // The root is now a horizontal split whose first child holds Panel 3, spanning the whole height.
+    const spans = await dock.evaluate((host) => {
+      const docked = host.querySelector<HTMLElement>('.dock-docked')!.getBoundingClientRect();
+      const tab = Array.from(host.querySelectorAll<HTMLElement>('.dock-docked [role="tab"]')).find((t) => t.textContent?.trim() === 'Panel 3');
+      const stack = tab?.closest<HTMLElement>('.dock-stack')?.getBoundingClientRect();
+      return !!stack && Math.abs(stack.left - docked.left) <= 1 && Math.abs(stack.height - docked.height) <= 2;
+    });
+    expect(spans).toBe(true);
+  });
+
+  test('the guides show while a tab is dragged and hide after the drop', async ({ page }) => {
+    const dock = mainDock(page);
+    const guides = dock.locator('.dock-edge-guides');
+    await expect(guides).toHaveAttribute('data-visible', 'false');
+    const tab = (await dock.getByRole('tab', { name: 'Panel 2', exact: true }).boundingBox())!;
+    await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(tab.x + 80, tab.y + 120, { steps: 8 });
+    await expect(guides).toHaveAttribute('data-visible', 'true');
+    await expect(dock.getByRole('button', { name: 'Dock along the left edge' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(guides).toHaveAttribute('data-visible', 'false');
+  });
+});

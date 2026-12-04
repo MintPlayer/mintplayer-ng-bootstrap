@@ -20,13 +20,16 @@
       <li><kbd>Enter</kbd> / <kbd>Space</kbd> on a tab — activate it</li>
       <li>Floating pane close button (×) — also focusable; <kbd>Enter</kbd> / <kbd>Space</kbd> closes</li>
       <li><kbd>M</kbd> on a focused tab — arm pane move mode. Only the bare key arms it; <kbd>Ctrl</kbd>/<kbd>Alt</kbd>/<kbd>⌘</kbd> + <kbd>M</kbd> is left to the browser or the app.</li>
-      <li>In move mode: <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> docks the pane to the top / right / bottom / left of the current stack · <kbd>F</kbd> tears it off into a floating window · <kbd>Esc</kbd> cancels</li>
+      <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a tool window's title — arm move mode for that pane; its × closes the pane.</li>
+      <li>In move mode: <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> docks the pane to the top / right / bottom / left of the current stack · <kbd>Shift</kbd> with <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> docks it along that outer edge of the whole dock · <kbd>F</kbd> tears it off into a floating window · <kbd>Esc</kbd> cancels</li>
+      <li>While dragging a pane or a window, four edge guides appear at the dock's edges: dropping on one docks it along that whole edge.</li>
       <li>In move mode, to reach a stack other than the current one: <kbd>→</kbd>/<kbd>↓</kbd> and <kbd>←</kbd>/<kbd>↑</kbd> cycle forward and backward through every drop target — the four sides of each other docked stack, then “float” — announcing “<em>side</em> of <em>pane names</em>, option N of M” and outlining the target. <kbd>Enter</kbd> commits the highlighted target; it lands exactly where the equivalent mouse drop would.</li>
       <li>Move mode stays armed while focus moves around inside the dock and cancels once focus leaves it; the commit always applies to the pane that was focused when <kbd>M</kbd> was pressed. Letters typed into an <code>input</code>, <code>textarea</code>, <code>select</code> or <code>contenteditable</code> inside a pane stay text and commit nothing.</li>
     </ul>
   </details>
   <bs-dock-manager
     [(layout)]="layout"
+    [panes]="panes"
     [debugLayoutIntegrity]="isDevMode"
     (layoutChange)="liveLayout.set($event)"
     class="dock-demo__surface"
@@ -112,6 +115,67 @@
   <h2>Floating panes</h2>
 
   <bs-code-snippet [code]="snippetFloatingTs" [language]="'ts'"></bs-code-snippet>
+
+  <h2>Tool windows and toolbars</h2>
+  <p>
+    A CAD-like shell. Toolbars live in trays along the edges (drag one by its dotted thumb, or out of
+    every tray to float it); tool palettes get a caption and lay out in a column beside the drawing and
+    in a row above or below it. The drawing cannot be moved or closed. The Windows buttons close a pane
+    and reopen it where it stood.
+  </p>
+
+  <details class="mb-2">
+    <summary>Keyboard shortcuts</summary>
+    <ul class="mb-0">
+      <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a toolbar's thumb — arm toolbar move mode.</li>
+      <li>In toolbar move mode: <kbd>T</kbd> / <kbd>B</kbd> / <kbd>L</kbd> / <kbd>R</kbd> moves it to the top / bottom / left / right tray · <kbd>←</kbd> / <kbd>→</kbd> along its row (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray) · the other two arrows to the next row in or out · <kbd>F</kbd> floats it · <kbd>Enter</kbd> finishes · <kbd>Esc</kbd> puts it back.</li>
+      <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a palette's caption title — arm pane move mode, with the keys above.</li>
+      <li>Double-click a floating toolbar's caption to put it back in its tray.</li>
+    </ul>
+  </details>
+
+  <div class="dock-demo__windows" role="group" aria-label="Windows">
+    @for (w of cadWindows(); track w.pane) {
+      <button type="button" [color]="Color.secondary" [attr.aria-pressed]="w.open" (click)="toggleWindow(w.pane)">{{ w.title }}</button>
+    }
+  </div>
+
+  <bs-dock-manager [(layout)]="cadLayout" [panes]="cadPanes" aria-label="Drawing workspace" class="dock-demo__surface dock-demo__cad">
+    <ng-container *bsDockManagerPane="let pane; let orientation = orientation; let overflowing = overflowing">
+      @switch (pane) {
+        @case ('drawing') {
+          <div class="cad-drawing" role="img" aria-label="Drawing canvas"></div>
+        }
+        @case ('draw') {
+          <div class="cad-palette" [class.cad-palette--vertical]="orientation === 'vertical'" role="group" aria-label="Draw tools">
+            @for (tool of drawTools; track tool.name) {
+              <button type="button" class="cad-tool" [attr.aria-label]="tool.name" [title]="tool.name">{{ tool.glyph }}</button>
+            }
+          </div>
+        }
+        @case ('modify') {
+          <div class="cad-palette" [class.cad-palette--vertical]="orientation === 'vertical'" role="group" aria-label="Modify tools">
+            @for (tool of modifyTools; track tool.name) {
+              <button type="button" class="cad-tool" [attr.aria-label]="tool.name" [title]="tool.name">{{ tool.glyph }}</button>
+            }
+          </div>
+        }
+        @case ('standard') {
+          <div class="cad-toolbar" [class.cad-toolbar--overflowing]="overflowing" role="group" aria-label="Standard commands">
+            @for (command of standardCommands; track command) {
+              <button type="button" class="cad-command">{{ command }}</button>
+            }
+          </div>
+        }
+        @case ('status') {
+          <div class="cad-status">Ready · Snap: on · Grid: 10 mm</div>
+        }
+      }
+    </ng-container>
+  </bs-dock-manager>
+
+  <bs-code-snippet [code]="snippetToolsTs" [language]="'ts'"></bs-code-snippet>
+  <bs-code-snippet [code]="snippetToolsHtml" [language]="'html'"></bs-code-snippet>
 
   <h2>Capture &amp; restore layout</h2>
 

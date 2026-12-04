@@ -1,0 +1,224 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { html } from 'lit';
+import './generated';
+import type { MpDockManager } from './generated';
+import type { DockLayout, DockPaneOptions } from '@mintplayer/ui-core/dock';
+
+/**
+ * Roles, names and states of the #474 additions on the generated Lit front:
+ * the tool look (caption, ×, tabs below, a region for a lone pane), toolbars in
+ * trays and their keyboard move mode, tool windows and `chrome: 'none'`.
+ */
+const PANES: Record<string, DockPaneOptions> = {
+  drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+  draw: { title: 'Draw', kind: 'tool' },
+  modify: { title: 'Modify', kind: 'tool' },
+  organise: { title: 'Organise', kind: 'tool' },
+  standard: { title: 'Standard', kind: 'toolbar' },
+  status: { title: 'Status bar', kind: 'toolbar', movable: false },
+};
+
+const LAYOUT: DockLayout = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    sizes: [1, 3, 1],
+    children: [
+      { kind: 'stack', panes: ['draw'] },
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'stack', panes: ['modify', 'organise'], activePane: 'modify' },
+    ],
+  },
+  toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
+};
+
+let dock: MpDockManager;
+
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+async function settle(): Promise<void> {
+  await dock.updateComplete;
+  await frame();
+  await dock.updateComplete;
+  await Promise.all([...dock.querySelectorAll('[data-mp-owned]')].map((el) => (el as unknown as { updateComplete?: Promise<unknown> }).updateComplete));
+  await frame();
+  await dock.updateComplete;
+}
+
+async function mount(layout: DockLayout = structuredClone(LAYOUT)): Promise<MpDockManager> {
+  dock = document.createElement('mp-dock-manager') as MpDockManager;
+  dock.layout = layout;
+  dock.panes = PANES;
+  dock.paneRenderer = ({ pane }) => html`<span data-content=${pane}>${pane}</span>`;
+  document.body.appendChild(dock);
+  await settle();
+  return dock;
+}
+
+afterEach(() => {
+  dock?.remove();
+  document.body.innerHTML = '';
+});
+
+const stackOf = (pane: string) => dock.querySelector<HTMLElement>(`.dock-stack[data-active-pane="${pane}"]`)!;
+const announcement = () => dock.querySelector('[role="status"]')!.textContent ?? '';
+const key = (el: Element, name: string, init: KeyboardEventInit = {}) =>
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init }));
+const traySideOf = (pane: string) => dock.querySelector<HTMLElement>(`.dock-toolbar[data-pane="${pane}"]`)?.closest<HTMLElement>('.dock-tray')?.dataset['side'];
+
+describe('the tool look (#474 D8)', () => {
+  it('gives a lone tool pane a caption with a move button and a ×, and a region body without tabs', async () => {
+    await mount();
+    const stack = stackOf('draw');
+    const title = stack.querySelector<HTMLButtonElement>('.dock-caption__title')!;
+    expect(title.textContent!.trim()).toBe('Draw');
+    expect(title.getAttribute('aria-label')).toBe('Move pane: Draw');
+    expect(title.disabled).toBe(false);
+    const close = stack.querySelector<HTMLButtonElement>('.dock-caption__close')!;
+    expect(close.getAttribute('aria-label')).toBe('Close Draw');
+    expect(stack.querySelector('[role="tablist"]')).toBeNull();
+    const body = stack.querySelector<HTMLElement>('.dock-stack__pane')!;
+    expect(body.getAttribute('role')).toBe('region');
+    expect(body.getAttribute('aria-label')).toBe('Draw');
+  });
+
+  it('keeps a tablist for two tool panes, the caption naming the active one', async () => {
+    await mount();
+    const stack = stackOf('modify');
+    expect(stack.querySelector('.dock-caption__title')!.textContent!.trim()).toBe('Modify');
+    const tabs = [...stack.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')];
+    expect(tabs.map((t) => t.textContent!.trim())).toEqual(['Modify', 'Organise']);
+    const body = stack.querySelector<HTMLElement>('.dock-stack__pane')!;
+    expect(body.getAttribute('role')).toBe('tabpanel');
+    expect(body.getAttribute('aria-labelledby')).toBe(tabs[0].id);
+  });
+
+  it('closes the active tool pane with its × and announces it', async () => {
+    await mount();
+    stackOf('modify').querySelector<HTMLButtonElement>('.dock-caption__close')!.click();
+    await settle();
+    expect(dock.querySelector('.dock-tab[data-pane="modify"]')).toBeNull();
+    expect(stackOf('organise').querySelector('.dock-caption__title')!.textContent!.trim()).toBe('Organise');
+    expect(announcement()).toContain('Closed Modify.');
+  });
+
+  it('arms move mode from the caption with Enter', async () => {
+    await mount();
+    key(stackOf('draw').querySelector('.dock-caption__title')!, 'Enter');
+    await settle();
+    expect(announcement()).toMatch(/Move mode for pane Draw/);
+  });
+
+  it("renders chrome: 'none' with no caption, no tabs and no ×, as a named region", async () => {
+    await mount();
+    const stack = stackOf('drawing');
+    expect(stack.classList.contains('dock-stack--bare')).toBe(true);
+    expect(stack.querySelector('.dock-caption, [role="tablist"], button')).toBeNull();
+    const body = stack.querySelector<HTMLElement>('.dock-stack__pane')!;
+    expect(body.getAttribute('role')).toBe('region');
+    expect(body.getAttribute('aria-label')).toBe('Drawing');
+  });
+});
+
+describe('a tool window (#474 D8)', () => {
+  const FLOATING: DockLayout = {
+    root: { kind: 'stack', panes: ['drawing'] },
+    floating: [{ bounds: { left: 10, top: 10 }, root: { kind: 'stack', panes: ['draw'] } }],
+  };
+
+  it('is a dialog named by its title, whose title is the move button; one caption only', async () => {
+    await mount(structuredClone(FLOATING));
+    const window = dock.querySelector<HTMLElement>('.dock-floating')!;
+    expect(window.getAttribute('role')).toBe('dialog');
+    expect(window.getAttribute('aria-label')).toBe('Draw');
+    expect(window.hasAttribute('aria-labelledby')).toBe(false);
+    expect(window.getAttribute('data-kind')).toBe('tool');
+    const title = window.querySelector<HTMLButtonElement>('button.dock-floating__title')!;
+    expect(title.getAttribute('aria-label')).toBe('Move pane: Draw');
+    expect(window.querySelector('.dock-floating__close')!.getAttribute('aria-label')).toBe('Close Draw');
+    expect(window.querySelector('.dock-caption')).toBeNull();
+  });
+
+  it('marks an axis without a size as auto, with no pixel custom property', async () => {
+    await mount(structuredClone(FLOATING));
+    const window = dock.querySelector<HTMLElement>('.dock-floating')!;
+    expect(window.getAttribute('data-auto-width')).toBe('true');
+    expect(window.getAttribute('data-auto-height')).toBe('true');
+    expect(window.style.getPropertyValue('--dock-width')).toBe('');
+    expect(window.style.getPropertyValue('--dock-height')).toBe('');
+  });
+});
+
+describe('toolbars in trays (#474 D10, D11)', () => {
+  const thumbOf = (pane: string) => dock.querySelector<HTMLButtonElement>(`.dock-toolbar__thumb[data-pane="${pane}"]`)!;
+
+  it('renders each toolbar as a named group with a labelled thumb', async () => {
+    await mount();
+    const toolbar = dock.querySelector<HTMLElement>('.dock-tray--top .dock-toolbar[data-pane="standard"]')!;
+    expect(toolbar.getAttribute('role')).toBe('group');
+    expect(toolbar.getAttribute('aria-label')).toBe('Standard');
+    expect(toolbar.getAttribute('data-orientation')).toBe('horizontal');
+    expect(thumbOf('standard').getAttribute('aria-label')).toBe('Move toolbar: Standard');
+    expect(thumbOf('standard').disabled).toBe(false);
+    expect(toolbar.querySelector('[data-content="standard"]')).not.toBeNull();
+  });
+
+  it('disables the thumb of a toolbar that cannot move', async () => {
+    await mount();
+    expect(thumbOf('status').disabled).toBe(true);
+  });
+
+  it('marks empty trays', async () => {
+    await mount();
+    expect(dock.querySelector('.dock-tray--left')!.getAttribute('data-empty')).toBe('true');
+    expect(dock.querySelector('.dock-tray--top')!.hasAttribute('data-empty')).toBe(false);
+  });
+
+  it('moves a toolbar between trays from the keyboard, and Escape puts it back', async () => {
+    await mount();
+    thumbOf('standard').focus();
+    key(thumbOf('standard'), 'Enter');
+    await settle();
+    expect(announcement()).toMatch(/Move mode for toolbar Standard/);
+
+    key(thumbOf('standard'), 'l');
+    await settle();
+    expect(traySideOf('standard')).toBe('left');
+    expect(dock.querySelector('.dock-toolbar[data-pane="standard"]')!.getAttribute('data-orientation')).toBe('vertical');
+
+    key(thumbOf('standard'), 'b');
+    await settle();
+    expect(traySideOf('standard')).toBe('bottom');
+    key(thumbOf('standard'), 'ArrowLeft');
+    await settle();
+    expect(announcement()).toBe('Toolbar Standard: bottom tray, row 1, position 1 of 2.');
+
+    key(thumbOf('standard'), 'Escape');
+    await settle();
+    expect(traySideOf('standard')).toBe('top');
+    expect(announcement()).toBe('Move cancelled.');
+  });
+
+  it('floats a toolbar with F into a toolbar window', async () => {
+    await mount();
+    thumbOf('standard').focus();
+    key(thumbOf('standard'), 'm');
+    key(thumbOf('standard'), 'f');
+    await settle();
+    const window = dock.querySelector<HTMLElement>('.dock-floating[data-kind="toolbar"]')!;
+    expect(window).not.toBeNull();
+    expect(window.querySelector('.dock-floating__title')!.textContent!.trim()).toBe('Standard');
+    expect(window.querySelector('.dock-toolbar[data-pane="standard"]')).not.toBeNull();
+    expect(dock.querySelector('.dock-tray--top')!.getAttribute('data-empty')).toBe('true');
+  });
+
+  it('moves a docked pane along an outer edge with Shift+L in move mode', async () => {
+    await mount();
+    const title = stackOf('modify').querySelector('.dock-caption__title')!;
+    key(title, 'm');
+    await settle();
+    key(title, 'L', { shiftKey: true });
+    await settle();
+    expect(announcement()).toBe('Pane Modify docked along the left edge.');
+  });
+});

@@ -9,7 +9,8 @@ import { test, expect, Page } from '@playwright/test';
 async function countHandlesForLayout(page: Page, layout: { floating: unknown[] }): Promise<number> {
   await page.getByLabel('Layout JSON').fill(JSON.stringify(layout));
   await page.getByRole('button', { name: 'Apply layout JSON' }).click();
-  const dock = page.locator('bs-dock-manager');
+  // The main demo's dock; the tool-window section below it has its own.
+  const dock = page.locator('bs-dock-manager').first();
   await expect(dock.locator('.dock-floating')).toHaveCount(layout.floating.length);
   await page.waitForTimeout(300);
   return await dock.locator('.dock-intersection-handle').count();
@@ -20,7 +21,7 @@ test.describe('bs-dock-manager — cross-layer intersection-glyph regression', (
   // render shows the tabs disabled until the core is live on the client.
   test.beforeEach(async ({ page }) => {
     await page.goto('/enterprise/dock');
-    await expect(page.locator('bs-dock-manager').getByRole('tab', { name: 'Panel 1', exact: true })).toBeEnabled();
+    await expect(page.locator('bs-dock-manager').first().getByRole('tab', { name: 'Panel 1', exact: true })).toBeEnabled();
   });
 
   test('no intersection handle when a docked splitter and a floating-pane splitter cross-align', async ({
@@ -56,12 +57,6 @@ test.describe('bs-dock-manager — cross-layer intersection-glyph regression', (
           activePane: 'panel-3',
         },
       ],
-      titles: {
-        'panel-1': 'Panel 1',
-        'panel-2': 'Panel 2',
-        'panel-3': 'Panel 3',
-        'panel-4': 'Panel 4',
-      },
     };
 
     // Neither layer contains a real same-layer intersection — the only
@@ -109,13 +104,6 @@ test.describe('bs-dock-manager — cross-layer intersection-glyph regression', (
           activePane: 'panel-4',
         },
       ],
-      titles: {
-        'panel-1': 'Panel 1',
-        'panel-2': 'Panel 2',
-        'panel-3': 'Panel 3',
-        'panel-4': 'Panel 4',
-        'panel-5': 'Panel 5',
-      },
     };
 
     expect(await countHandlesForLayout(page, layout)).toBe(1);

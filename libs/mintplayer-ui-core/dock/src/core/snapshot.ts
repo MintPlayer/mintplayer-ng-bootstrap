@@ -18,7 +18,8 @@ import { DOCK_TRAY_SIDES, cleanTrays, insertIntoTrays, removeFromTrays, trayPane
  * into a layout the dock can display, never an error.
  */
 
-export type DockLayoutLike = DockLayoutSnapshot | DockLayout;
+/** Every shape the dock's `layout` input accepts: a snapshot, a layout, a bare docked root, or nothing. */
+export type DockLayoutLike = DockLayoutSnapshot | DockLayout | DockLayoutNode | null | undefined;
 
 export const EMPTY_DOCK_LAYOUT: DockLayoutSnapshot = { root: null, floating: [] };
 
@@ -48,10 +49,10 @@ function sanitizeClosed(closed: unknown): DockClosedPane[] | undefined {
 }
 
 /** Any accepted layout shape as a snapshot (a bare node is the docked root). A legacy `titles` key is dropped (#474 D5). */
-export function toDockSnapshot(value: DockLayoutLike | DockLayoutNode | null | undefined): DockLayoutSnapshot {
+export function toDockSnapshot(value: DockLayoutLike): DockLayoutSnapshot {
   if (!value) return { root: null, floating: [] };
   if ((value as DockLayoutNode).kind) return { root: value as DockLayoutNode, floating: [] };
-  const layout = value as DockLayoutLike;
+  const layout = value as DockLayoutSnapshot | DockLayout;
   const result: DockLayoutSnapshot = {
     root: layout.root ?? null,
     floating: Array.isArray(layout.floating) ? layout.floating.map((floating) => normalizeFloatingLayout(floating)) : [],

@@ -15,7 +15,8 @@ import { test, expect, Page } from '@playwright/test';
  * light DOM (#437), so its tabs are ordinary role=tab buttons.
  */
 
-const dock = (page: Page) => page.locator('bs-dock-manager');
+/** The page's first dock: the main demo (the tool-window section below it has its own). */
+const dock = (page: Page) => page.locator('bs-dock-manager').first();
 const tab = (page: Page, name: string) => dock(page).getByRole('tab', { name, exact: true });
 
 /** Whatever the dock's live announcer last said. */
