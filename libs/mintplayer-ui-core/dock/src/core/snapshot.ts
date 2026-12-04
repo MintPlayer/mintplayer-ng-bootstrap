@@ -1,5 +1,6 @@
 import type {
   DockClosedPane,
+  DockFloatingPaneBounds,
   DockFloatingStackLayout,
   DockLayout,
   DockLayoutNode,
@@ -85,6 +86,26 @@ export function fallbackFloating(pane: string): DockFloatingStackLayout {
   return { bounds: { left: 40, top: 40 }, root: { kind: 'stack', panes: [pane], activePane: pane }, activePane: pane };
 }
 
+/** The smallest stored size at which a document or tool window's chrome still works. */
+export const FLOATING_INTAKE_MINIMUM = { width: 160, height: 120 } as const;
+
+/**
+ * A window's pixel sizes, raised to `FLOATING_INTAKE_MINIMUM`. A toolbar window
+ * has no floor and no height (#474): its height is always its content's, wrapped
+ * or not (D10, D16 per axis), and the sheet keeps it from getting narrower than
+ * a toolbar may be in a tray. A floor here would open a status bar up into a
+ * 120px box.
+ */
+export function floorFloatingBounds(bounds: DockFloatingPaneBounds, toolbar: boolean): DockFloatingPaneBounds {
+  const { width, height, ...position } = bounds;
+  if (toolbar) return width === undefined ? position : { ...position, width };
+  return {
+    ...position,
+    ...(width === undefined ? {} : { width: Math.max(width, FLOATING_INTAKE_MINIMUM.width) }),
+    ...(height === undefined ? {} : { height: Math.max(height, FLOATING_INTAKE_MINIMUM.height) }),
+  };
+}
+
 /**
  * The canonical form:
  * - empty stacks pruned, 0/1-child splits collapsed, same-direction splits
@@ -92,6 +113,8 @@ export function fallbackFloating(pane: string): DockFloatingStackLayout {
  *   window's `activePane` pointing at a pane it holds;
  * - with `panes`, toolbars found in a stack moved to the first row of the top
  *   tray, and anything in a tray that is not a toolbar floated (#474 D9);
+ * - every floating window's pixel sizes floored (`floorFloatingBounds`; a
+ *   toolbar window, known only with `panes`, has no floor and no height);
  * - trays without empty rows or duplicates, and without a pane the tree holds;
  * - `closed` keeping one entry per pane that is not open (#474 D15).
  *
@@ -124,6 +147,7 @@ export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: Dock
       if (!root) return null;
       const held = collectPaneNames(root);
       const next: DockFloatingStackLayout = { ...window, root };
+      next.bounds = floorFloatingBounds(window.bounds, isToolbarWindow(next, panes));
       if (!next.activePane || !held.includes(next.activePane)) {
         const fallback = findFirstPaneName(root);
         if (fallback) next.activePane = fallback;

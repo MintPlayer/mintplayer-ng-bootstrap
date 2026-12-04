@@ -298,3 +298,16 @@ owner; these were decided during implementation.
   must come after them in `splitter.scoped.scss`, or the grip and the resize cursor come back.
 - **The demo's Windows menu is a toggle group** (`aria-pressed` buttons) rather than a menu: it is a
   demo of the functions, not of a menu pattern.
+- **Owner review: toolbar windows have no minimum size.** The 160 × 120 intake floor moved from
+  `normalizeFloatingLayout` to `normalizeDockSnapshot` (`floorFloatingBounds`), which knows `panes`: it
+  floors a document or tool window, and drops a toolbar window's height. `resizeFloatingBounds` takes the
+  minimum as an argument. The core passes a toolbar window's CSS `min-width`, so the sheet is its one
+  source. A toolbar window gets the left and right resizers only.
+- **Owner review: a tray grows while a toolbar is dragged over it.** The toolbar docks live in the slot
+  under the pointer (`previewToolbarDock`) instead of a 4px marker on the 1px tray, which did not show
+  what a drop would do. The 24px band and a row at least that tall keep it from flickering
+  (`trays.spec.ts`). A re-floated toolbar keeps the slot and width it had before the drag. A
+  `pointercancel` restores the start layout. The drop announces only a changed slot.
+- **The demos' Standard toolbar and status bar honour `orientation`.** A vertical Standard toolbar
+  stacks its commands, and a vertical status bar writes top to bottom. Live docking showed a horizontal
+  toolbar in a side tray, as wide as its whole row, the moment the pointer reached the left edge.

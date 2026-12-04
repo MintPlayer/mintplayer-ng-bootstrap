@@ -153,6 +153,61 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     await expect(dock.locator('.dock-tray--top')).toHaveAttribute('data-empty', 'true');
   });
 
+  test('pointer: a tray opens up while a toolbar is dragged over it, and closes when it leaves', async ({ page }) => {
+    const dock = cad(page);
+    const box = (await dock.boundingBox())!;
+    const from = (await thumb(page, 'Standard').boundingBox())!;
+    const leftTray = dock.locator('.dock-tray--left');
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 300, box.y + 200, { steps: 10 });
+    await expect(dock.locator('.dock-floating[data-kind="toolbar"]')).toHaveCount(1);
+    // In the band along the empty left edge: the toolbar docks there before the drop.
+    await page.mouse.move(box.x + 8, box.y + 200, { steps: 10 });
+    await expect.poll(() => traySide(dock, 'standard')).toBe('left');
+    await expect(leftTray).not.toHaveAttribute('data-empty', 'true');
+    // As wide as the vertical toolbar, not a line.
+    expect((await leftTray.boundingBox())!.width).toBeGreaterThan(40);
+    await expect(dock.locator('.dock-floating[data-kind="toolbar"]')).toHaveCount(0);
+
+    // Out again: a window once more, the tray closed, nothing announced as docked.
+    await page.mouse.move(box.x + 300, box.y + 200, { steps: 10 });
+    await expect(dock.locator('.dock-floating[data-kind="toolbar"]')).toHaveCount(1);
+    await expect(leftTray).toHaveAttribute('data-empty', 'true');
+    await page.mouse.up();
+    await expect.poll(() => traySide(dock, 'standard')).toBe('floating');
+    expect(await announcement(dock)).not.toMatch(/moved to the/);
+  });
+
+  test('a toolbar window fits its toolbar: no minimum size, and only its width resizes', async ({ page }) => {
+    const dock = cad(page);
+    await thumb(page, 'Status bar').focus();
+    await page.keyboard.press('m');
+    await page.keyboard.press('f');
+    const window = dock.locator('.dock-floating[data-kind="toolbar"]');
+    await expect(window).toHaveCount(1);
+    // As tall as its caption and its toolbar: no 120px floor.
+    const sizes = await window.evaluate((el) => ({
+      window: el.getBoundingClientRect().height,
+      parts: Array.from(el.children)
+        .filter((child) => !child.classList.contains('dock-floating__resizer'))
+        .reduce((sum, child) => sum + child.getBoundingClientRect().height, 0),
+    }));
+    expect(sizes.window).toBeLessThanOrEqual(sizes.parts + 2);
+    await expect(window.locator('.dock-floating__resizer')).toHaveCount(2);
+    await expect(window.locator('.dock-floating__resizer--top, .dock-floating__resizer--bottom')).toHaveCount(0);
+
+    // Narrowed by its right edge: down to its toolbar's minimum, far below a window's 192px.
+    const right = (await window.locator('.dock-floating__resizer--right').boundingBox())!;
+    await page.mouse.move(right.x + right.width / 2, right.y + right.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(right.x - 400, right.y + right.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const narrowed = await window.evaluate((el) => ({ width: el.getBoundingClientRect().width, min: parseFloat(getComputedStyle(el).minWidth) }));
+    expect(narrowed.width).toBeLessThan(120);
+    expect(Math.abs(narrowed.width - narrowed.min)).toBeLessThanOrEqual(1);
+  });
+
   test('a full top row shrinks its toolbar and leaves the docked area where it was', async ({ page }) => {
     const dock = cad(page);
     const before = await dockedRects(dock);

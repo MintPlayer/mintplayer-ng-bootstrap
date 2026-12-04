@@ -48,7 +48,10 @@ The dock's `minPaneSize` input (default 48) is the floor every flexible pane kee
 - **Toolbar:** lives in a tray along one of the dock's four edges, in rows, or in a floating toolbar
   window. A full row shrinks its last toolbar first; that toolbar's content scrolls along the row and
   the slot's `overflowing` turns true. The tray's height never changes on its own. A toolbar is moved
-  by its thumb (a `<button>`), and double-clicking a floating toolbar's caption docks it back.
+  by its thumb (a `<button>`). While it is dragged it docks live in the tray slot under the pointer, so
+  the tray opens up to show the drop, and it floats anywhere else. A floating toolbar window has no
+  minimum size beyond its toolbar's, resizes in width only, and docks back on a double-click on its
+  caption.
 
 A consumer element marked `data-dock-drag-handle` inside a pane drags that pane (pointer) or arms move
 mode (M).

@@ -35,6 +35,12 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
     `maxSize` bound it. The splitter panel gained `size`, `minSize` and `maxSize` inputs, and dividers
     beside a locked panel are inert. A floating window's `bounds.width` / `bounds.height` may be left
     out: that axis sizes to its content until the user resizes it.
+  - **Floating minimums depend on the window.** A document or tool window keeps 160 × 120 on intake
+    and 192 × 128 for a resize. A toolbar window has none beyond its toolbar's: its height is always
+    its content's, and it resizes in width only. `resizeFloatingBounds` takes the minimum as an
+    argument (default `FLOATING_MINIMUM`).
+  - **A dragged toolbar docks live** in the tray slot under the pointer, so the tray opens up to show
+    the drop; it floats anywhere else.
   - **`minPaneSize` input** (default 48) replaces the hard-coded 48px panel minimum.
   - **The pane slot** receives `{ pane, kind, floating, active, orientation, overflowing }`:
     `orientation` is `'vertical'` beside the docked area or in a side tray and `'horizontal'` above or

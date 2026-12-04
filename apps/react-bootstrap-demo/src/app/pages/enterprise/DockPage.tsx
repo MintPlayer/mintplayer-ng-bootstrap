@@ -88,12 +88,16 @@ function cadContent(pane: string, orientation: 'horizontal' | 'vertical', overfl
       return <Palette label="Modify tools" tools={MODIFY_TOOLS} vertical={orientation === 'vertical'} />;
     case 'standard':
       return (
-        <div className={`cad-toolbar${overflowing ? ' cad-toolbar--overflowing' : ''}`} role="group" aria-label="Standard commands">
+        <div
+          className={`cad-toolbar${orientation === 'vertical' ? ' cad-toolbar--vertical' : ''}${overflowing ? ' cad-toolbar--overflowing' : ''}`}
+          role="group"
+          aria-label="Standard commands"
+        >
           {STANDARD_COMMANDS.map((command) => <button key={command} type="button" className="cad-command">{command}</button>)}
         </div>
       );
     case 'status':
-      return <div className="cad-status">Ready · Snap: on · Grid: 10 mm</div>;
+      return <div className={`cad-status${orientation === 'vertical' ? ' cad-status--vertical' : ''}`}>Ready · Snap: on · Grid: 10 mm</div>;
     default:
       return null;
   }

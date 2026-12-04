@@ -1109,15 +1109,14 @@ describe('normalizeFloatingLayout', () => {
     expect(result.bounds).toEqual({ left: 0, top: 0 });
   });
 
-  it('clamps a window smaller than its chrome can operate at', () => {
+  it('leaves the minimum size to normalizeDockSnapshot, which knows what the window holds (#474)', () => {
     const result = normalizeFloatingLayout({
       id: 'w',
       zIndex: 1,
       root: null,
-      bounds: { left: 0, top: 0, width: 10, height: 10 },
+      bounds: { left: 0, top: 0, width: 10, height: -5 },
     });
-    expect(result.bounds.width).toBe(160);
-    expect(result.bounds.height).toBe(120);
+    expect(result.bounds).toEqual({ left: 0, top: 0, width: 10, height: 0 });
   });
 
   it('detaches the root so later edits cannot reach the caller tree', () => {

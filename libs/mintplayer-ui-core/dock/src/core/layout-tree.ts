@@ -396,10 +396,10 @@ export function resolveSplitNode(
  * Give a floating window finite bounds and a detached root.
  *
  * Every field is defended because floating layouts arrive from the `layout`
- * attribute, i.e. from JSON a consumer wrote: a NaN left from a bad parse, or a
- * window sized to nothing, would render an unusable window rather than fail
- * loudly. The minimums (160x120) are the smallest size at which a window's
- * chrome is still operable.
+ * attribute, i.e. from JSON a consumer wrote: a NaN left from a bad parse would
+ * render an unusable window rather than fail loudly. The minimum size depends on
+ * what the window holds, so `normalizeDockSnapshot` applies it, knowing `panes`
+ * (`floorFloatingBounds`).
  *
  * A missing or non-finite `width` or `height` stays missing: that axis is
  * **auto**, sized by the window's content (#474 D16).
@@ -412,8 +412,8 @@ export function normalizeFloatingLayout(
     left: Number.isFinite(bounds.left) ? (bounds.left as number) : 0,
     top: Number.isFinite(bounds.top) ? (bounds.top as number) : 0,
   };
-  if (Number.isFinite(bounds.width)) next.width = Math.max(bounds.width as number, 160);
-  if (Number.isFinite(bounds.height)) next.height = Math.max(bounds.height as number, 120);
+  if (Number.isFinite(bounds.width)) next.width = Math.max(bounds.width as number, 0);
+  if (Number.isFinite(bounds.height)) next.height = Math.max(bounds.height as number, 0);
   const result: DockFloatingStackLayout = {
     id: layout.id,
     bounds: next,

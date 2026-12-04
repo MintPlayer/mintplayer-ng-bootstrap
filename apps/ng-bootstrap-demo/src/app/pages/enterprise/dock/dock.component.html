@@ -161,14 +161,14 @@
           </div>
         }
         @case ('standard') {
-          <div class="cad-toolbar" [class.cad-toolbar--overflowing]="overflowing" role="group" aria-label="Standard commands">
+          <div class="cad-toolbar" [class.cad-toolbar--vertical]="orientation === 'vertical'" [class.cad-toolbar--overflowing]="overflowing" role="group" aria-label="Standard commands">
             @for (command of standardCommands; track command) {
               <button type="button" class="cad-command">{{ command }}</button>
             }
           </div>
         }
         @case ('status') {
-          <div class="cad-status">Ready · Snap: on · Grid: 10 mm</div>
+          <div class="cad-status" [class.cad-status--vertical]="orientation === 'vertical'">Ready · Snap: on · Grid: 10 mm</div>
         }
       }
     </ng-container>

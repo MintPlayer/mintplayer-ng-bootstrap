@@ -745,7 +745,8 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
     content: { class: 'dock-floating__stack' },
     node: !toolbar && window.root ? nodeView(window.root, path, o) : null,
     toolbar: toolbar ? toolbarView(toolbar, 0, 'horizontal', o) : null,
-    resizers: FLOATING_RESIZERS.map(({ edge, edges }) => {
+    // A toolbar window's height is always its toolbar's: only its width resizes (#474).
+    resizers: FLOATING_RESIZERS.filter(({ edges }) => !toolbar || edges.vertical === 'none').map(({ edge, edges }) => {
       const corner = edges.horizontal !== 'none' && edges.vertical !== 'none';
       const percent =
         host && host.width > 0 && host.height > 0

@@ -91,6 +91,18 @@ describe('intake of toolbars (#474 D9)', () => {
     expect(normalizeDockSnapshot(toDockSnapshot({ root: h([0.5, 0.5], stack('bar'), stack('doc')) })).toolbars).toBeUndefined();
   });
 
+  it('floors a window only by what it holds: no floor and no height for a toolbar window (#474)', () => {
+    const tiny = { left: 5, top: 6, width: 40, height: 10 };
+    const snapshot = normalizeDockSnapshot(
+      toDockSnapshot({ root: stack('doc'), floating: [{ bounds: tiny, root: stack('bar') }, { bounds: tiny, root: stack('note') }] }),
+      { ...panes, note: { kind: 'tool' } },
+    );
+    expect(snapshot.floating.map((window) => window.bounds)).toEqual([
+      { left: 5, top: 6, width: 40 },
+      { left: 5, top: 6, width: 160, height: 120 },
+    ]);
+  });
+
   it('drops a legacy titles key on intake (#474 D5)', () => {
     expect(toDockSnapshot({ root: stack('doc'), titles: { doc: 'Doc' } } as DockLayout)).not.toHaveProperty('titles');
   });

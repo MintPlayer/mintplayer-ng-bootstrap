@@ -254,8 +254,8 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
   tray; the bottom tray. The floating layer still covers all of it.
   - A tray is as tall as its rows (as wide, on the left and right) and has no divider.
   - An empty tray takes no space: it renders no rows and has zero size.
-- **Rows.** A row is a single line of toolbars, in order (Q2). Only the user adds a row, by dropping a
-  toolbar on the marker for a new row.
+- **Rows.** A row is a single line of toolbars, in order (Q2). Only the user adds a row, by dragging a
+  toolbar into the band just inside a tray.
 - **A full row keeps its height (Q2).** A tray never grows on its own. In Mercator, a status bar that
   gained a row moved the drawing under the cursor and failed 7 E2E tests (Mercator PRD §5.51). When a
   row's toolbars no longer fit:
@@ -276,8 +276,19 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
     - Clipping: the clipped buttons would be invisible but still focusable, which breaks "hidden means
       hidden".
     - An overflow menu owned by the dock: the dock does not own the buttons.
-- **Dragging a toolbar.** Every tray is a drop target. A marker shows the slot in a row, or a new row at
-  the tray's inner or outer edge. Dropping anywhere else floats the toolbar.
+- **Dragging a toolbar.** Every tray is a drop target: a slot in a row, a band 24px wide just inside a
+  tray for a new row, or, for an empty tray, a band along the dock's own edge. Anywhere else the toolbar
+  floats.
+  - **The toolbar docks live,** while the pointer is still down, as in a Windows toolbar panel: the tray
+    opens up by the toolbar's own size, so the toolbar is its own drop preview. A 4px marker over a
+    1px empty tray did not show what a drop would do.
+  - **It is stable:** a row the drag opens covers the band that opened it, and a drop measured over the
+    toolbar's own slot changes nothing.
+  - Leaving the trays floats it again, with the tray slot and width it had before the drag. A cancel
+    (`pointercancel`) restores the layout the drag started from, as Escape does in move mode. The drop
+    announces where the toolbar landed, and only when that changed.
+  - A tray that grows during a drag moves the docked area. That is the user's own gesture, unlike the
+    row a status bar gained by itself (Q2).
 - **Orientation.**
   - Horizontal in the top and bottom trays, and always when floating (Q6).
   - Vertical in the left and right trays.
@@ -285,9 +296,11 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
     horizontal again.
 - **A floating toolbar window** holds exactly one toolbar and is never a drop target for other panes.
   - It has a small caption: the title and a × (when closable).
-  - It takes its content's size (D16).
+  - It takes its content's size (D16), with no window minimum: it can be as narrow as the toolbar can
+    be in a tray.
   - When the user resizes its width, its height stays auto (D16 works per axis), so the buttons can
-    wrap. Wrapping is fine here: it is the user's own resize, and nothing else moves.
+    wrap. Wrapping is fine here: it is the user's own resize, and nothing else moves. Its height is
+    always its content's, so it has resize handles on its left and right edges only.
   - **Double-clicking the caption docks it back** where it last stood in a tray. The window keeps that
     slot in the layout (`tray` on the floating window), so it survives a reload; a window without one
     docks at the end of the top tray. The caption's press starts a toolbar drag that captures the
@@ -411,6 +424,11 @@ reopen, as overlay content does since #465.
   - **`contain-intrinsic-inline-size`** on such content fixes it (measured), and the docs say so.
 - **Intake changes too:** `normalizeFloatingLayout` (`core/layout-tree.ts:347-350`) keeps a missing axis
   missing instead of forcing 320 × 200.
+- **The minimum depends on what the window holds.** A document or tool window keeps the floors for its
+  chrome: 160 × 120 on intake, 192 × 128 for a resize. A toolbar window has none: `normalizeDockSnapshot`
+  applies the intake floor knowing `panes` and drops a toolbar window's stored height, and a resize stops
+  at the toolbar window's CSS `min-width` (the thumb plus `--dock-toolbar-min-content`, as in a tray).
+  A 120px floor turned a status bar into a box several times its height.
 
 ### 5.8 Docking at the dock's outer edges (gap 9)
 

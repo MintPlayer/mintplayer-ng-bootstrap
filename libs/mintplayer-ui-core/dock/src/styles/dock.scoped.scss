@@ -273,6 +273,14 @@
   border-radius: 0;
 }
 
+// A toolbar window has no chrome floor (#474): it may be as narrow as its
+// toolbar may be in a tray (the thumb and one control, plus the window's
+// border), and its content scrolls beyond that. The core reads this value as
+// the resize minimum, so the sheet is its one source.
+.dock-floating[data-kind='toolbar'] {
+  min-width: calc(var(--dock-toolbar-thumb) + var(--dock-toolbar-min-content) + 2px);
+}
+
 .dock-floating__chrome {
   display: flex;
   align-items: center;

@@ -195,13 +195,13 @@ layout.value = isDockPaneOpen(layout.value, pane)
           </div>
           <div
             v-else-if="pane === 'standard'"
-            :class="['cad-toolbar', { 'cad-toolbar--overflowing': overflowing }]"
+            :class="['cad-toolbar', { 'cad-toolbar--vertical': orientation === 'vertical', 'cad-toolbar--overflowing': overflowing }]"
             role="group"
             aria-label="Standard commands"
           >
             <button v-for="command in standardCommands" :key="command" type="button" class="cad-command">{{ command }}</button>
           </div>
-          <div v-else-if="pane === 'status'" class="cad-status">Ready · Snap: on · Grid: 10 mm</div>
+          <div v-else-if="pane === 'status'" :class="['cad-status', { 'cad-status--vertical': orientation === 'vertical' }]">Ready · Snap: on · Grid: 10 mm</div>
         </template>
       </BsDockManager>
       <BsCodeSnippet :code="TOOLS_SOURCE" language="html" />
@@ -294,9 +294,19 @@ layout.value = isDockPaneOpen(layout.value, pane)
   padding: 0.125rem 0.25rem;
 }
 
+/* In a side tray the commands stack, so the tray stays one button wide. */
+.cad-toolbar--vertical {
+  flex-direction: column;
+  padding: 0.25rem 0.125rem;
+}
+
 /* A shrunk toolbar fades out at its end: the rest scrolls into view. */
 .cad-toolbar--overflowing {
   mask-image: linear-gradient(to right, #000 85%, transparent);
+}
+
+.cad-toolbar--vertical.cad-toolbar--overflowing {
+  mask-image: linear-gradient(to bottom, #000 85%, transparent);
 }
 
 .cad-status {
@@ -304,5 +314,11 @@ layout.value = isDockPaneOpen(layout.value, pane)
   font-size: 0.875rem;
   color: var(--bs-secondary-color);
   white-space: nowrap;
+}
+
+/* In a side tray the status line runs top to bottom. */
+.cad-status--vertical {
+  writing-mode: vertical-rl;
+  padding: 0.5rem 0.125rem;
 }
 </style>

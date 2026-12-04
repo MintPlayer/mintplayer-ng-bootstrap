@@ -98,4 +98,25 @@ describe('trayDropAt', () => {
     expect(trayDropAt(trays, dock, 10, 300)).toEqual({ side: 'left', row: 0, index: 0, newRow: true });
     expect(trayDropAt(trays, dock, 500, 300)).toBeNull();
   });
+
+  // A drag docks the toolbar live (#474): once a band has opened a row for it,
+  // that row covers the band, and every drop measured there must leave it be.
+  it('keeps a row a drag just opened: the drops measured over it change nothing', () => {
+    const opened: DockToolbarTrays = { top: [{ panes: ['file', 'edit'] }, { panes: ['bar'] }] };
+    const twoRows: DockTrayGeometry = {
+      side: 'top',
+      rect: { left: 0, top: 0, right: 1000, bottom: 72 },
+      rows: [top.rows[0], { rect: { left: 0, top: 40, right: 1000, bottom: 72 }, toolbars: [] }],
+    };
+    const geometry = [twoRows, empty('bottom'), empty('left'), empty('right')];
+    // Over the row it opened, and over the band past it.
+    const over = trayDropAt(geometry, dock, 500, 50)!;
+    const past = trayDropAt(geometry, dock, 500, 80)!;
+    expect(over).toEqual({ side: 'top', row: 1, index: 0, newRow: false });
+    expect(past).toEqual({ side: 'top', row: 2, index: 0, newRow: true });
+    expect(dropIntoTrays(opened, 'bar', over)).toEqual(opened);
+    expect(dropIntoTrays(opened, 'bar', past)).toEqual(opened);
+    // Beyond the band it floats.
+    expect(trayDropAt(geometry, dock, 500, 100)).toBeNull();
+  });
 });

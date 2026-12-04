@@ -138,6 +138,13 @@ describe('resizeFloatingBounds — minimum size', () => {
     const out = resizeFloatingBounds(START, edges('right'), { x: 500, y: 0 }, { width: 0, height: 0 });
     expect(out.width).toBe(900);
   });
+
+  // A toolbar window passes its toolbar's own minimum: no chrome floor (#474).
+  it('takes the minimum the caller passes', () => {
+    const out = resizeFloatingBounds(START, edges('left'), { x: 9999, y: 0 }, HOST, { width: 60, height: 0 });
+    expect(out.width).toBe(60);
+    expect(out.left + out.width).toBe(START.left + START.width);
+  });
 });
 
 describe('resizeFloatingBounds — the rest', () => {

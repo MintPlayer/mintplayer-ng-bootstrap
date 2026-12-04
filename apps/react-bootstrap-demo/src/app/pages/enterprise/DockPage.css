@@ -82,9 +82,19 @@
   padding: 0.125rem 0.25rem;
 }
 
+/* In a side tray the commands stack, so the tray stays one button wide. */
+.cad-toolbar--vertical {
+  flex-direction: column;
+  padding: 0.25rem 0.125rem;
+}
+
 /* A shrunk toolbar fades out at its end: the rest scrolls into view. */
 .cad-toolbar--overflowing {
   mask-image: linear-gradient(to right, #000 85%, transparent);
+}
+
+.cad-toolbar--vertical.cad-toolbar--overflowing {
+  mask-image: linear-gradient(to bottom, #000 85%, transparent);
 }
 
 .cad-status {
@@ -92,4 +102,10 @@
   font-size: 0.875rem;
   color: var(--bs-secondary-color);
   white-space: nowrap;
+}
+
+/* In a side tray the status line runs top to bottom. */
+.cad-status--vertical {
+  writing-mode: vertical-rl;
+  padding: 0.5rem 0.125rem;
 }

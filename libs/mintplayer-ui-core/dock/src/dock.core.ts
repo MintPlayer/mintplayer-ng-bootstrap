@@ -51,6 +51,7 @@ import {
   planIntersectionResize,
   removeFromTrays,
   removePaneFromStack,
+  FLOATING_MINIMUM,
   resizeFloatingBounds,
   resizeTrackPair,
   resolveFloatingBox,
@@ -80,7 +81,6 @@ import {
   type DockIntersection,
   type DockLabels,
   type DockPaneHost,
-  type DockRect,
   type DockSize,
   type DockView,
   type DockVisualState,
@@ -239,14 +239,19 @@ interface FloatingResize {
   edges: FloatingResizeEdges;
 }
 
-/** A toolbar under the pointer (#474 D10): in its tray until it leaves every tray, then a window that follows. */
+/**
+ * A toolbar under the pointer (#474 D10): docked live in whichever tray slot the
+ * pointer is over, so that tray grows to show the drop, and a window that follows
+ * the pointer everywhere else.
+ */
 interface ToolbarDrag {
   pane: string;
   pointerId: number;
   /** The pointer's offset into the floating window it is (or becomes). */
   offsetX: number;
   offsetY: number;
-  drop: DockTrayDrop | null;
+  /** The layout before the drag: a cancel restores it, and a re-floated window takes its slot and width from it. */
+  start: DockLayoutSnapshot;
 }
 
 /** The element focus sits on, by its class and pane, so it can follow the pane through a re-render. */
@@ -1025,10 +1030,27 @@ function attachDock(api: Api): () => void {
   /** A user resize writes pixels for the axes its handle drives; the other axis stays as it was (#474 D16). */
   const resizedAxes = (edges: FloatingResizeEdges) => ({ width: edges.horizontal !== 'none', height: edges.vertical !== 'none' });
 
+  /**
+   * How small window `index` may be resized. A toolbar window takes its toolbar's
+   * minimum, which the sheet owns (its `min-width`): no chrome floor (#474).
+   */
+  const floatingMinimum = (index: number) => {
+    if (!toolbarOfWindow(index)) return FLOATING_MINIMUM;
+    const el = byPath('.dock-floating', formatPath({ type: 'floating', index, segments: [] }));
+    const width = el ? parseFloat(root.ownerDocument.defaultView?.getComputedStyle(el).minWidth ?? '') : NaN;
+    return { width: Number.isFinite(width) ? width : 0, height: 0 };
+  };
+
   const moveFloatingResize = (event: PointerEvent) => {
     const state = floatingResize;
     if (!state || state.pointerId !== event.pointerId) return;
-    const box = resizeFloatingBounds(state.start, state.edges, { x: event.clientX - state.startX, y: event.clientY - state.startY }, hostSize());
+    const box = resizeFloatingBounds(
+      state.start,
+      state.edges,
+      { x: event.clientX - state.startX, y: event.clientY - state.startY },
+      hostSize(),
+      floatingMinimum(state.index),
+    );
     setFloatingBox(state.index, box, resizedAxes(state.edges));
     liveFloating(state.index);
   };
@@ -1059,7 +1081,7 @@ function attachDock(api: Api): () => void {
     event.preventDefault();
     event.stopPropagation();
     const step = event.shiftKey ? 1 : 10;
-    setFloatingBox(index, resizeFloatingBounds(box, edges, { x: dx * step, y: dy * step }, hostSize()), resizedAxes(edges));
+    setFloatingBox(index, resizeFloatingBounds(box, edges, { x: dx * step, y: dy * step }, hostSize(), floatingMinimum(index)), resizedAxes(edges));
     commit();
   };
 
@@ -1192,41 +1214,19 @@ function attachDock(api: Api): () => void {
       ];
     });
 
-  /** The marker for a tray drop: a bar between two toolbars, or a line where the new row opens. */
-  const trayMarker = (geometry: readonly DockTrayGeometry[], drop: DockTrayDrop): DockRect | null => {
-    const host = hostRect();
-    const rel = (e: DockEdges): DockEdges => ({ left: e.left - host.left, top: e.top - host.top, right: e.right - host.left, bottom: e.bottom - host.top });
-    const horizontal = drop.side === 'top' || drop.side === 'bottom';
-    const thick = 4;
-    const tray = geometry.find((t) => t.side === drop.side);
-    const row = !drop.newRow ? tray?.rows[drop.row] : undefined;
-    if (row) {
-      const r = rel(row.rect);
-      const bars = row.toolbars.map((t) => rel(t.rect));
-      const next = bars[drop.index];
-      const last = bars[bars.length - 1];
-      const at = next ? (horizontal ? next.left : next.top) : last ? (horizontal ? last.right : last.bottom) : horizontal ? r.left : r.top;
-      return horizontal
-        ? { left: at - thick / 2, top: r.top, width: thick, height: r.bottom - r.top }
-        : { left: r.left, top: at - thick / 2, width: r.right - r.left, height: thick };
-    }
-    const empty = !tray || tray.rows.length === 0;
-    const box = rel(empty ? edgesOf(root) : tray.rect);
-    // An empty tray opens along the dock's own edge; a full one on its inside.
-    const line = empty
-      ? { top: box.top, bottom: box.bottom, left: box.left, right: box.right }[drop.side]
-      : { top: box.bottom, bottom: box.top, left: box.right, right: box.left }[drop.side];
-    return horizontal
-      ? { left: box.left, top: line - thick / 2, width: box.right - box.left, height: thick }
-      : { left: line - thick / 2, top: box.top, width: thick, height: box.bottom - box.top };
-  };
-
-  /** Take a toolbar out of its tray into a window of its own, which remembers the slot (#474 D10). */
-  const floatToolbar = (pane: string, left: number, top: number): number => {
-    const slot = findInTrays(work.toolbars, pane);
+  /**
+   * Take a toolbar out of its tray into a window of its own, which remembers the
+   * slot (#474 D10). `from` is where that slot and a user-set width come from: a
+   * drag passes the layout it started with, so a toolbar that crossed a tray on
+   * its way keeps the slot and width it had before.
+   */
+  const floatToolbar = (pane: string, left: number, top: number, from: DockLayoutSnapshot = work): number => {
+    const before = from.floating.find((window) => window.root?.kind === 'stack' && window.root.panes.length === 1 && window.root.panes[0] === pane);
+    const slot = before ? before.tray : findInTrays(from.toolbars, pane);
+    const width = before?.bounds.width;
     work.toolbars = cleanTrays(removeFromTrays(work.toolbars, pane));
     work.floating.push({
-      bounds: { left, top },
+      bounds: { left, top, ...(width === undefined ? {} : { width }) },
       root: { kind: 'stack', panes: [pane], activePane: pane },
       activePane: pane,
       ...(slot ? { tray: slot } : {}),
@@ -1239,16 +1239,6 @@ function attachDock(api: Api): () => void {
 
   const announceToolbarDocked = (pane: string, side: DockTraySide) =>
     announce(dockLabel(labels().toolbarDocked, { title: title(pane), side: dockSideLabel(labels(), side) }));
-
-  /** A toolbar dropped on a tray, from its tray or its window. */
-  const dockToolbar = (pane: string, drop: DockTrayDrop) => {
-    const index = toolbarWindowIndex(pane);
-    if (index >= 0) removeFloatingAt(index);
-    work.toolbars = dropIntoTrays(work.toolbars, pane, drop);
-    normalize();
-    commit();
-    announceToolbarDocked(pane, drop.side);
-  };
 
   /** Double-clicking a toolbar window's caption puts it back where it last stood in a tray (#474 D10). */
   const dockToolbarBack = (index: number) => {
@@ -1273,7 +1263,13 @@ function attachDock(api: Api): () => void {
     // The window it becomes opens where the toolbar stood, under the same point of the pointer.
     const left = box ? box.left : bar ? bar.left - host.left - FLOATING_BORDER : event.clientX - host.left;
     const top = box ? box.top : bar ? bar.top - host.top - FLOATING_BORDER : event.clientY - host.top;
-    toolbarDrag = { pane, pointerId: event.pointerId, offsetX: event.clientX - host.left - left, offsetY: event.clientY - host.top - top, drop: null };
+    toolbarDrag = {
+      pane,
+      pointerId: event.pointerId,
+      offsetX: event.clientX - host.left - left,
+      offsetY: event.clientY - host.top - top,
+      start: cloneDockSnapshot(work),
+    };
     try {
       root.setPointerCapture(event.pointerId);
     } catch {
@@ -1284,30 +1280,49 @@ function attachDock(api: Api): () => void {
     moveToolbarDrag(event);
   };
 
+  /**
+   * Dock the dragged toolbar at `drop` while the pointer is still down, so the
+   * tray opens up by the toolbar's own size: the toolbar is its own drop
+   * preview. The hit bands keep it stable: a tray it opens up covers the band
+   * that opened it.
+   */
+  const previewToolbarDock = (pane: string, drop: DockTrayDrop) => {
+    const index = toolbarWindowIndex(pane);
+    const toolbars = cleanTrays(dropIntoTrays(work.toolbars, pane, drop));
+    if (index < 0 && JSON.stringify(toolbars ?? null) === JSON.stringify(cleanTrays(work.toolbars) ?? null)) return;
+    if (index >= 0) {
+      removeFloatingAt(index);
+      visual({ draggingFloating: null, floatingLive: null });
+    }
+    work.toolbars = toolbars;
+    normalize();
+    commit();
+  };
+
   /** A toolbar's drag targets only trays and float: no joystick, no edge guide (#474 D9). */
   const moveToolbarDrag = (event: PointerEvent) => {
     const state = toolbarDrag;
     if (!state || state.pointerId !== event.pointerId) return;
-    const geometry = trayGeometry(state.pane);
-    const drop = trayDropAt(geometry, edgesOf(root), event.clientX, event.clientY);
-    state.drop = drop;
+    const drop = trayDropAt(trayGeometry(state.pane), edgesOf(root), event.clientX, event.clientY);
+    if (drop) {
+      previewToolbarDock(state.pane, drop);
+      return;
+    }
     const host = hostRect();
     const left = event.clientX - host.left - state.offsetX;
     const top = event.clientY - host.top - state.offsetY;
     let index = toolbarWindowIndex(state.pane);
-    // Leaving every tray tears it off; a toolbar that may not float stays in its tray.
-    if (!drop && index < 0 && allows(state.pane, 'floatable')) index = floatToolbar(state.pane, left, top);
+    // Leaving every tray tears it off; a toolbar that may not float stays in the last tray slot it took.
+    if (index < 0 && allows(state.pane, 'floatable')) index = floatToolbar(state.pane, left, top, state.start);
     const box = index >= 0 ? floatingBox(index) : null;
     if (box) {
       setFloatingBox(index, clampBoundsToHost({ ...box, left, top }, hostSize()));
       if (api.state().visual.draggingFloating !== index) visual({ draggingFloating: index });
       liveFloating(index);
     }
-    const marker = drop ? trayMarker(geometry, drop) : null;
-    if (marker) visual({ indicator: { ...marker, z: OVERLAY_Z - 1 } });
-    else if (api.state().visual.indicator) visual({ indicator: null });
   };
 
+  /** The drag is already applied: a cancel restores the layout it started with, a drop says where the toolbar landed. */
   const endToolbarDrag = (pointerId: number, cancelled = false) => {
     const state = toolbarDrag;
     if (!state || state.pointerId !== pointerId) return;
@@ -1318,9 +1333,11 @@ function attachDock(api: Api): () => void {
     }
     toolbarDrag = null;
     focusKey = { cls: 'dock-toolbar__thumb', pane: state.pane };
-    visual({ indicator: null, draggingFloating: null, floatingLive: null });
-    if (!cancelled && state.drop) dockToolbar(state.pane, state.drop);
-    else commit();
+    visual({ draggingFloating: null, floatingLive: null });
+    if (cancelled) work = state.start;
+    commit();
+    const slot = findInTrays(work.toolbars, state.pane);
+    if (!cancelled && slot && JSON.stringify(slot) !== JSON.stringify(findInTrays(state.start.toolbars, state.pane))) announceToolbarDocked(state.pane, slot.side);
   };
 
   /* ----- toolbar move mode (#474 D11) ----- */
