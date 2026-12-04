@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- Spike S1 (#474): a splitter's px engine with a content-sized (auto) and a fixed panel. Measured by window.measure(). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S1 splitter auto panel</title>
+<style>
+  body { margin: 0; font: 14px system-ui; }
+  /* The splitter's own rules, copied from splitter.scoped.scss (thumb margin 3px, size 8px). */
+  .splitter { display: flex; box-sizing: border-box; width: 900px; height: 400px; border: 1px solid #999; }
+  .splitter.vertical { flex-direction: column; width: 400px; height: 600px; }
+  .splitter > .panel { display: contents; }
+  .splitter > .panel > .pane { box-sizing: border-box; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; position: relative; background: #f4f4ff; }
+  .splitter > .panel:first-child > .divider { display: none; }
+  .splitter > .panel > .divider { box-sizing: border-box; flex-shrink: 0; width: 14px; border-left: 3px solid transparent; border-right: 3px solid transparent; background: #ccc; background-clip: content-box; }
+  .splitter.vertical > .panel > .divider { width: auto; height: 14px; border: 0; border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+  .splitter > .panel:not(:first-child) > .pane { margin-left: -3px; }
+  .splitter > .panel:not(:last-child) > .pane { margin-right: -3px; }
+  .splitter.vertical > .panel > .pane { margin: 0; }
+  .splitter.vertical > .panel:not(:first-child) > .pane { margin-top: -3px; }
+  .splitter.vertical > .panel:not(:last-child) > .pane { margin-bottom: -3px; }
+  /* Candidate: an auto pane is sized by its content and never by the engine. */
+  .splitter > .panel > .pane[data-size='auto'] { flex: 0 0 auto; }
+  .bar { display: flex; gap: 2px; padding: 4px; }
+  .bar button { width: 32px; height: 28px; flex: 0 0 auto; }
+  .strip { padding: 6px; }
+</style>
+</head>
+<body>
+<div class="splitter" id="h">
+  <div class="panel"><div class="divider"></div><div class="pane" data-size="auto" id="h-auto"><div class="bar" id="bar"></div></div></div>
+  <div class="panel"><div class="divider"></div><div class="pane" id="h-a">A</div></div>
+  <div class="panel"><div class="divider"></div><div class="pane" id="h-b">B</div></div>
+</div>
+<div class="splitter vertical" id="v">
+  <div class="panel"><div class="divider"></div><div class="pane" id="v-a">A</div></div>
+  <div class="panel"><div class="divider"></div><div class="pane" data-size="auto" id="v-auto"><div class="strip" id="strip">Properties: one line</div></div></div>
+</div>
+<script>
+  const bar = document.getElementById('bar');
+  for (let i = 0; i < 5; i += 1) bar.appendChild(Object.assign(document.createElement('button'), { textContent: String(i + 1) }));
+  const r = (el) => el.getBoundingClientRect();
+  let roCalls = 0;
+  new ResizeObserver(() => { roCalls += 1; }).observe(document.getElementById('h-auto'));
+  /** What the engine would do: pin every flexible pane to px, leave the auto pane alone. */
+  const pin = (splitter, dim, weights) => {
+    const panes = [...splitter.querySelectorAll(':scope > .panel > .pane')];
+    const dividers = [...splitter.querySelectorAll(':scope > .panel:not(:first-child) > .divider')].reduce((s, d) => s + r(d)[dim], 0);
+    const margins = panes.reduce((s, p) => {
+      const cs = getComputedStyle(p);
+      const [a, b] = dim === 'width' ? [cs.marginLeft, cs.marginRight] : [cs.marginTop, cs.marginBottom];
+      return s + (parseFloat(a) || 0) + (parseFloat(b) || 0);
+    }, 0);
+    const fixed = panes.filter((p) => p.dataset.size === 'auto').reduce((s, p) => s + r(p)[dim], 0);
+    const available = r(splitter)[dim] - 2 - dividers - margins - fixed;
+    const flexible = panes.filter((p) => p.dataset.size !== 'auto');
+    const total = weights.reduce((s, w) => s + w, 0);
+    flexible.forEach((p, k) => {
+      p.style.flex = '0 1 auto';
+      p.style[dim] = `${(available * weights[k]) / total}px`;
+    });
+    return panes.map((p) => Math.round(r(p)[dim]));
+  };
+  window.measure = async () => {
+    const before = { auto: Math.round(r(document.getElementById('h-auto')).width), bar: Math.round(bar.scrollWidth) };
+    const h = pin(document.getElementById('h'), 'width', [1, 2]);
+    const v = pin(document.getElementById('v'), 'height', [1]);
+    const sumH = h.reduce((s, x) => s + x, 0);
+    // The auto pane's content grows: does the pane follow, and does the observer fire?
+    const calls = roCalls;
+    bar.appendChild(Object.assign(document.createElement('button'), { textContent: '6' }));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const grown = Math.round(r(document.getElementById('h-auto')).width);
+    document.getElementById('strip').textContent = 'Properties: line one, which is long enough to wrap onto a second line in a 400px pane and more';
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return JSON.stringify({
+      before,
+      h: h.join(','),
+      sumH,
+      splitterInner: Math.round(r(document.getElementById('h')).width - 2),
+      v: v.join(','),
+      grown,
+      roFired: roCalls > calls,
+      vAutoAfterWrap: Math.round(r(document.getElementById('v-auto')).height),
+      vTotal: Math.round(r(document.getElementById('v-a')).height + r(document.getElementById('v-auto')).height),
+    });
+  };
+</script>
+</body>
+</html>

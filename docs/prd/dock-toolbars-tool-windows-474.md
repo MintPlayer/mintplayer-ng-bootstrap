@@ -2,9 +2,12 @@
 
 Issue: [#474](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/474) · Plan:
 [dock-toolbars-tool-windows-474-plan.md](./dock-toolbars-tool-windows-474-plan.md) · Spikes:
-`docs/prd/spikes/issue-474/` · Status: **Draft, 2026-12-04.** The open questions Q1–Q6 were
-answered the same day, from what Mercator needs (§8). The answers changed D2, D10 and D18. The other
-decisions are still *proposals*, to be confirmed after the spikes.
+`docs/prd/spikes/issue-474/` · Status: **Accepted, 2026-12-04.**
+- The open questions Q1–Q6 were answered the same day, from what Mercator needs (§8). The answers
+  changed D2, D10 and D18.
+- Spikes S1–S6 ran the same day. Their notes are in the spike folder.
+- The spikes refined D10, D13, D14, D15 and D16. Each section says what changed ("S1:", "S3:" …).
+- The owner asked for implementation straight after the spikes, so there was no separate grill.
 
 Companion change in MintPlayer.Spark: Mercator (`apps/Mercator`) adopts the release and deletes the
 workarounds listed in §9.
@@ -252,6 +255,11 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
   - **A shrunk toolbar's content scrolls along the row,** as the tab strip already does
     (`styles/dock.scoped.scss:285-293`). Focusing a button scrolls it into view, so every button stays
     reachable by keyboard.
+  - **S3:** CSS alone does it. Each toolbar's `flex-shrink` is 1000 to the power of its index, and the
+    flex algorithm freezes a toolbar at its minimum before the one before it gives way.
+    - The body is `scrollbar-width: none`. Chromium's thin scrollbar grows the row by 10px.
+    - A toolbar's minimum is its thumb plus room for one control (`--dock-toolbar-min-content`,
+      2.5rem). At less than that, a focused button cannot be fully shown.
   - **The slot gets `overflowing: true`,** so the content can render its own overflow menu. The
     priority nav (`ui-core/priority-nav`) is the library's precedent.
   - **Rejected:**
@@ -259,8 +267,6 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
     - Clipping: the clipped buttons would be invisible but still focusable, which breaks "hidden means
       hidden".
     - An overflow menu owned by the dock: the dock does not own the buttons.
-  - S3 settles whether CSS alone can shrink the last toolbar first, or whether the core sets each
-    toolbar's maximum size from a measurement.
 - **Dragging a toolbar.** Every tray is a drop target. A marker shows the slot in a row, or a new row at
   the tray's inner or outer edge. Dropping anywhere else floats the toolbar.
 - **Orientation.**
@@ -308,11 +314,15 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
   no pixels.
 - **Constraints come from `panes`:** `size: 'auto' | number`, `minSize` and `maxSize`, all along the
   parent split's axis.
-- **The splitter applies them.** It gains per-panel constraints: `mp-splitter-panel` gets `size`,
-  `minSize`, `maxSize` and `resizable` inputs.
+- **The splitter applies them.** It gains per-panel constraints: `mp-splitter-panel` gets `size`
+  (`'auto' | number | null`), `minSize` and `maxSize` inputs. A fixed `size` is what "not resizable"
+  means, so there is no separate `resizable` input (S1).
   - A fixed or auto panel keeps its size through `rescale`.
   - `rescale`, the drags and the keys distribute only the space that flexible panels hold.
   - A divider next to a fixed or auto panel is **inert**: no grip, not focusable, no drag.
+  - **S1:** an auto panel is `flex: 0 0 auto` with no inline size, and a ResizeObserver on it makes
+    the engine rescale.
+  - **S1:** the engine owns each divider's `tabindex`, since only it sees both neighbours.
 - **The stored weights no longer drift.** Mercator's measured case cannot happen: dragging the divider
   under its toolbar moved nothing on screen but changed the weights from 0.077 / 0.923 to 0.290 / 0.710.
   Now the divider is inert, `splitResizeEnd` never rewrites a fixed panel's weight, and
@@ -326,11 +336,11 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
 - A stack's minimum is the **largest** `minSize` of its panes, and its maximum the **smallest**
   `maxSize`, so switching tabs never resizes the stack.
 - `size` applies only when **every** pane in the stack agrees; otherwise the stack is weighted.
-- A split node's constraint along its own axis is the sum over its children; across that axis, it is
-  the maximum.
-- S2 settles the math, including what happens when the host is smaller than the sum of the minimums.
-  The floating-bounds PRD drops its comfort minimum in a tiny host, and the same rule is the default
-  proposal here.
+- **S2:** constraints apply only along the axis of the split that directly holds the stack. A nested
+  split always runs across its parent (normalize flattens same-direction splits), so it carries only
+  `minPaneSize`.
+- **S2:** when the host is smaller than the sum of the minimums, the splitter drops them in
+  proportion, as the floating-bounds PRD does for a tiny host.
 
 ### 5.6 Opening and closing panes by name (gap 6)
 
@@ -352,12 +362,16 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
   - The layout stays the single source of truth.
 - **The compiler README's React claim** (L18) is corrected in the same PR.
 
-**The anchor (S5 settles it).** In order of preference:
-1. A pane still in the stack the closed pane shared (`with: 'paneB'`): reopen into that stack.
-2. A neighbour and a zone (`beside: 'drawing', zone: 'left'`): dock beside it.
-3. Floating bounds: reopen floating there.
-4. A tray slot (side, row, index): toolbars.
-5. A fallback when nothing is left: floating, in the middle of the host.
+**The anchors (S5).** A closed pane keeps an **ordered list** of anchors, and reopening takes the first
+one whose reference pane is still open:
+1. **Every stack mate** (`{ kind: 'stack', with }`): reopen into that pane's stack, wherever it is now.
+2. **Both neighbours** in the parent split, the next one first
+   (`{ kind: 'beside', pane, zone, share }`). The pane goes back beside the highest ancestor that
+   runs along the zone's axis, with its old share. So a pane that stood left of a whole column
+   returns left of the column.
+3. **Floating bounds** (`{ kind: 'floating', bounds }`): reopen floating there.
+4. **A tray slot** (`{ kind: 'tray', side, row, index }`): toolbars.
+5. **Fallback:** a floating window at (40, 40) with no width or height, so it takes its content's size.
 
 **A closed pane's content survives.** Its host stays parked (§2.2), so its state survives a close and a
 reopen, as overlay content does since #465.
@@ -369,6 +383,9 @@ reopen, as overlay content does since #465.
 - **CSS derives the rendered size from the content.** `max-content` width and `auto` height, capped at
   the host. The stored intent stays auto, following the floating-bounds PRD: never write bounds
   passively.
+  - **S4:** this must be `width: max-content`, not `auto`. An absolutely positioned box shrinks to fit
+    the space left of its `left` edge, so `auto` wraps a window moved to the right edge.
+  - **S4:** the dock's flex chain needs no change for the content's size to come through.
 - **The position clamp needs the rendered size.** A ResizeObserver measures it into `visual`, not into
   the layout.
 - **A user resize writes pixels,** and from then on the user's size wins.
@@ -378,8 +395,9 @@ reopen, as overlay content does since #465.
   measured.
 - **The SSR output needs no measurement:** the CSS sizes the window.
 - **The container-query trap** (CLAUDE.md, "Lit and CSS gotchas"): content with
-  `container-type: inline-size` has zero intrinsic inline size, so an auto width collapses. The docs
-  say so, and S4 measures it.
+  `container-type: inline-size` has zero intrinsic inline size, so an auto width collapses.
+  - **S4 measured it in Firefox:** 75px, content clipped. Chromium counts a grid's explicit tracks.
+  - **`contain-intrinsic-inline-size`** on such content fixes it (measured), and the docs say so.
 - **Intake changes too:** `normalizeFloatingLayout` (`core/layout-tree.ts:347-350`) keeps a missing axis
   missing instead of forcing 320 × 200.
 

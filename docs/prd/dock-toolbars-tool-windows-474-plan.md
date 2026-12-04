@@ -2,9 +2,11 @@
 
 PRD: [dock-toolbars-tool-windows-474.md](./dock-toolbars-tool-windows-474.md)
 
-Status: **Not started** (2026-12-04). Q1–Q6 are answered (PRD §8). The other decisions are proposals
-until M0 confirms them against the spikes. Proposed branch:
-`feat/474-dock-toolbars-tool-windows`, from `master`. One PR here, and one PR in MintPlayer.Spark (M13).
+Status: **In progress** (2026-12-04). Branch `feat/474-dock-toolbars-tool-windows`, from `master`. One PR
+here, and one PR in MintPlayer.Spark (M13).
+- **S1–S6 done.** Their notes are in `docs/prd/spikes/issue-474/`, beside the probe pages they measured.
+- **M0 done.** The owner asked for implementation straight after the spikes. The spikes refined D10,
+  D13, D14, D15 and D16; the PRD marks each change with its spike.
 
 Spike notes go in `docs/prd/spikes/issue-474/`, one short `S<n>-*.md` each: what was measured, where,
 and what it settles. Browser checks use the `playwright_node` MCP against the running demos.

@@ -1,0 +1,82 @@
+<!doctype html>
+<!-- Spike S4 (#474): a floating window with no width/height takes its content's size. Measured by window.measure(). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S4 auto-sized floating window</title>
+<style>
+  body { margin: 0; font: 14px system-ui; }
+  .dock { position: relative; width: 1000px; height: 600px; contain: layout paint size style; border: 1px solid #999; box-sizing: border-box; }
+  .dock-floating-layer { position: absolute; inset: 0; }
+  .dock-floating {
+    position: absolute; left: var(--dock-left, 0); top: var(--dock-top, 0);
+    width: var(--dock-width, auto); height: var(--dock-height, auto);
+    max-width: 100%; max-height: 100%;
+    box-sizing: border-box; display: flex; flex-direction: column;
+    border: 1px solid #888; border-radius: 0.5rem; overflow: hidden; background: #fff;
+  }
+  .dock-floating__chrome { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.75rem; border-bottom: 1px solid #ccc; }
+  .dock-floating__title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dock-floating__stack { flex: 1 1 auto; display: flex; min-width: 0; min-height: 0; }
+  .dock-stack { flex: 1 1 0; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; box-sizing: border-box; }
+  .dock-stack__strip { flex: 0 0 auto; display: flex; gap: 2px; padding: 4px 4px 0; overflow-x: auto; overflow-y: hidden; border-bottom: 1px solid #ccc; }
+  .dock-tab { flex: 0 0 auto; padding: 6px 14px; white-space: nowrap; }
+  .dock-stack__pane { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; }
+  .dock-pane-content { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .dock-pane-content > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
+  /* candidate fix: an auto axis lets the stack take its content's size */
+  .fix .dock-floating[data-auto] .dock-stack { flex-basis: auto; }
+  .fix .dock-floating[data-auto] .dock-pane-content > * { flex: 0 0 auto; }
+  .palette { display: grid; grid-template-columns: repeat(3, 32px); gap: 4px; padding: 6px; }
+  .palette button { width: 32px; height: 32px; }
+  .wrap-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; }
+  .wrap-row button { width: 32px; height: 32px; }
+  .cq { container-type: inline-size; }
+</style>
+</head>
+<body>
+<div class="dock" id="dock">
+  <div class="dock-floating-layer">
+    <div class="dock-floating" data-auto id="w1" style="--dock-left: 20px; --dock-top: 20px">
+      <div class="dock-floating__chrome"><div class="dock-floating__title">Draw</div><button>×</button></div>
+      <div class="dock-floating__stack"><div class="dock-stack"><div class="dock-stack__pane"><div class="dock-pane-content"><div class="palette" id="p1"></div></div></div></div></div>
+    </div>
+    <div class="dock-floating" data-auto id="w2" style="--dock-left: 300px; --dock-top: 20px">
+      <div class="dock-floating__chrome"><div class="dock-floating__title">Modify</div><button>×</button></div>
+      <div class="dock-floating__stack"><div class="dock-stack"><div class="dock-stack__strip"><span class="dock-tab">Modify</span><span class="dock-tab">Organise</span></div><div class="dock-stack__pane"><div class="dock-pane-content"><div class="palette" id="p2"></div></div></div></div></div>
+    </div>
+    <div class="dock-floating" data-auto id="w3" style="--dock-left: 20px; --dock-top: 300px">
+      <div class="dock-floating__chrome"><div class="dock-floating__title">Container query</div><button>×</button></div>
+      <div class="dock-floating__stack"><div class="dock-stack"><div class="dock-stack__pane"><div class="dock-pane-content"><div class="palette cq" id="p3"></div></div></div></div></div>
+    </div>
+    <div class="dock-floating" data-auto id="w4" style="--dock-left: 300px; --dock-top: 300px">
+      <div class="dock-floating__chrome"><div class="dock-floating__title">Toolbar</div><button>×</button></div>
+      <div class="dock-floating__stack"><div class="dock-stack"><div class="dock-stack__pane"><div class="dock-pane-content"><div class="wrap-row" id="p4"></div></div></div></div></div>
+    </div>
+  </div>
+</div>
+<script>
+  const fill = (id, n) => {
+    const c = document.getElementById(id);
+    for (let i = 0; i < n; i += 1) c.appendChild(Object.assign(document.createElement('button'), { textContent: String(i + 1) }));
+  };
+  fill('p1', 12); fill('p2', 9); fill('p3', 12); fill('p4', 14);
+  const r = (el) => el.getBoundingClientRect();
+  window.measure = (fix = false) => {
+    document.body.classList.toggle('fix', fix);
+    const out = {};
+    ['w1', 'w2', 'w3', 'w4'].forEach((id, i) => {
+      const w = document.getElementById(id);
+      const content = document.getElementById(`p${i + 1}`);
+      const pane = w.querySelector('.dock-stack__pane');
+      out[id] = [
+        Math.round(r(w).width), Math.round(r(w).height),
+        Math.round(content.scrollWidth), Math.round(content.scrollHeight),
+        pane.scrollWidth > pane.clientWidth + 1 || pane.scrollHeight > pane.clientHeight + 1 ? 'clipped' : 'fits',
+      ].join(' ');
+    });
+    return JSON.stringify({ fix, ...out });
+  };
+</script>
+</body>
+</html>
