@@ -13,20 +13,25 @@ export default {
     'dock-manager': {
       core: 'dockCore',
       doc: [
-        'A docking layout (#437): panes in tabbed stacks, split side by side and torn off into floating',
-        'windows, by pointer, touch long-press or the keyboard (M on a tab, then T/R/B/L/F or the arrows).',
-        '`layout` is two-way; the `pane` slot renders each pane by name. Strings come from `labels`.',
+        'A docking layout (#437, #474): panes in tabbed stacks, split side by side, torn off into floating',
+        'windows and docked along the outer edges; toolbars in trays along the four edges. By pointer, touch',
+        'long-press or the keyboard (M on a tab, a caption or a toolbar thumb). `layout` is two-way; `panes`',
+        'gives each pane its title, kind and options; the `pane` slot renders each pane by name. Strings come',
+        'from `labels`.',
       ].join('\n'),
       inputs: {
         type: 'DockInputs',
         fields: {
           layout: { default: 'null', kind: false, model: true },
+          panes: { default: 'null', kind: false },
+          minPaneSize: { default: '48', kind: 'number' },
           debugLayoutIntegrity: { default: 'false', kind: 'boolean' },
           labels: { default: 'null', kind: false },
         },
       },
       outputs: {
         paneActivated: { type: 'DockPaneActivatedEventDetail', doc: 'A tab was activated.' },
+        panesClosed: { type: 'DockPanesClosedEventDetail', doc: 'The user closed panes: every pane name one close removed.' },
       },
       methods: {
         type: 'DockMethods',

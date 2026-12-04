@@ -6,12 +6,16 @@ import {
   connectSplitterPanel,
   dividerValues,
   dragSizes,
+  fitSizes,
+  isDividerInert,
   keySizes,
   parseSplitterOrientation,
   rescaleSizes,
   splitterLabel,
   type SplitterLabels,
   type SplitterOrientation,
+  type SplitterPanelInputs,
+  type SplitterPanelLimit,
   type SplitterPanelView,
   type SplitterPanelsContext,
   type SplitterResizeEventDetail,
@@ -148,10 +152,36 @@ export const splitterCore = defineCore<
     let drag: Drag | null = null;
     let frame = 0;
 
+    const LIMIT_ATTRIBUTES = ['data-size', 'data-min-size', 'data-max-size'];
+    /**
+     * Each panel's limits, read from the attributes its pane carries (#474 D13),
+     * or null when no panel sets any: then the splitter behaves as it always did.
+     */
+    const limitsOf = (): SplitterPanelLimit[] | null => {
+      const list = panes();
+      if (!list.some((pane) => LIMIT_ATTRIBUTES.some((name) => pane.hasAttribute(name)))) return null;
+      const base = minOf(api.inputs());
+      const number = (pane: HTMLElement, name: string) => {
+        const value = parseFloat(pane.getAttribute(name) ?? '');
+        return Number.isFinite(value) ? value : null;
+      };
+      return list.map((pane) => ({
+        locked: pane.hasAttribute('data-size'),
+        min: number(pane, 'data-min-size') ?? base,
+        max: number(pane, 'data-max-size') ?? Number.POSITIVE_INFINITY,
+      }));
+    };
+
+    /** A locked pane is sized by the sheet (its content, or its fixed px); the others get their px inline. */
     const apply = (next: readonly number[]) => {
       const property = dim();
       const other = horizontal() ? 'height' : 'width';
+      const limits = limitsOf();
       panes().forEach((pane, k) => {
+        if (limits?.[k]?.locked) {
+          ['flex', 'width', 'height'].forEach((name) => pane.style.removeProperty(name));
+          return;
+        }
         if (next[k] === undefined) return;
         pane.style.setProperty('flex', '0 1 auto');
         pane.style.setProperty(property, `${next[k]}px`);
@@ -162,25 +192,56 @@ export const splitterCore = defineCore<
     const clearApplied = () =>
       panes().forEach((pane) => ['flex', 'width', 'height'].forEach((property) => pane.style.removeProperty(property)));
 
-    /** Names, `aria-controls` and value attributes: what depends on a divider's neighbours. */
+    const VALUE_ATTRIBUTES = ['aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext'];
+    const setIfChanged = (el: HTMLElement, name: string, value: string) => {
+      if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+    };
+
+    /**
+     * Names, `aria-controls`, value attributes and focusability: what depends on
+     * a divider's neighbours. A divider beside a locked panel is inert: no
+     * tabindex, no values, `data-inert` for the sheet (no grip, no cursor).
+     */
     const describe = () => {
       const list = panes();
       const labels = labelsOf(api.inputs());
       const current = drag?.preview ?? sizes;
       const size = total();
       const min = minOf(api.inputs());
+      const limits = limitsOf();
       const first = panels()[0];
       const firstDivider = first ? dividerOf(first) : null;
-      ['aria-controls', 'aria-label', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext'].forEach((name) =>
-        firstDivider?.removeAttribute(name),
-      );
+      ['aria-controls', 'aria-label', 'tabindex', 'data-inert', ...VALUE_ATTRIBUTES].forEach((name) => firstDivider?.removeAttribute(name));
       dividers().forEach((divider, k) => {
         if (!divider) return;
         const ids = [list[k]?.id, list[k + 1]?.id].filter(Boolean).join(' ');
-        if (ids) divider.setAttribute('aria-controls', ids);
-        divider.setAttribute('aria-label', splitterLabel(labels.divider, { before: k + 1, after: k + 2 }));
+        if (ids) setIfChanged(divider, 'aria-controls', ids);
+        setIfChanged(divider, 'aria-label', splitterLabel(labels.divider, { before: k + 1, after: k + 2 }));
+        if (limits && isDividerInert(limits, k)) {
+          ['tabindex', ...VALUE_ATTRIBUTES].forEach((name) => divider.removeAttribute(name));
+          setIfChanged(divider, 'data-inert', '');
+          return;
+        }
+        divider.removeAttribute('data-inert');
+        setIfChanged(divider, 'tabindex', '0');
         const values = current.length === list.length ? dividerValues(current, k, size, min) : null;
-        Object.entries(values ?? {}).forEach(([name, value]) => divider.setAttribute(name, String(value)));
+        Object.entries(values ?? {}).forEach(([name, value]) => setIfChanged(divider, name, String(value)));
+      });
+      observeAutoPanes(list);
+    };
+
+    /** An auto pane's content can grow or shrink at any time: the flexible panes give or take the difference. */
+    const observed = new Set<HTMLElement>();
+    const observeAutoPanes = (list: HTMLElement[]) => {
+      if (!resize) return;
+      const auto = new Set(list.filter((pane) => pane.getAttribute('data-size') === 'auto'));
+      [...observed].filter((pane) => !auto.has(pane)).forEach((pane) => {
+        resize.unobserve(pane);
+        observed.delete(pane);
+      });
+      [...auto].filter((pane) => !observed.has(pane)).forEach((pane) => {
+        resize.observe(pane);
+        observed.add(pane);
       });
     };
 
@@ -200,10 +261,21 @@ export const splitterCore = defineCore<
 
     const rescale = () => {
       if (drag || sizes.length === 0 || sizes.length !== panes().length || total() <= 0) return;
-      const next = rescaleSizes(sizes, available());
-      if (next) {
-        sizes = next;
-        apply(sizes);
+      const limits = limitsOf();
+      if (limits) {
+        // A locked pane's size is whatever the sheet gives it: read it back first.
+        const measured = measure();
+        const current = sizes.map((size, k) => (limits[k].locked ? measured[k] : size));
+        const next = fitSizes(current, limits, available());
+        const changed = next !== null || current.some((size, k) => Math.abs(size - sizes[k]) >= 0.5);
+        sizes = next ?? current;
+        if (changed) apply(sizes);
+      } else {
+        const next = rescaleSizes(sizes, available());
+        if (next) {
+          sizes = next;
+          apply(sizes);
+        }
       }
       describe();
     };
@@ -226,7 +298,9 @@ export const splitterCore = defineCore<
       }
       sizes = measured;
       apply(sizes);
-      describe();
+      // Limits hold from the first measurement on; rescale describes too.
+      if (limitsOf()) rescale();
+      else describe();
     };
 
     const schedule = () => {
@@ -249,7 +323,7 @@ export const splitterCore = defineCore<
     const onPointerMove = (ev: PointerEvent) => {
       if (!drag || (ev.pointerId !== undefined && ev.pointerId !== drag.pointerId)) return;
       ev.preventDefault();
-      drag.preview = dragSizes(drag.sizes, drag.index, axis(ev) - drag.start, minOf(api.inputs()));
+      drag.preview = dragSizes(drag.sizes, drag.index, axis(ev) - drag.start, minOf(api.inputs()), limitsOf() ?? undefined);
       apply(drag.preview);
       describe();
       api.emit('resizing', detail(drag.preview));
@@ -278,7 +352,8 @@ export const splitterCore = defineCore<
       const divider = ownDivider(ev.target);
       if (!divider || drag || ev.button > 0) return;
       const index = dividers().indexOf(divider);
-      if (index < 0) return;
+      const limits = limitsOf();
+      if (index < 0 || (limits && isDividerInert(limits, index))) return;
       ev.preventDefault();
       const measured = measure();
       drag = { pointerId: ev.pointerId, index, start: axis(ev), sizes: measured, divider, preview: null };
@@ -302,7 +377,13 @@ export const splitterCore = defineCore<
       if (sizes.length !== list.length) return false;
       const divider = dividers()[index];
       if (!divider) return false;
-      const next = keySizes(sizes, index, name, { orientation: orientation(), total: total(), min: minOf(api.inputs()), fine });
+      const next = keySizes(sizes, index, name, {
+        orientation: orientation(),
+        total: total(),
+        min: minOf(api.inputs()),
+        fine,
+        limits: limitsOf() ?? undefined,
+      });
       if (!next) return false;
       sizes = next;
       apply(sizes);
@@ -323,14 +404,18 @@ export const splitterCore = defineCore<
 
     /* ----- wiring ----- */
 
-    // Our own children only: a pane's content changing is none of our business.
+    // Our own children, and our own panes' limits: a pane's content changing is none of our business.
     const mutations =
       typeof MutationObserver === 'undefined'
         ? undefined
         : new MutationObserver((records) => {
-            if (records.some((record) => record.target === root || (record.target as Node).parentNode === root)) schedule();
+            const ours = (record: MutationRecord) =>
+              record.type === 'attributes'
+                ? (record.target as Node).parentNode?.parentNode === root
+                : record.target === root || (record.target as Node).parentNode === root;
+            if (records.some(ours)) schedule();
           });
-    mutations?.observe(root, { childList: true, subtree: true });
+    mutations?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: LIMIT_ATTRIBUTES });
 
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => rescale());
     resize?.observe(root);
@@ -356,6 +441,8 @@ export const splitterCore = defineCore<
       },
     });
 
+    // Dividers become focusable as soon as the splitter is live, before the first measurement.
+    describe();
     schedule();
 
     return () => {
@@ -379,9 +466,16 @@ export const splitterCore = defineCore<
   },
 });
 
-export const splitterPanelCore = defineCore<object, object, { view: SplitterPanelView }, Record<never, never>, SplitterPanelsContext>({
+export const splitterPanelCore = defineCore<SplitterPanelInputs, object, { view: SplitterPanelView }, Record<never, never>, SplitterPanelsContext>({
   consume: SPLITTER_PANELS,
-  view: ({ context, id, hydrated }) => ({
-    view: connectSplitterPanel({ id, orientation: context.orientation, hydrated }),
+  view: ({ inputs, context, id, hydrated }) => ({
+    view: connectSplitterPanel({
+      id,
+      orientation: context.orientation,
+      hydrated,
+      size: inputs.size,
+      minSize: inputs.minSize,
+      maxSize: inputs.maxSize,
+    }),
   }),
 });

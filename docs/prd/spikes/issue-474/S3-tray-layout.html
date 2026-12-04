@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- Spike S3 (#474): the dock root as a grid with four toolbar trays. Measured by window.measure(width). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S3 tray layout</title>
+<style>
+  body { margin: 0; font: 14px system-ui; }
+  .dock {
+    display: grid;
+    grid-template-areas: "top top top" "left docked right" "bottom bottom bottom";
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    width: 1200px; height: 600px; border: 1px solid #999; box-sizing: border-box;
+    contain: layout paint size style; position: relative;
+  }
+  .dock-tray { display: flex; min-width: 0; min-height: 0; }
+  .dock-tray--top { grid-area: top; flex-direction: column; }
+  .dock-tray--bottom { grid-area: bottom; flex-direction: column; }
+  .dock-tray--left { grid-area: left; flex-direction: row; }
+  .dock-tray--right { grid-area: right; flex-direction: row; }
+  .dock-tray__row { display: flex; flex-wrap: nowrap; min-width: 0; min-height: 0; overflow: hidden; gap: 2px; padding: 2px; }
+  .dock-tray--left .dock-tray__row, .dock-tray--right .dock-tray__row { flex-direction: column; }
+  .dock-toolbar {
+    display: flex; flex: 0 var(--dock-shrink, 1) auto; min-width: 2.5rem; min-height: 0;
+    overflow: hidden; border: 1px solid #ccc; border-radius: 3px; background: #f6f6f6;
+  }
+  .dock-tray--left .dock-toolbar, .dock-tray--right .dock-toolbar { flex-direction: column; min-width: 0; min-height: 2.5rem; }
+  .dock-toolbar__thumb { flex: 0 0 auto; width: 8px; background: repeating-linear-gradient(#999 0 2px, transparent 2px 4px); margin: 3px; }
+  .dock-tray--left .dock-toolbar__thumb, .dock-tray--right .dock-toolbar__thumb { width: auto; height: 8px; background: repeating-linear-gradient(90deg, #999 0 2px, transparent 2px 4px); }
+  .dock-toolbar__body { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; scrollbar-width: none; }
+  .thin .dock-toolbar__body { scrollbar-width: thin; }
+  .content { display: flex; flex: 0 0 auto; gap: 2px; padding: 2px; }
+  .dock-tray--left .content, .dock-tray--right .content { flex-direction: column; }
+  .content button { width: 32px; height: 28px; flex: 0 0 auto; }
+  .dock-docked { grid-area: docked; position: relative; min-width: 0; min-height: 0; background: #eef; display: flex; }
+</style>
+</head>
+<body>
+<div class="dock" id="dock">
+  <div class="dock-tray dock-tray--top">
+    <div class="dock-tray__row" id="top-row">
+      <div class="dock-toolbar" style="--dock-shrink: 1" id="tb1"><span class="dock-toolbar__thumb"></span><div class="dock-toolbar__body"><div class="content" data-n="10"></div></div></div>
+      <div class="dock-toolbar" style="--dock-shrink: 1000" id="tb2"><span class="dock-toolbar__thumb"></span><div class="dock-toolbar__body"><div class="content" data-n="8"></div></div></div>
+      <div class="dock-toolbar" style="--dock-shrink: 1000000" id="tb3"><span class="dock-toolbar__thumb"></span><div class="dock-toolbar__body"><div class="content" data-n="12"></div></div></div>
+    </div>
+  </div>
+  <div class="dock-tray dock-tray--left" id="left"></div>
+  <div class="dock-docked" id="docked">docked area</div>
+  <div class="dock-tray dock-tray--right">
+    <div class="dock-tray__row">
+      <div class="dock-toolbar" id="tbv"><span class="dock-toolbar__thumb"></span><div class="dock-toolbar__body"><div class="content" data-n="30"></div></div></div>
+    </div>
+  </div>
+  <div class="dock-tray dock-tray--bottom">
+    <div class="dock-tray__row"><div class="dock-toolbar" id="status"><span class="dock-toolbar__thumb"></span><div class="dock-toolbar__body"><div class="content" data-n="4"></div></div></div></div>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('.content').forEach((c) => {
+    for (let i = 0; i < Number(c.dataset.n); i += 1) {
+      const b = document.createElement('button');
+      b.textContent = String(i + 1);
+      c.appendChild(b);
+    }
+  });
+  const r = (el) => el.getBoundingClientRect();
+  window.measure = (width, height = 600, thin = false) => {
+    const dock = document.getElementById('dock');
+    dock.style.width = `${width}px`;
+    dock.style.height = `${height}px`;
+    dock.classList.toggle('thin', thin);
+    const body = (id) => document.querySelector(`#${id} .dock-toolbar__body`);
+    const out = {
+      width,
+      height,
+      thin,
+      topRowH: Math.round(r(document.getElementById('top-row')).height),
+      docked: (({ top, left, width, height }) => [top, left, width, height].map(Math.round).join(','))(r(document.getElementById('docked'))),
+      leftTrayW: Math.round(r(document.getElementById('left')).width),
+      tb: ['tb1', 'tb2', 'tb3'].map((id) => Math.round(r(document.getElementById(id)).width)).join(','),
+      overflowing: ['tb1', 'tb2', 'tb3'].map((id) => body(id).scrollWidth > body(id).clientWidth).join(','),
+      vertical: Math.round(r(document.getElementById('tbv')).height),
+      verticalOverflowing: body('tbv').scrollHeight > body('tbv').clientHeight,
+    };
+    return JSON.stringify(out);
+  };
+  window.focusLast = () => {
+    const buttons = document.querySelectorAll('#tb3 button');
+    const last = buttons[buttons.length - 1];
+    last.focus();
+    const b = r(last);
+    const host = r(document.querySelector('#tb3 .dock-toolbar__body'));
+    return JSON.stringify({ scrollLeft: Math.round(document.querySelector('#tb3 .dock-toolbar__body').scrollLeft), visible: b.left >= host.left - 1 && b.right <= host.right + 1 });
+  };
+</script>
+</body>
+</html>

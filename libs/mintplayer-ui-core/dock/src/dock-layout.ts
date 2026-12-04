@@ -5,6 +5,8 @@ export interface DockSplitNode {
   direction: 'horizontal' | 'vertical';
   /**
    * Relative sizes for the split children. Values do not need to sum to 100; they are treated as flex weights.
+   * A child whose panes are fixed or content-sized (`DockPaneOptions.size`) keeps its weight untouched:
+   * the splitter sizes it, and the weights share out what is left.
    */
   sizes?: number[];
   children: DockLayoutNode[];
@@ -22,11 +24,16 @@ export interface DockStackNode {
   activePane?: string;
 }
 
+/**
+ * Where a floating window stands, in CSS pixels. A missing `width` or `height`
+ * is **auto**: the window takes its content's size on that axis (#474 D16)
+ * until the user resizes it, which writes pixels.
+ */
 export interface DockFloatingPaneBounds {
   left: number;
   top: number;
-  width: number;
-  height: number;
+  width?: number;
+  height?: number;
 }
 
 export interface DockFloatingStackLayout {
@@ -50,22 +57,93 @@ export interface DockFloatingStackLayout {
    * Pane that should surface in the floating window header.
    */
   activePane?: string;
+  /**
+   * A floating toolbar: the tray slot it last stood in. Double-clicking its caption docks it back there.
+   */
+  tray?: DockTraySlot;
+}
+
+/** The four edges of the dock that hold toolbar trays. */
+export type DockTraySide = 'top' | 'bottom' | 'left' | 'right';
+
+/** One row (band) of a tray: toolbars side by side, in order. */
+export interface DockToolbarRow {
+  panes: string[];
+}
+
+/** The toolbar trays, from the outer row inwards. An absent or empty side takes no space. */
+export type DockToolbarTrays = Partial<Record<DockTraySide, DockToolbarRow[]>>;
+
+/** A place in a tray: the row, and the index in that row. */
+export interface DockTraySlot {
+  side: DockTraySide;
+  row: number;
+  index: number;
+}
+
+/**
+ * Where a closed pane stood, so reopening it puts it back (#474 D15). A closed
+ * pane keeps a list of these, tried in order; an anchor whose reference pane
+ * is no longer open is skipped.
+ */
+export type DockPaneAnchor =
+  /** Join the stack this (open) pane is in. */
+  | { kind: 'stack'; with: string }
+  /** Dock beside this (open) pane's column or row, taking `share` of it. */
+  | { kind: 'beside'; pane: string; zone: 'left' | 'right' | 'top' | 'bottom'; share?: number }
+  /** A floating window at these bounds. */
+  | { kind: 'floating'; bounds: DockFloatingPaneBounds }
+  /** A toolbar's tray slot. */
+  | ({ kind: 'tray' } & DockTraySlot);
+
+export interface DockClosedPane {
+  pane: string;
+  at: DockPaneAnchor[];
 }
 
 export interface DockLayout {
   root: DockLayoutNode | null;
   floating?: DockFloatingStackLayout[];
-  /**
-   * Optional caption overrides per pane name, scoped to the entire manager.
-   */
-  titles?: Record<string, string>;
+  toolbars?: DockToolbarTrays;
+  closed?: DockClosedPane[];
 }
 
 export interface DockLayoutSnapshot {
   root: DockLayoutNode | null;
   floating: DockFloatingStackLayout[];
-  /**
-   * Optional caption overrides per pane name, scoped to the entire manager.
-   */
-  titles?: Record<string, string>;
+  /** The toolbar trays. Absent when every tray is empty. */
+  toolbars?: DockToolbarTrays;
+  /** Where each closed pane stood. Absent when nothing is remembered. */
+  closed?: DockClosedPane[];
 }
+
+/** How a pane looks and behaves (#474 D6). */
+export type DockPaneKind = 'document' | 'tool' | 'toolbar';
+
+/**
+ * Per-pane options, set by code through the `panes` input and never part of
+ * the layout (#474 D5): a persisted layout carries no display strings.
+ */
+export interface DockPaneOptions {
+  /** The pane's caption. Falls back to the pane name. */
+  title?: string;
+  /** `document` (default): tabs on top. `tool`: a compact caption, tabs at the bottom. `toolbar`: lives in a tray, moved by a thumb. */
+  kind?: DockPaneKind;
+  /** `false`: no × closes it, and `closeDockPane` refuses it. Default `true`. */
+  closable?: boolean;
+  /** `false`: never dragged, by tab, caption, thumb or handle, nor moved with the keyboard. Others may still dock beside it. */
+  movable?: boolean;
+  /** `false`: never floated. */
+  floatable?: boolean;
+  /** `none`: alone in its stack, the pane shows no tab strip and no frame. */
+  chrome?: 'default' | 'none';
+  /** Along the axis of the split holding its stack: `auto` is its content's size, a number fixed px. Either makes the divider beside it inert. */
+  size?: 'auto' | number;
+  /** The smallest it may be made along that axis, in px. */
+  minSize?: number;
+  /** The largest it may be made along that axis, in px. */
+  maxSize?: number;
+}
+
+/** The `panes` input. */
+export type DockPanesOptions = Record<string, DockPaneOptions>;

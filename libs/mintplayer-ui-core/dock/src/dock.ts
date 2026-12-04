@@ -3,20 +3,30 @@ import type { SplitterResizeEventDetail } from '@mintplayer/ui-core/splitter';
 import type {
   DockFloatingPaneBounds,
   DockFloatingStackLayout,
-  DockLayout,
   DockLayoutNode,
   DockLayoutSnapshot,
+  DockPaneKind,
+  DockPanesOptions,
   DockStackNode,
+  DockTraySide,
 } from './dock-layout';
 import {
   clampBoundsToHost,
-  cloneLayoutNode,
-  findFirstPaneName,
-  floatingZIndex,
-  formatPath,
-  normalizeFloatingLayout,
-  normalizeLayoutNode,
   collectPaneNames,
+  dockPaneAllows,
+  dockPaneKind,
+  dockPaneOptions,
+  dockPaneTitle,
+  dockSplitConstraints,
+  floatingZIndex,
+  forEachStack,
+  formatPath,
+  isToolStack,
+  isToolbarWindow,
+  paneOrientation,
+  resolveFloatingBox,
+  trayOrientation,
+  type DockOrientation,
   type DockPath,
   type DropZone,
   type FloatingResizeEdges,
@@ -24,9 +34,9 @@ import {
 
 /**
  * The dock's pure half (PRD #437 D10): the attribute bags and the tree the
- * templates render, computed from the layout snapshot and the core's visual
- * state. Nothing here touches the DOM; `dock.core.ts` measures, hit-tests and
- * commits.
+ * templates render, computed from the layout snapshot, the pane options and
+ * the core's visual state. Nothing here touches the DOM; `dock.core.ts`
+ * measures, hit-tests and commits.
  */
 
 export const DOCK_SCOPE = 'dock';
@@ -38,8 +48,8 @@ export interface DockLabels {
   /** The region's name when the consumer gives no `aria-label`. */
   dock: string;
   floatingTitle: string;
-  /** `{title}` */
-  closeFloating: string;
+  /** `{titles}`: every pane the × closes, as a localized list. */
+  close: string;
   /** `{edge}`: `top`, `bottom-left`, ... */
   resizeEdge: string;
   /** `{edge}` */
@@ -52,6 +62,16 @@ export interface DockLabels {
   dropCenter: string;
   dropRight: string;
   dropBottom: string;
+  /** The four edge guides (#474 D17). */
+  edgeTop: string;
+  edgeRight: string;
+  edgeBottom: string;
+  edgeLeft: string;
+  /** The dock's sides, as announcements name them. */
+  sideTop: string;
+  sideRight: string;
+  sideBottom: string;
+  sideLeft: string;
   /** `{title}` */
   moveMode: string;
   moveCancelled: string;
@@ -59,21 +79,37 @@ export interface DockLabels {
   tornOff: string;
   /** `{title}`, `{zone}` */
   docked: string;
+  /** `{title}`, `{side}` */
+  dockedEdge: string;
   /** `{title}` */
   moveFailed: string;
-  /** `{title}` */
+  /** `{titles}` */
   closed: string;
   /** `{label}`, `{position}`, `{count}` */
   candidate: string;
   float: string;
   /** `{zone}`, `{titles}` */
   candidateZone: string;
+  /** The tool caption's title button. `{title}` */
+  movePane: string;
+  /** A toolbar's thumb. `{title}` */
+  moveToolbar: string;
+  /** `{title}` */
+  toolbarMoveMode: string;
+  /** `{title}`, `{side}` */
+  toolbarDocked: string;
+  /** An arrow key in toolbar move mode. `{title}`, `{side}`, `{row}`, `{position}`, `{count}` */
+  toolbarMoved: string;
+  /** Between the titles of a window's stacks in its caption. */
+  captionSeparator: string;
+  /** BCP 47 tag for lists of titles ("Draw, Modify and Organise"); empty: the dock's `lang`, else English. */
+  locale: string;
 }
 
 export const DOCK_LABELS: DockLabels = {
   dock: 'Dock layout',
   floatingTitle: 'Floating Pane',
-  closeFloating: 'Close pane: {title}',
+  close: 'Close {titles}',
   resizeEdge: 'Resize pane edge {edge}',
   resizeCorner: 'Resize pane corner {edge}',
   intersection: 'Resize split intersection',
@@ -84,21 +120,59 @@ export const DOCK_LABELS: DockLabels = {
   dropCenter: 'Dock to center',
   dropRight: 'Dock to right',
   dropBottom: 'Dock to bottom',
+  edgeTop: 'Dock along the top edge',
+  edgeRight: 'Dock along the right edge',
+  edgeBottom: 'Dock along the bottom edge',
+  edgeLeft: 'Dock along the left edge',
+  sideTop: 'top',
+  sideRight: 'right',
+  sideBottom: 'bottom',
+  sideLeft: 'left',
   moveMode:
-    'Move mode for pane {title}. Press T, R, B, or L to dock to top, right, bottom, or left of the current stack, F to float, arrow keys to cycle drop targets, Enter to commit, Escape to cancel.',
+    'Move mode for pane {title}. Press T, R, B, or L to dock to top, right, bottom, or left of the current stack, Shift with T, R, B or L to dock along that outer edge, F to float, arrow keys to cycle drop targets, Enter to commit, Escape to cancel.',
   moveCancelled: 'Move cancelled.',
   tornOff: 'Pane {title} torn off into a floating window.',
   docked: 'Pane {title} docked to {zone}.',
+  dockedEdge: 'Pane {title} docked along the {side} edge.',
   moveFailed: 'Move failed. Pane {title} was not moved.',
-  closed: 'Closed floating pane {title}.',
+  closed: 'Closed {titles}.',
   candidate: '{label}, option {position} of {count}.',
   float: 'Float',
   candidateZone: '{zone} of {titles}',
+  movePane: 'Move pane: {title}',
+  moveToolbar: 'Move toolbar: {title}',
+  toolbarMoveMode:
+    'Move mode for toolbar {title}. Press T, B, L or R to move it to the top, bottom, left or right tray, F to float it, the arrow keys to move it along its row or to the next row, Enter to finish, Escape to cancel.',
+  toolbarDocked: 'Toolbar {title} moved to the {side} tray.',
+  toolbarMoved: 'Toolbar {title}: {side} tray, row {row}, position {position} of {count}.',
+  captionSeparator: ' · ',
+  locale: '',
 };
 
 /** Fill a label's `{name}` placeholders. */
 export function dockLabel(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
+}
+
+type ListFormatConstructor = new (locale?: string, options?: { type?: string; style?: string }) => { format(items: readonly string[]): string };
+
+/**
+ * Titles as one localized list, "Draw, Modify and Organise" (#474 D2). An
+ * empty locale is English, the default labels' language, never the runtime's:
+ * that one differs between a server and a browser, and from the labels.
+ */
+export function dockList(items: readonly string[], locale: string): string {
+  const ListFormat = (Intl as unknown as { ListFormat?: ListFormatConstructor }).ListFormat;
+  if (!ListFormat || items.length < 2) return items.join(', ');
+  try {
+    return new ListFormat(locale || 'en', { type: 'conjunction', style: 'long' }).format(items);
+  } catch {
+    return items.join(', ');
+  }
+}
+
+export function dockSideLabel(labels: DockLabels, side: DockTraySide): string {
+  return { top: labels.sideTop, right: labels.sideRight, bottom: labels.sideBottom, left: labels.sideLeft }[side];
 }
 
 /** The eight floating-window resize handles, in render order. */
@@ -122,71 +196,49 @@ export const JOYSTICK_CELLS: readonly (DropZone | null)[] = [null, 'top', null, 
 
 const JOYSTICK_GLYPHS: Record<DropZone, string> = { top: '↑', left: '←', center: '•', right: '→', bottom: '↓' };
 
+/** The edge guides, clockwise from the top (#474 D17). */
+export const DOCK_EDGE_SIDES: readonly DockTraySide[] = ['top', 'right', 'bottom', 'left'];
+
+const EDGE_GLYPHS: Record<DockTraySide, string> = { top: '⇡', right: '⇢', bottom: '⇣', left: '⇠' };
+
 export function isDropZone(value: string | null | undefined): value is DropZone {
   return value === 'left' || value === 'right' || value === 'top' || value === 'bottom' || value === 'center';
 }
 
-/* ----- layout snapshots ----- */
-
-export const EMPTY_DOCK_LAYOUT: DockLayoutSnapshot = { root: null, floating: [], titles: {} };
-
-/** Any accepted layout shape as a snapshot (a bare node is the docked root). */
-export function toDockSnapshot(value: DockLayoutSnapshot | DockLayout | DockLayoutNode | null | undefined): DockLayoutSnapshot {
-  if (!value) return { root: null, floating: [], titles: {} };
-  if ((value as DockLayoutNode).kind) return { root: value as DockLayoutNode, floating: [], titles: {} };
-  const layout = value as DockLayout | DockLayoutSnapshot;
-  return {
-    root: layout.root ?? null,
-    floating: Array.isArray(layout.floating) ? layout.floating.map((floating) => normalizeFloatingLayout(floating)) : [],
-    titles: layout.titles ? { ...layout.titles } : {},
-  };
+export function isTraySide(value: string | null | undefined): value is DockTraySide {
+  return value === 'left' || value === 'right' || value === 'top' || value === 'bottom';
 }
 
-/** A deep copy: the core mutates its working tree, never the consumer's. */
-export function cloneDockSnapshot(snapshot: DockLayoutSnapshot): DockLayoutSnapshot {
-  return {
-    root: cloneLayoutNode(snapshot.root),
-    floating: JSON.parse(JSON.stringify(snapshot.floating)) as DockFloatingStackLayout[],
-    titles: { ...(snapshot.titles ?? {}) },
-  };
+/* ----- titles ----- */
+
+const activeOf = (stack: DockStackNode): string => (stack.activePane && stack.panes.includes(stack.activePane) ? stack.activePane : stack.panes[0]);
+
+const stacksOf = (node: DockLayoutNode | null): DockStackNode[] => {
+  const stacks: DockStackNode[] = [];
+  forEachStack(node, (stack) => {
+    if (stack.panes.length > 0) stacks.push(stack);
+  });
+  return stacks;
+};
+
+/**
+ * A floating window's caption (#474 D2): the active pane of each of its
+ * stacks, joined with the caption separator. One stack shows its active pane.
+ */
+export function floatingTitle(window: DockFloatingStackLayout | undefined, panes: DockPanesOptions | null | undefined, labels: DockLabels): string {
+  const titles = stacksOf(window?.root ?? null).map((stack) => dockPaneTitle(panes, activeOf(stack)));
+  return titles.length > 0 ? titles.join(labels.captionSeparator) : labels.floatingTitle;
 }
 
 /**
- * The canonical form: empty stacks pruned, 0/1-child splits collapsed,
- * same-direction splits flattened, floating windows without content dropped
- * and every floating window's `activePane` pointing at a pane it holds.
+ * What a floating window's × closes: the active pane when the window is one
+ * tool stack (its chrome is that stack's caption, #474 D8), every pane in it
+ * otherwise (D2).
  */
-export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot): DockLayoutSnapshot {
-  const floating = snapshot.floating
-    .map((window) => {
-      const root = normalizeLayoutNode(window.root);
-      if (!root) return null;
-      const panes = collectPaneNames(root);
-      const next: DockFloatingStackLayout = { ...window, root };
-      if (!next.activePane || !panes.includes(next.activePane)) {
-        const fallback = findFirstPaneName(root);
-        if (fallback) next.activePane = fallback;
-        else delete next.activePane;
-      }
-      return next;
-    })
-    .filter((window): window is DockFloatingStackLayout => window !== null);
-  return { root: normalizeLayoutNode(snapshot.root), floating, titles: snapshot.titles ?? {} };
-}
-
-/** Every pane the layout places, docked first. */
-export function dockPaneNames(snapshot: DockLayoutSnapshot): string[] {
-  return [...collectPaneNames(snapshot.root), ...snapshot.floating.flatMap((window) => collectPaneNames(window.root))];
-}
-
-export function dockTitle(snapshot: DockLayoutSnapshot, pane: string): string {
-  return snapshot.titles?.[pane] ?? pane;
-}
-
-export function floatingTitle(snapshot: DockLayoutSnapshot, window: DockFloatingStackLayout | undefined, labels: DockLabels): string {
-  if (!window?.root) return labels.floatingTitle;
-  const preferred = window.activePane ?? findFirstPaneName(window.root);
-  return preferred ? dockTitle(snapshot, preferred) : labels.floatingTitle;
+export function floatingClosesPanes(window: DockFloatingStackLayout, panes: DockPanesOptions | null | undefined): string[] {
+  const root = window.root;
+  if (root?.kind === 'stack' && isToolStack(root, panes)) return [activeOf(root)];
+  return collectPaneNames(root);
 }
 
 /* ----- ids ----- */
@@ -230,6 +282,11 @@ export interface DockRect {
   readonly height: number;
 }
 
+export interface DockSize {
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface DockJoystick {
   readonly left: number;
   readonly top: number;
@@ -261,7 +318,16 @@ export interface DockVisualState {
   readonly headerDrag: DockHeaderDrag | null;
   /** The tab id under a touch long-press. */
   readonly pressing: string | null;
-  readonly hostSize: { readonly width: number; readonly height: number } | null;
+  readonly hostSize: DockSize | null;
+  /** Each floating window's rendered size, by index: what the clamp uses for an auto axis (#474 D16). */
+  readonly floatingSizes: readonly (DockSize | null)[];
+  /** The toolbars shrunk in a full row (#474 D10). */
+  readonly overflowing: readonly string[];
+  /** The edge guides show during a pane or window drag (#474 D17). */
+  readonly edgeGuides: boolean;
+  readonly edgeSide: DockTraySide | null;
+  /** The toolbar in keyboard move mode. */
+  readonly toolbarMoving: string | null;
 }
 
 export const DOCK_VISUAL_IDLE: DockVisualState = {
@@ -275,6 +341,11 @@ export const DOCK_VISUAL_IDLE: DockVisualState = {
   headerDrag: null,
   pressing: null,
   hostSize: null,
+  floatingSizes: [],
+  overflowing: [],
+  edgeGuides: false,
+  edgeSide: null,
+  toolbarMoving: null,
 };
 
 /* ----- the rendered tree ----- */
@@ -289,12 +360,33 @@ export interface DockTabView {
   readonly style: DockStyle;
 }
 
+/** The tool look's caption bar (#474 D8): a title button that moves the pane, and a × for the active pane. */
+export interface DockCaptionView {
+  readonly bag: DockBag;
+  readonly title: DockBag;
+  readonly titleText: string;
+  readonly close: DockBag | null;
+}
+
 export interface DockStackView {
+  /** The tool look's caption; null for a document stack, and for a window whose chrome is the caption. */
+  readonly caption: DockCaptionView | null;
+  /** False with one tool pane, and for a lone pane with `chrome: 'none'`: no tablist then. */
+  readonly tabbed: boolean;
   readonly strip: DockBag;
   readonly tabs: readonly DockTabView[];
   /** The panel; its pane host is re-seated into it by the core, so the template renders it empty. */
   readonly body: DockBag;
   readonly empty: string | null;
+}
+
+export interface DockSplitChildView {
+  readonly key: string;
+  readonly node: DockNodeView;
+  /** The splitter panel's own size and limits, from the panes (#474 D14). */
+  readonly size: 'auto' | number | null;
+  readonly minSize: number | null;
+  readonly maxSize: number | null;
 }
 
 /**
@@ -307,38 +399,77 @@ export interface DockNodeView {
   readonly bag: DockBag;
   readonly split: boolean;
   readonly direction: 'horizontal' | 'vertical';
-  readonly children: readonly { readonly key: string; readonly node: DockNodeView }[];
+  readonly minPaneSize: number;
+  readonly children: readonly DockSplitChildView[];
   readonly onResizeEnd: (detail: SplitterResizeEventDetail) => void;
   readonly onResizing: (detail: SplitterResizeEventDetail) => void;
   readonly stack: DockStackView | null;
 }
 
-const NOT_A_SPLIT = { split: false, direction: 'horizontal', children: [], onResizeEnd: () => undefined, onResizing: () => undefined } as const;
+/** A toolbar in a tray or a floating toolbar window (#474 D10, D11): a thumb, then the content's host. */
+export interface DockToolbarView {
+  readonly key: string;
+  readonly bag: DockBag;
+  readonly style: DockStyle;
+  readonly thumb: DockBag;
+  readonly body: DockBag;
+}
+
+export interface DockTrayView {
+  readonly key: DockTraySide;
+  readonly bag: DockBag;
+  readonly rows: readonly { readonly key: string; readonly bag: DockBag; readonly toolbars: readonly DockToolbarView[] }[];
+}
 
 export interface DockFloatingView {
   readonly key: string;
   readonly bag: DockBag;
   readonly style: DockStyle;
   readonly chrome: DockBag;
+  /**
+   * A window that is one tool stack: its chrome is the stack's caption (#474
+   * D8), so its title is the button that moves the pane, as the caption's is.
+   */
+  readonly titleButton: boolean;
   readonly title: DockBag;
   readonly titleText: string;
-  readonly close: DockBag;
+  /** Null when anything it would close may not close (#474 D7). */
+  readonly close: DockBag | null;
   readonly content: DockBag;
   readonly node: DockNodeView | null;
+  /** A floating toolbar window's one toolbar. */
+  readonly toolbar: DockToolbarView | null;
   readonly resizers: readonly { readonly key: string; readonly bag: DockBag }[];
 }
 
-export interface DockPaneView {
+/** A pane's content host, made by the core. */
+export interface DockPaneHost {
   readonly name: string;
   readonly host: HTMLElement;
 }
 
+/** What the `pane` slot gets (#474 D18). */
+export interface DockPaneView extends DockPaneHost {
+  readonly kind: DockPaneKind;
+  readonly floating: boolean;
+  /** Shown: the active pane of its stack, or a toolbar. */
+  readonly active: boolean;
+  readonly orientation: DockOrientation;
+  readonly overflowing: boolean;
+}
+
 export interface DockView {
   readonly root: DockBag;
+  /** The top and left trays: before the docked area, in reading order. */
+  readonly traysBefore: readonly DockTrayView[];
   readonly docked: DockBag;
   readonly dockedNode: DockNodeView | null;
+  /** The right and bottom trays. */
+  readonly traysAfter: readonly DockTrayView[];
   readonly floatingLayer: DockBag;
   readonly floating: readonly DockFloatingView[];
+  readonly edgeLayer: DockBag;
+  readonly edgeGuides: readonly { readonly key: string; readonly bag: DockBag; readonly glyph: string }[];
   readonly intersectionLayer: DockBag;
   readonly intersections: readonly { readonly key: string; readonly bag: DockBag; readonly style: DockStyle }[];
   readonly indicator: DockBag;
@@ -347,7 +478,7 @@ export interface DockView {
   readonly joystickStyle: DockStyle;
   readonly joystickCells: readonly { readonly key: string; readonly button: boolean; readonly bag: DockBag; readonly glyph: string }[];
   readonly live: DockBag;
-  /** Where the core parks the hosts of panes no tab is showing; rendered empty and hidden. */
+  /** Where the core parks the hosts of panes nothing is showing; rendered empty and hidden. */
   readonly parking: DockBag;
   readonly announcement: string;
   readonly panes: readonly DockPaneView[];
@@ -358,25 +489,79 @@ export interface DockViewOptions {
   readonly hydrated: boolean;
   readonly label: string | null;
   readonly labels: DockLabels;
+  /** The locale for lists of titles: the labels' own, else the document's `lang`. */
+  readonly locale: string;
   readonly layout: DockLayoutSnapshot;
+  readonly panes: DockPanesOptions | null;
+  readonly minPaneSize: number;
   readonly visual: DockVisualState;
   readonly announcement: string;
-  readonly paneHosts: readonly DockPaneView[];
+  readonly paneHosts: readonly DockPaneHost[];
   readonly onResizeEnd: (path: string, detail: SplitterResizeEventDetail) => void;
   readonly onResizing: (path: string) => void;
 }
 
 const px = (value: number) => `${value}px`;
 
+const NOT_A_SPLIT = { split: false, direction: 'horizontal', children: [], onResizeEnd: () => undefined, onResizing: () => undefined } as const;
+
+/** Beyond this index, every toolbar shrinks at the same (enormous) rate. */
+const MAX_SHRINK_EXPONENT = 12;
+
+function toolbarView(pane: string, index: number, orientation: DockOrientation, o: DockViewOptions): DockToolbarView {
+  const title = dockPaneTitle(o.panes, pane);
+  const move = dockLabel(o.labels.moveToolbar, { title });
+  return {
+    key: pane,
+    bag: {
+      class: 'dock-toolbar',
+      role: 'group',
+      'aria-label': title,
+      'data-pane': pane,
+      'data-orientation': orientation,
+      'data-overflowing': o.visual.overflowing.includes(pane) ? 'true' : null,
+      'data-moving': o.visual.toolbarMoving === pane ? 'true' : null,
+    },
+    // S3: the last toolbar of a full row gives way first, in CSS alone.
+    style: { '--dock-shrink': String(1000 ** Math.min(index, MAX_SHRINK_EXPONENT)) },
+    thumb: {
+      type: 'button',
+      class: 'dock-toolbar__thumb',
+      'aria-label': move,
+      title: move,
+      'data-pane': pane,
+      disabled: o.hydrated && dockPaneAllows(o.panes, pane, 'movable') ? null : true,
+    },
+    body: { class: 'dock-toolbar__body', 'data-dock-pane-body': pane },
+  };
+}
+
+function trayView(side: DockTraySide, o: DockViewOptions): DockTrayView {
+  const rows = o.layout.toolbars?.[side] ?? [];
+  const orientation = trayOrientation(side);
+  return {
+    key: side,
+    bag: { class: `dock-tray dock-tray--${side}`, 'data-side': side, 'data-orientation': orientation, 'data-empty': rows.length > 0 ? null : 'true' },
+    rows: rows.map((row, r) => ({
+      key: String(r),
+      bag: { class: 'dock-tray__row', 'data-row': String(r) },
+      toolbars: row.panes.map((pane, index) => toolbarView(pane, index, orientation, o)),
+    })),
+  };
+}
+
 function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): DockNodeView {
   const pathStr = formatPath(path);
   const panes = Array.from(new Set(node.panes));
   const root = { class: 'dock-stack', 'data-path': pathStr };
+  const flat = { ...NOT_A_SPLIT, minPaneSize: o.minPaneSize };
   if (panes.length === 0) {
     return {
       bag: root,
-      ...NOT_A_SPLIT,
+      ...flat,
       stack: {
+        caption: null,
+        tabbed: true,
         strip: { class: 'dock-stack__strip', role: 'tablist' },
         tabs: [{ key: '__empty__', title: o.labels.emptyTab, placeholder: true, bag: { class: 'dock-tab', 'aria-hidden': 'true' }, style: {} }],
         body: { class: 'dock-stack__pane' },
@@ -385,7 +570,13 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
     };
   }
   const active = panes.includes(node.activePane ?? '') ? (node.activePane as string) : panes[0];
+  const activeTitle = dockPaneTitle(o.panes, active);
   const live = o.hydrated;
+  const tool = isToolStack(node, o.panes);
+  const bare = panes.length === 1 && dockPaneOptions(o.panes, active).chrome === 'none';
+  // A window that is one tool stack shows its caption as the window chrome (#474 D8).
+  const windowChrome = path.type === 'floating' && path.segments.length === 0;
+  const tabbed = !bare && (!tool || panes.length > 1);
   const drag = o.visual.headerDrag?.path === pathStr ? o.visual.headerDrag : null;
   const tabs: DockTabView[] = panes
     .filter((pane) => pane !== drag?.pane)
@@ -394,7 +585,7 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
       const selected = pane === active;
       return {
         key: pane,
-        title: dockTitle(o.layout, pane),
+        title: dockPaneTitle(o.panes, pane),
         placeholder: false,
         style: {},
         bag: {
@@ -416,25 +607,50 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
     const index = Math.max(0, Math.min(drag.index, tabs.length));
     tabs.splice(index, 0, {
       key: '__dock-placeholder__',
-      title: dockTitle(o.layout, drag.pane),
+      title: dockPaneTitle(o.panes, drag.pane),
       placeholder: true,
       style: { '--dock-placeholder-width': px(drag.width) },
       bag: { class: 'dock-tab dock-tab--placeholder', 'aria-hidden': 'true', 'data-placeholder': 'true' },
     });
   }
+  const closeLabel = dockLabel(o.labels.close, { titles: activeTitle });
+  const moveLabel = dockLabel(o.labels.movePane, { title: activeTitle });
+  const caption: DockCaptionView | null =
+    tool && !windowChrome
+      ? {
+          bag: { class: 'dock-caption', 'data-pane': active },
+          title: {
+            type: 'button',
+            class: 'dock-caption__title',
+            'aria-label': moveLabel,
+            title: activeTitle,
+            'data-pane': active,
+            disabled: live && dockPaneAllows(o.panes, active, 'movable') ? null : true,
+          },
+          titleText: activeTitle,
+          close: dockPaneAllows(o.panes, active, 'closable')
+            ? { type: 'button', class: 'dock-caption__close', 'aria-label': closeLabel, title: closeLabel, 'data-pane': active, disabled: live ? null : true }
+            : null,
+        }
+      : null;
+  const classes = ['dock-stack', tool ? 'dock-stack--tool' : '', bare ? 'dock-stack--bare' : ''].filter(Boolean).join(' ');
   return {
-    bag: { ...root, 'data-active-pane': active },
-    ...NOT_A_SPLIT,
+    bag: { ...root, class: classes, 'data-active-pane': active },
+    ...flat,
     stack: {
+      caption,
+      tabbed,
       strip: { class: 'dock-stack__strip', role: 'tablist' },
       tabs,
-      body: {
-        class: 'dock-stack__pane',
-        role: 'tabpanel',
-        id: dockPanelId(o.id, path, active),
-        'aria-labelledby': dockTabId(o.id, path, active),
-        'data-dock-pane-body': active,
-      },
+      body: tabbed
+        ? {
+            class: 'dock-stack__pane',
+            role: 'tabpanel',
+            id: dockPanelId(o.id, path, active),
+            'aria-labelledby': dockTabId(o.id, path, active),
+            'data-dock-pane-body': active,
+          }
+        : { class: 'dock-stack__pane', role: 'region', 'aria-label': activeTitle, 'data-dock-pane-body': active },
       empty: null,
     },
   };
@@ -443,15 +659,24 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
 function nodeView(node: DockLayoutNode, path: DockPath, o: DockViewOptions): DockNodeView {
   if (node.kind === 'stack') return stackView(node, path, o);
   const pathStr = formatPath(path);
+  const constraints = dockSplitConstraints(node, o.panes, o.minPaneSize);
   return {
     bag: { class: 'dock-split', 'data-path': pathStr, 'data-direction': node.direction },
     stack: null,
     split: true,
     direction: node.direction,
-    children: node.children.map((child, index) => ({
-      key: String(index),
-      node: nodeView(child, { ...path, segments: [...path.segments, index] }, o),
-    })),
+    minPaneSize: o.minPaneSize,
+    children: node.children.map((child, index) => {
+      const c = constraints[index];
+      return {
+        key: String(index),
+        node: nodeView(child, { ...path, segments: [...path.segments, index] }, o),
+        size: c.size,
+        // The splitter's own minimum is minPaneSize: only a larger one is the panel's own.
+        minSize: c.minSize > o.minPaneSize ? c.minSize : null,
+        maxSize: c.maxSize,
+      };
+    }),
     onResizeEnd: (detail) => o.onResizeEnd(pathStr, detail),
     onResizing: () => o.onResizing(pathStr),
   };
@@ -461,41 +686,67 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
   const path: DockPath = { type: 'floating', index, segments: [] };
   const pathStr = formatPath(path);
   const override = o.visual.floatingLive?.index === index ? o.visual.floatingLive : null;
-  const live = override ? override.bounds : window.bounds;
+  const intent = override ? override.bounds : window.bounds;
   const host = o.visual.hostSize;
-  const bounds = host && host.width > 0 && host.height > 0 ? clampBoundsToHost(live, host) : live;
+  const box = resolveFloatingBox(intent, o.visual.floatingSizes[index] ?? null);
+  const bounds = host && host.width > 0 && host.height > 0 ? clampBoundsToHost(box, host) : box;
   const titleId = `${o.id}-floating-${index}-title`;
-  const title = floatingTitle(o.layout, window, o.labels);
+  const toolbar = isToolbarWindow(window, o.panes) && window.root?.kind === 'stack' ? window.root.panes[0] : null;
+  const toolStack = !toolbar && window.root?.kind === 'stack' && isToolStack(window.root, o.panes) ? window.root : null;
+  const tool = !!toolStack;
+  const title = floatingTitle(window, o.panes, o.labels);
+  const activeTool = toolStack ? activeOf(toolStack) : null;
+  const moveLabel = activeTool ? dockLabel(o.labels.movePane, { title }) : null;
+  const closing = floatingClosesPanes(window, o.panes);
+  const closable = closing.length > 0 && closing.every((pane) => dockPaneAllows(o.panes, pane, 'closable'));
+  const closeLabel = dockLabel(o.labels.close, { titles: dockList(closing.map((pane) => dockPaneTitle(o.panes, pane)), o.locale) });
   const resizing = o.visual.resizingFloating?.index === index ? o.visual.resizingFloating.edge : null;
+  const style: DockStyle = {
+    '--dock-left': px(bounds.left),
+    '--dock-top': px(bounds.top),
+    '--dock-z': String(override ? override.z : floatingZIndex(window, index)),
+  };
+  // An auto axis has no custom property: the sheet sizes it from the content (#474 D16).
+  if (intent.width !== undefined) style['--dock-width'] = px(bounds.width);
+  if (intent.height !== undefined) style['--dock-height'] = px(bounds.height);
   return {
     key: pathStr,
     bag: {
       class: 'dock-floating',
       'data-path': pathStr,
       role: 'dialog',
-      'aria-labelledby': titleId,
+      // A title that is a move button would name the dialog "Move pane: …".
+      'aria-labelledby': activeTool ? null : titleId,
+      'aria-label': activeTool ? title : null,
       'aria-modal': 'false',
+      'data-kind': toolbar ? 'toolbar' : tool ? 'tool' : null,
+      'data-auto-width': intent.width === undefined ? 'true' : null,
+      'data-auto-height': intent.height === undefined ? 'true' : null,
       'data-dragging': o.visual.draggingFloating === index ? 'true' : null,
     },
-    style: {
-      '--dock-left': px(bounds.left),
-      '--dock-top': px(bounds.top),
-      '--dock-width': px(bounds.width),
-      '--dock-height': px(bounds.height),
-      '--dock-z': String(override ? override.z : floatingZIndex(window, index)),
-    },
+    style,
     chrome: { class: 'dock-floating__chrome' },
-    title: { class: 'dock-floating__title', id: titleId },
+    titleButton: !!activeTool,
+    title: activeTool
+      ? {
+          type: 'button',
+          class: 'dock-floating__title',
+          id: titleId,
+          title,
+          'aria-label': moveLabel,
+          'data-pane': activeTool,
+          disabled: o.hydrated && dockPaneAllows(o.panes, activeTool, 'movable') ? null : true,
+        }
+      : { class: 'dock-floating__title', id: titleId, title },
     titleText: title,
-    close: {
-      type: 'button',
-      class: 'dock-floating__close',
-      'aria-label': dockLabel(o.labels.closeFloating, { title }),
-      disabled: o.hydrated ? null : true,
-    },
+    close: closable
+      ? { type: 'button', class: 'dock-floating__close', 'aria-label': closeLabel, title: closeLabel, disabled: o.hydrated ? null : true }
+      : null,
     content: { class: 'dock-floating__stack' },
-    node: window.root ? nodeView(window.root, path, o) : null,
-    resizers: FLOATING_RESIZERS.map(({ edge, edges }) => {
+    node: !toolbar && window.root ? nodeView(window.root, path, o) : null,
+    toolbar: toolbar ? toolbarView(toolbar, 0, 'horizontal', o) : null,
+    // A toolbar window's height is always its toolbar's: only its width resizes (#474).
+    resizers: FLOATING_RESIZERS.filter(({ edges }) => !toolbar || edges.vertical === 'none').map(({ edge, edges }) => {
       const corner = edges.horizontal !== 'none' && edges.vertical !== 'none';
       const percent =
         host && host.width > 0 && host.height > 0
@@ -522,6 +773,23 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
   };
 }
 
+function paneViews(o: DockViewOptions): DockPaneView[] {
+  const floating = new Set(o.layout.floating.flatMap((window) => collectPaneNames(window.root)));
+  const shown = new Set([
+    ...[o.layout.root, ...o.layout.floating.map((window) => window.root)].flatMap((node) => stacksOf(node).map(activeOf)),
+    ...Object.values(o.layout.toolbars ?? {}).flatMap((rows) => (rows ?? []).flatMap((row) => row.panes)),
+  ]);
+  return o.paneHosts.map(({ name, host }) => ({
+    name,
+    host,
+    kind: dockPaneKind(o.panes, name),
+    floating: floating.has(name),
+    active: shown.has(name),
+    orientation: paneOrientation(o.layout, o.panes, name),
+    overflowing: o.visual.overflowing.includes(name),
+  }));
+}
+
 export function connectDock(o: DockViewOptions): DockView {
   const { visual, labels } = o;
   const indicator = visual.indicator;
@@ -533,12 +801,28 @@ export function connectDock(o: DockViewOptions): DockView {
     right: labels.dropRight,
     bottom: labels.dropBottom,
   };
+  const edgeLabels: Record<DockTraySide, string> = { top: labels.edgeTop, right: labels.edgeRight, bottom: labels.edgeBottom, left: labels.edgeLeft };
   return {
     root: { class: 'dock', role: 'region', 'aria-label': o.label ?? labels.dock, ...hydratedAttr(o.hydrated) },
+    traysBefore: [trayView('top', o), trayView('left', o)],
     docked: { class: 'dock-docked', 'data-path': formatPath({ type: 'docked', segments: [] }) },
     dockedNode: o.layout.root ? nodeView(o.layout.root, { type: 'docked', segments: [] }, o) : null,
+    traysAfter: [trayView('right', o), trayView('bottom', o)],
     floatingLayer: { class: 'dock-floating-layer' },
     floating: o.layout.floating.map((window, index) => floatingView(window, index, o)),
+    edgeLayer: { class: 'dock-edge-guides', 'data-visible': visual.edgeGuides ? 'true' : 'false' },
+    edgeGuides: DOCK_EDGE_SIDES.map((side) => ({
+      key: side,
+      glyph: EDGE_GLYPHS[side],
+      bag: {
+        type: 'button',
+        tabindex: '-1',
+        class: `dock-edge-guide dock-edge-guide--${side}`,
+        'data-side': side,
+        'aria-label': edgeLabels[side],
+        'data-active': visual.edgeSide === side ? 'true' : null,
+      },
+    })),
     intersectionLayer: { class: 'dock-intersections-layer' },
     intersections: visual.intersections.map((handle) => ({
       key: handle.key,
@@ -594,6 +878,6 @@ export function connectDock(o: DockViewOptions): DockView {
     live: { class: 'visually-hidden', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
     parking: { class: 'dock-parking', hidden: true },
     announcement: o.announcement,
-    panes: o.paneHosts,
+    panes: paneViews(o),
   };
 }

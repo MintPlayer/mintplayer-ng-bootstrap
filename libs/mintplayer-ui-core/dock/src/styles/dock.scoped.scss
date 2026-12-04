@@ -5,10 +5,24 @@
 // content the core seats in a panel, it anchors on our own scoped element and
 // is written in final form.
 
+// The root is a grid (#474 D10): the top tray; the left tray, the docked area
+// and the right tray; the bottom tray. An empty tray renders nothing, so its
+// auto track is zero. The floating layer and the overlays cover all of it.
 .dock {
   --dock-split-gap: 0.25rem;
+  // The thumb's hit area along the row: WCAG 2.2 target size (2.5.8) asks for 24 CSS px, and
+  // the toolbar's first control sits right beside it. The grip is drawn narrower inside.
+  --dock-toolbar-thumb: max(1.5rem, 24px);
+  // A shrunk toolbar keeps room for one control beside its thumb (#474 S3).
+  --dock-toolbar-min-content: 2.5rem;
 
-  display: block;
+  display: grid;
+  grid-template-areas:
+    'top top top'
+    'left docked right'
+    'bottom bottom bottom';
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   position: relative;
   width: 100%;
   height: 100%;
@@ -28,10 +42,162 @@
 }
 
 .dock-docked {
-  position: absolute;
-  inset: 0;
+  grid-area: docked;
+  position: relative;
   display: flex;
   z-index: 0;
+}
+
+/* ----- toolbar trays (#474 D10) ----- */
+
+// Rows run from the dock's edge inwards: row 0 is the outermost.
+.dock-tray {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  gap: 1px;
+  background: var(--bs-tertiary-bg);
+}
+
+.dock-tray[data-empty='true'] {
+  display: none;
+}
+
+.dock-tray--top {
+  grid-area: top;
+  flex-direction: column;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.dock-tray--bottom {
+  grid-area: bottom;
+  flex-direction: column-reverse;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.dock-tray--left {
+  grid-area: left;
+  flex-direction: row;
+  border-right: 1px solid var(--bs-border-color);
+}
+
+.dock-tray--right {
+  grid-area: right;
+  flex-direction: row-reverse;
+  border-left: 1px solid var(--bs-border-color);
+}
+
+// A row is one line of toolbars: it never wraps, so a full row keeps its height.
+.dock-tray__row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 2px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dock-tray[data-orientation='horizontal'] > .dock-tray__row {
+  flex-direction: row;
+}
+
+.dock-tray[data-orientation='vertical'] > .dock-tray__row {
+  flex-direction: column;
+}
+
+// S3: each toolbar shrinks 1000x faster than the one before it, so the last
+// one in a full row gives way first and is frozen at its minimum before the
+// one before it moves.
+.dock-toolbar {
+  display: flex;
+  flex-grow: 0;
+  flex-shrink: var(--dock-shrink, 1);
+  flex-basis: auto;
+  align-items: stretch;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.25rem;
+  background: var(--bs-body-bg);
+}
+
+.dock-toolbar[data-orientation='horizontal'] {
+  flex-direction: row;
+  min-width: calc(var(--dock-toolbar-thumb) + var(--dock-toolbar-min-content));
+}
+
+.dock-toolbar[data-orientation='vertical'] {
+  flex-direction: column;
+  min-height: calc(var(--dock-toolbar-thumb) + var(--dock-toolbar-min-content));
+}
+
+.dock-toolbar[data-moving='true'] {
+  outline: 2px dashed var(--bs-primary);
+  outline-offset: 1px;
+}
+
+// The thumb: a dotted grip at the leading edge (#474 D11), two dots wide,
+// centred in a 24px target.
+.dock-toolbar__thumb {
+  --dock-grip: radial-gradient(circle, var(--bs-secondary-color) 0.75px, transparent 1.25px);
+  flex: 0 0 auto;
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0.125rem;
+  background-color: transparent;
+  background-image: var(--dock-grip), var(--dock-grip);
+  background-size: 4px 4px;
+  cursor: move;
+  // touch-action is frozen at touchstart: own the drag from the first frame.
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dock-toolbar[data-orientation='horizontal'] > .dock-toolbar__thumb {
+  width: var(--dock-toolbar-thumb);
+  background-position: calc(50% - 2px) center, calc(50% + 2px) center;
+  background-repeat: repeat-y;
+}
+
+.dock-toolbar[data-orientation='vertical'] > .dock-toolbar__thumb {
+  height: var(--dock-toolbar-thumb);
+  background-position: center calc(50% - 2px), center calc(50% + 2px);
+  background-repeat: repeat-x;
+}
+
+.dock-toolbar__thumb:disabled {
+  cursor: default;
+}
+
+.dock-toolbar__thumb:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
+// A shrunk toolbar scrolls its content along the row; focusing a control
+// scrolls it into view. No scrollbar: Chromium's thin one grows the row.
+.dock-toolbar__body {
+  flex: 1 1 auto;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.dock-toolbar[data-orientation='vertical'] > .dock-toolbar__body {
+  flex-direction: column;
+}
+
+// The toolbar's content keeps its own size, so the row can tell it no longer fits.
+/*! @mps-global */
+.dock-toolbar__body[data-mps=dock] > .dock-pane-content[data-mps=dock] {
+  flex: 0 0 auto;
 }
 
 .dock-floating-layer {
@@ -73,10 +239,46 @@
   overflow: hidden;
 }
 
+// An auto axis takes its content's size, capped at the host (#474 D16, S4):
+// max-content, not auto, which would shrink a window moved to the right edge
+// to the space left of it.
+.dock-floating[data-auto-width='true'] {
+  width: max-content;
+  max-width: 100%;
+}
+
+.dock-floating[data-auto-height='true'] {
+  height: auto;
+  max-height: 100%;
+}
+
 // A window under a drag is transparent to hit-testing, so a drop can target
 // the stack beneath it.
 .dock-floating[data-dragging='true'] {
   pointer-events: none;
+}
+
+// A tool or toolbar window's chrome is a compact caption (#474 D8, D10).
+.dock-floating[data-kind] > .dock-floating__chrome {
+  padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+}
+
+.dock-floating[data-kind] .dock-floating__title {
+  font-size: 0.8125rem;
+}
+
+.dock-floating[data-kind='toolbar'] > .dock-floating__stack > .dock-toolbar {
+  flex: 1 1 auto;
+  border: 0;
+  border-radius: 0;
+}
+
+// A toolbar window has no chrome floor (#474): it may be as narrow as its
+// toolbar may be in a tray (the thumb and one control, plus the window's
+// border), and its content scrolls beyond that. The core reads this value as
+// the resize minimum, so the sheet is its one source.
+.dock-floating[data-kind='toolbar'] {
+  min-width: calc(var(--dock-toolbar-thumb) + var(--dock-toolbar-min-content) + 2px);
 }
 
 .dock-floating__chrome {
@@ -93,14 +295,34 @@
   -webkit-user-select: none;
 }
 
+// A window holding several stacks names them all, cut with an ellipsis (#474 D2).
 .dock-floating__title {
   flex: 1 1 auto;
+  min-width: 0;
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--bs-body-color);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// A tool window's title is the button that moves its pane.
+button.dock-floating__title {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: start;
+  cursor: move;
+  touch-action: none;
+}
+
+button.dock-floating__title:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 1px;
 }
 
 .dock-floating__close {
@@ -362,6 +584,163 @@
   overflow: hidden;
 }
 
+// A lone pane with chrome: 'none' has no strip and no frame (#474 D5).
+.dock-stack--bare {
+  border: 0;
+  border-radius: 0;
+}
+
+/* ----- the tool look (#474 D8): a caption on top, small tabs at the bottom ----- */
+
+.dock-caption {
+  flex: 0 0 auto;
+  order: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+  background: var(--bs-tertiary-bg);
+  border-bottom: 1px solid var(--bs-border-color);
+  font-size: 0.8125rem;
+}
+
+.dock-caption__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  appearance: none;
+  margin: 0;
+  padding: 0.125rem 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 500;
+  color: var(--bs-body-color);
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dock-caption__title:disabled {
+  cursor: default;
+}
+
+.dock-caption__close {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
+  padding: 0 0.3rem;
+  background: transparent;
+  color: var(--bs-body-color);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dock-caption__close:hover {
+  background: rgba(var(--bs-primary-rgb), 0.15);
+}
+
+.dock-caption__title:focus-visible,
+.dock-caption__close:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
+.dock-stack--tool > .dock-stack__pane {
+  order: 1;
+}
+
+.dock-stack--tool > .dock-stack__strip {
+  order: 2;
+  padding: 0 0.25rem 0.25rem;
+  border-bottom: 0;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.dock-stack--tool .dock-tab {
+  margin: -1px 0 0;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.8125rem;
+  border-radius: 0 0 var(--bs-border-radius, 0.375rem) var(--bs-border-radius, 0.375rem);
+}
+
+.dock-stack--tool .dock-tab.active {
+  border-color: var(--bs-body-bg) var(--bs-border-color) var(--bs-border-color);
+}
+
+/* ----- edge guides (#474 D17) ----- */
+
+.dock-edge-guides {
+  position: absolute;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+}
+
+.dock-edge-guides[data-visible='false'] {
+  display: none;
+}
+
+.dock-edge-guide {
+  position: absolute;
+  width: 2rem;
+  height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--bs-primary-border-subtle);
+  border-radius: 0.375rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-primary);
+  box-shadow: var(--bs-box-shadow);
+  font-size: 1rem;
+  line-height: 1;
+  pointer-events: auto;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.dock-edge-guide--top {
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.dock-edge-guide--bottom {
+  bottom: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.dock-edge-guide--left {
+  left: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.dock-edge-guide--right {
+  right: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.dock-edge-guide[data-active='true'],
+.dock-edge-guide:hover {
+  background: var(--bs-primary-bg-subtle);
+  border-color: var(--bs-primary);
+}
+
+.dock-edge-guide:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 1px;
+}
+
 // The pane host the core seats in the panel, and the consumer's content in it.
 .dock-pane-content {
   flex: 1 1 auto;
@@ -472,6 +851,8 @@
   .dock-intersection-handle,
   .dock-drop-indicator,
   .dock-drop-joystick__button,
+  .dock-edge-guide,
+  .dock-caption__close,
   .dock-tab {
     transition: none !important;
     animation: none !important;

@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit';
 import './generated';
 import type { MpDockManager } from './generated';
-import type { DockLayout, DockLayoutSnapshot, DockPaneActivatedEventDetail } from '@mintplayer/ui-core/dock';
+import type {
+  DockLayout,
+  DockLayoutSnapshot,
+  DockPaneActivatedEventDetail,
+  DockPaneOptions,
+  DockPanesClosedEventDetail,
+} from '@mintplayer/ui-core/dock';
 
 /**
  * The generated Lit front of the dock manager (#437 D10). The template renders
@@ -21,7 +27,15 @@ const LAYOUT: DockLayout = {
       { kind: 'stack', panes: ['editor'] },
     ],
   },
-  titles: { explorer: 'Explorer', search: 'Search', editor: 'Editor' },
+};
+
+const PANES: Record<string, DockPaneOptions> = {
+  explorer: { title: 'Explorer' },
+  search: { title: 'Search' },
+  editor: { title: 'Editor' },
+  draw: { title: 'Draw', kind: 'tool' },
+  modify: { title: 'Modify', kind: 'tool' },
+  organise: { title: 'Organise', kind: 'tool' },
 };
 
 let dock: MpDockManager;
@@ -41,6 +55,7 @@ async function settle(): Promise<void> {
 async function mount(layout: DockLayout = structuredClone(LAYOUT)): Promise<MpDockManager> {
   dock = document.createElement('mp-dock-manager') as MpDockManager;
   dock.layout = layout;
+  dock.panes = PANES;
   dock.paneRenderer = ({ pane }) => html`<input class="content" data-content=${pane} />`;
   document.body.appendChild(dock);
   await settle();
@@ -181,5 +196,79 @@ describe('mp-dock-manager', () => {
     dock.labels = { dock: 'Werkruimte' };
     await settle();
     expect(dock.getAttribute('aria-label')).toBe('Werkruimte');
+  });
+});
+
+describe('a layout that changes only its weights (#474 gap 8)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** jsdom lays nothing out: give every splitter a width, so the dock can turn weights into pixels. */
+  const stubSplitterWidth = (width: number) =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('splitter') ? new DOMRect(0, 0, width, 400) : new DOMRect(0, 0, 0, 0);
+    });
+  const paneWidths = () =>
+    [...dock.querySelectorAll<HTMLElement>('.splitter-pane')].map((pane) => Math.round(parseFloat(pane.style.width)));
+
+  it('moves the dividers', async () => {
+    stubSplitterWidth(900);
+    await mount();
+    expect(paneWidths()).toEqual([300, 600]);
+    dock.layout = { root: { ...(structuredClone(LAYOUT).root as object), sizes: [2, 1] } as DockLayout['root'] };
+    await settle();
+    expect(paneWidths()).toEqual([600, 300]);
+  });
+});
+
+describe('a layout from outside, with debugLayoutIntegrity on', () => {
+  /*
+   * The gap 8 fix first ran the whole after-render pass when a layout arrived,
+   * before the front had rendered it: the integrity check read the old DOM,
+   * missed the new pane and threw, and the layout was never shown.
+   */
+  it('adopts a layout with a pane the old one did not have', async () => {
+    await mount();
+    dock.debugLayoutIntegrity = true;
+    await settle();
+    dock.layout = { root: { kind: 'stack', panes: ['ghost'] } };
+    await settle();
+    expect(tab('ghost')).not.toBeNull();
+    expect(tab('explorer')).toBeNull();
+  });
+});
+
+describe('a floating window holding a split (#474 gap 4)', () => {
+  const MERGED: DockLayout = {
+    root: { kind: 'stack', panes: ['editor'] },
+    floating: [
+      {
+        bounds: { left: 10, top: 10, width: 300, height: 400 },
+        root: {
+          kind: 'split',
+          direction: 'vertical',
+          children: [
+            { kind: 'stack', panes: ['explorer'] },
+            { kind: 'stack', panes: ['search'] },
+          ],
+        },
+      },
+    ],
+  };
+  const closeButton = () => floating()[0].querySelector<HTMLButtonElement>('.dock-floating__close')!;
+
+  it('names every pane on its caption and its close button', async () => {
+    await mount(structuredClone(MERGED));
+    expect(floating()[0].querySelector('.dock-floating__title')!.textContent!.trim()).toBe('Explorer · Search');
+    expect(closeButton().getAttribute('aria-label')).toBe('Close Explorer and Search');
+  });
+
+  it('fires panesClosed with every pane its × closes, and announces them all', async () => {
+    await mount(structuredClone(MERGED));
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    closeButton().click();
+    await settle();
+    expect(floating()).toHaveLength(0);
+    expect(closed.map((d) => d.panes)).toEqual([['explorer', 'search']]);
+    expect(dock.querySelector('[role="status"]')!.textContent).toContain('Explorer and Search');
   });
 });

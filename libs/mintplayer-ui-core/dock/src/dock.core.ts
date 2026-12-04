@@ -2,52 +2,86 @@ import { Announcer } from '@mintplayer/ui-core/announce';
 import { defineCore, type CoreApi } from '@mintplayer/ui-core/component';
 import { rovingTarget } from '@mintplayer/ui-core/roving';
 import { splitterControl, type SplitterResizeEventDetail, type SplitterResizeKey } from '@mintplayer/ui-core/splitter';
-import type { DockLayout, DockLayoutNode, DockLayoutSnapshot, DockStackNode } from './dock-layout';
+import type {
+  DockLayout,
+  DockLayoutNode,
+  DockLayoutSnapshot,
+  DockPanesOptions,
+  DockSplitNode,
+  DockStackNode,
+  DockTraySide,
+} from './dock-layout';
 import {
   clampBoundsToHost,
+  cleanTrays,
+  closeDockPanes,
+  cloneDockSnapshot,
   cloneLayoutNode,
   clonePath,
   collectCornerSnapTargets,
   collectPaneNames,
   countPanesInTree,
+  dockNodeAtEdge,
   dockNodeBeside,
+  dockPaneAllows,
+  dockPaneKind,
+  dockPaneNames,
+  dockPaneTitle,
+  dockSplitConstraints,
+  dropIntoTrays,
   findFirstPaneName,
+  findInTrays,
+  findParentSplit,
   floatingZIndex,
   forEachStack,
   formatPath,
   getNodeAtPath,
+  growFloatingForMerge,
   headerInsertIndex,
+  insertIntoTrays,
   isOrIsAncestorOf,
   isPointWithinBounds,
+  isToolbarWindow,
+  moveToolbarByKey,
+  moveToolbarToSide,
+  normalizeDockSnapshot,
   parseIntersectionPairs,
   parsePath,
   pathsEqual,
   planIntersectionResize,
+  removeFromTrays,
   removePaneFromStack,
+  FLOATING_MINIMUM,
   resizeFloatingBounds,
   resizeTrackPair,
+  resolveFloatingBox,
   resolveSplitNode,
   snapToNearestTarget,
+  toDockSnapshot,
+  trayDropAt,
+  type DockBox,
+  type DockEdges,
   type DockPath,
+  type DockTrayDrop,
+  type DockTrayGeometry,
   type DropZone,
   type FloatingResizeEdges,
 } from './core';
 import {
   DOCK_LABELS,
   DOCK_VISUAL_IDLE,
-  cloneDockSnapshot,
   connectDock,
   dockLabel,
-  dockPaneNames,
-  dockTitle,
+  dockList,
+  dockSideLabel,
+  floatingClosesPanes,
   floatingResizeEdges,
-  floatingTitle,
   isDropZone,
-  normalizeDockSnapshot,
-  toDockSnapshot,
+  isTraySide,
   type DockIntersection,
   type DockLabels,
-  type DockPaneView,
+  type DockPaneHost,
+  type DockSize,
   type DockView,
   type DockVisualState,
 } from './dock';
@@ -71,7 +105,11 @@ export type DockLayoutInput = DockLayoutSnapshot | DockLayout | DockLayoutNode |
 export interface DockInputs {
   /** Two-way: any layout shape; the dock writes back a normalized snapshot. */
   layout: DockLayoutInput;
-  /** Throws when a pane in the layout has no tab: a layout the dock cannot display. */
+  /** Each pane's title, kind and options (#474 D5), by pane name. Set by code; never part of the layout. */
+  panes: DockPanesOptions | null;
+  /** The smallest a divider makes a pane, in px (#474 D13). */
+  minPaneSize: number;
+  /** Throws when a pane in the layout is not rendered: a layout the dock cannot display. */
   debugLayoutIntegrity: boolean;
   labels: Partial<DockLabels> | null;
 }
@@ -79,17 +117,25 @@ export interface DockInputs {
 export interface DockState {
   layout: DockLayoutSnapshot;
   visual: DockVisualState;
-  paneHosts: readonly DockPaneView[];
+  paneHosts: readonly DockPaneHost[];
   announcement: string;
+  /** The document's `lang` where the dock sits, for lists of titles. */
+  lang: string;
 }
 
 export interface DockPaneActivatedEventDetail {
   readonly pane: string;
 }
 
+/** #474 D4: after the user closed panes, every pane that one close removed. */
+export interface DockPanesClosedEventDetail {
+  readonly panes: readonly string[];
+}
+
 export interface DockEvents {
   layoutChange: DockLayoutSnapshot;
   paneActivated: DockPaneActivatedEventDetail;
+  panesClosed: DockPanesClosedEventDetail;
 }
 
 export interface DockMethods {
@@ -102,6 +148,8 @@ interface Engine {
   splitResizeEnd(path: string, detail: SplitterResizeEventDetail): void;
   splitResizing(): void;
   adopt(input: DockLayoutInput): void;
+  /** The pane options changed: intake reads them, so normalize again (#474 risk 2). */
+  renormalize(): void;
 }
 
 const engines = new WeakMap<HTMLElement, Engine>();
@@ -116,8 +164,14 @@ const TOUCH_PRESS_FEEDBACK_DELAY_MS = 150;
 const MOUSE_DRAG_THRESHOLD_PX = 5;
 /** Pointer travel out of the header before an in-header tab drag tears off. */
 const TEAR_OFF_THRESHOLD_PX = 8;
-const MIN_PANEL_PX = 48;
+const DEFAULT_MIN_PANE_PX = 48;
 const CORNER_SNAP_PX = 10;
+/** The drop overlays sit above every floating window. */
+const OVERLAY_Z = 9000;
+/** An incoming pane's share of the docked area along an edge when it cannot be measured (#474 D17). */
+const EDGE_SHARE_FALLBACK = 0.25;
+/** A pane or toolbar floated by the keyboard: from here, stepping 24px for each window. */
+const KEYBOARD_FLOAT_ORIGIN = 100;
 const INTERSECTION_TOLERANCE_PX = 24;
 const FLOATING_BORDER = 1;
 /** Clockwise from the top, so cycling reads as a rotation around the stack. */
@@ -156,6 +210,10 @@ interface PaneDrag {
   headerBounds: { left: number; top: number; right: number; bottom: number } | null;
   startClientX: number;
   startClientY: number;
+  /** The source stack's size when the drag began: what a floating target grows by (#474 D3). */
+  sourceSize: DockSize | null;
+  /** The edge guide under the pointer (#474 D17). */
+  edge: DockTraySide | null;
 }
 
 interface FloatingDrag {
@@ -167,6 +225,7 @@ interface FloatingDrag {
   startTop: number;
   handle: HTMLElement;
   dropTarget: { path: DockPath; zone: DropZone } | null;
+  edge: DockTraySide | null;
 }
 
 interface FloatingResize {
@@ -174,11 +233,34 @@ interface FloatingResize {
   pointerId: number;
   startX: number;
   startY: number;
-  start: { left: number; top: number; width: number; height: number };
+  start: DockBox;
   handle: HTMLElement;
   edge: string;
   edges: FloatingResizeEdges;
 }
+
+/**
+ * A toolbar under the pointer (#474 D10): docked live in whichever tray slot the
+ * pointer is over, so that tray grows to show the drop, and a window that follows
+ * the pointer everywhere else.
+ */
+interface ToolbarDrag {
+  pane: string;
+  pointerId: number;
+  /** The pointer's offset into the floating window it is (or becomes). */
+  offsetX: number;
+  offsetY: number;
+  /** The layout before the drag: a cancel restores it, and a re-floated window takes its slot and width from it. */
+  start: DockLayoutSnapshot;
+}
+
+/** The element focus sits on, by its class and pane, so it can follow the pane through a re-render. */
+interface FocusKey {
+  cls: string;
+  pane: string;
+}
+
+const FOCUS_CLASSES = ['dock-tab', 'dock-caption__title', 'dock-floating__title', 'dock-toolbar__thumb'];
 
 interface CornerTrack {
   path: DockPath;
@@ -228,10 +310,19 @@ function attachDock(api: Api): () => void {
 
   /** The layout the gestures mutate; `commit` publishes a copy. */
   let work: DockLayoutSnapshot = cloneDockSnapshot(api.state().layout);
-  const title = (pane: string) => dockTitle(work, pane);
+  const paneOptions = () => api.inputs().panes;
+  const allows = (pane: string, option: 'closable' | 'movable' | 'floatable') => dockPaneAllows(paneOptions(), pane, option);
+  const title = (pane: string) => dockPaneTitle(paneOptions(), pane);
+  const locale = () => labels().locale || api.state().lang;
+  /** Titles as one localized list (#474 D2). */
+  const titles = (names: readonly string[]) => dockList(names.map(title), locale());
+  const minPane = () => {
+    const value = Number(api.inputs().minPaneSize);
+    return Number.isFinite(value) && value > 0 ? value : DEFAULT_MIN_PANE_PX;
+  };
 
   const normalize = () => {
-    work = normalizeDockSnapshot(work);
+    work = normalizeDockSnapshot(work, paneOptions());
   };
 
   const hosts = new Map<string, HTMLElement>(api.state().paneHosts.map((p) => [p.name, p.host]));
@@ -288,6 +379,32 @@ function attachDock(api: Api): () => void {
 
   const hostSize = () => ({ width: root.clientWidth, height: root.clientHeight });
   const hostRect = () => root.getBoundingClientRect();
+
+  /* ----- floating boxes: an auto axis stays auto (#474 D16) ----- */
+
+  /** A window as drawn: an auto axis as last measured, clamped into the host. */
+  const floatingBox = (index: number): DockBox | null => {
+    const floating = work.floating[index];
+    return floating ? clampBoundsToHost(resolveFloatingBox(floating.bounds, api.state().visual.floatingSizes[index]), hostSize()) : null;
+  };
+
+  /** Write a box back as the window's intent: an auto axis stays auto unless `pixels` names it. */
+  const setFloatingBox = (index: number, box: DockBox, pixels: { width?: boolean; height?: boolean } = {}) => {
+    const floating = work.floating[index];
+    if (!floating) return;
+    const was = floating.bounds;
+    floating.bounds = {
+      left: box.left,
+      top: box.top,
+      ...(was.width !== undefined || pixels.width ? { width: box.width } : {}),
+      ...(was.height !== undefined || pixels.height ? { height: box.height } : {}),
+    };
+  };
+
+  const sizeOf = (el: Element | null | undefined): DockSize | null => {
+    const rect = el?.getBoundingClientRect();
+    return rect && rect.width > 0 && rect.height > 0 ? { width: rect.width, height: rect.height } : null;
+  };
 
   /* ----- layout locations ----- */
 
@@ -354,6 +471,10 @@ function attachDock(api: Api): () => void {
     if (index >= 0 && index < work.floating.length) work.floating.splice(index, 1);
   };
 
+  /** The floating toolbar window holding `pane`, or -1. */
+  const toolbarWindowIndex = (pane: string) =>
+    work.floating.findIndex((window) => isToolbarWindow(window, paneOptions()) && window.root?.kind === 'stack' && window.root.panes[0] === pane);
+
   /** Raise a floating window above the others; returns its new z-index. */
   const promoteFloating = (index: number): number => {
     const floating = work.floating[index];
@@ -375,10 +496,18 @@ function attachDock(api: Api): () => void {
   let pendingDragEnd: ReturnType<typeof setTimeout> | null = null;
   let paneMove: { paneName: string; sourcePath: DockPath } | null = null;
   let paneMoveIndex: number | null = null;
+  let toolbarDrag: ToolbarDrag | null = null;
+  /** Toolbar move mode (#474 D11): each key applies at once; Escape restores `start`. */
+  let toolbarMove: { pane: string; start: DockLayoutSnapshot } | null = null;
+  /** The control focus sits on, by class and pane, so focus can follow it through a re-render. */
+  let focusKey: FocusKey | null = null;
+  const focusOn = (pane: string) => {
+    focusKey = { cls: focusKey?.cls ?? 'dock-tab', pane };
+  };
   const previousSplitSizes = new Map<string, number[]>();
   const cleanups = new Set<() => void>();
 
-  const interacting = () => !!(drag || floatingDrag || floatingResize || corner);
+  const interacting = () => !!(drag || floatingDrag || floatingResize || corner || toolbarDrag);
 
   /* ----- hit-testing ----- */
 
@@ -388,7 +517,10 @@ function attachDock(api: Api): () => void {
    * target the stack beneath it even before its transparency has rendered.
    */
   const elementsAt = (x: number, y: number): HTMLElement[] => {
-    const dragged = floatingDrag?.index ?? (drag && drag.floatingIndex !== null && drag.floatingIndex >= 0 ? drag.floatingIndex : null);
+    const dragged =
+      floatingDrag?.index ??
+      (drag && drag.floatingIndex !== null && drag.floatingIndex >= 0 ? drag.floatingIndex : null) ??
+      (toolbarDrag && toolbarWindowIndex(toolbarDrag.pane) >= 0 ? toolbarWindowIndex(toolbarDrag.pane) : null);
     const draggedPath = dragged === null ? null : formatPath({ type: 'floating', index: dragged, segments: [] });
     const found = typeof doc.elementsFromPoint === 'function' ? doc.elementsFromPoint(x, y) : [];
     return found.filter(
@@ -449,7 +581,47 @@ function attachDock(api: Api): () => void {
   const hideDropIndicator = () => {
     joystick = null;
     const v = api.state().visual;
-    if (v.indicator || v.joystick) visual({ indicator: null, joystick: null });
+    if (v.indicator || v.joystick || v.edgeSide) visual({ indicator: null, joystick: null, edgeSide: null });
+  };
+
+  /* ----- edge guides (#474 D17) ----- */
+
+  const edgeSideAt = (x: number, y: number): DockTraySide | null => {
+    if (!api.state().visual.edgeGuides) return null;
+    const side = elementsAt(x, y).find((el) => el.classList.contains('dock-edge-guide'))?.dataset['side'];
+    return isTraySide(side) ? side : null;
+  };
+
+  /** What `size` takes of the docked area along `side`: its own extent, at most half. */
+  const edgeShare = (side: DockTraySide, size: DockSize | null): number => {
+    const area = sizeOf(dockedEl());
+    const horizontal = side === 'left' || side === 'right';
+    const extent = area ? (horizontal ? area.width : area.height) : 0;
+    const along = size ? (horizontal ? size.width : size.height) : 0;
+    return extent > 0 && along > 0 ? Math.min(0.5, along / extent) : EDGE_SHARE_FALLBACK;
+  };
+
+  const showEdgeIndicator = (side: DockTraySide, size: DockSize | null) => {
+    const area = dockedEl()?.getBoundingClientRect();
+    if (!area) return;
+    const host = hostRect();
+    const share = edgeShare(side, size);
+    const box = { left: area.left - host.left, top: area.top - host.top, width: area.width, height: area.height };
+    const part =
+      side === 'left'
+        ? { ...box, width: box.width * share }
+        : side === 'right'
+          ? { ...box, left: box.left + box.width * (1 - share), width: box.width * share }
+          : side === 'top'
+            ? { ...box, height: box.height * share }
+            : { ...box, top: box.top + box.height * (1 - share), height: box.height * share };
+    joystick = null;
+    visual({ indicator: { ...part, z: OVERLAY_Z - 1 }, joystick: null, edgeSide: side });
+  };
+
+  /** Dock `node` along an outer edge of the whole layout, with the share its size gives it. */
+  const dockAtEdge = (node: DockLayoutNode, side: DockTraySide, size: DockSize | null) => {
+    work.root = dockNodeAtEdge(work.root, node, side, edgeShare(side, size));
   };
 
   const overlayZ = (path: DockPath | null) =>
@@ -477,6 +649,7 @@ function attachDock(api: Api): () => void {
       if (zone === 'bottom') top += rect.height / 2;
     }
     visual({
+      edgeSide: null,
       indicator: zone ? { left, top, width, height, z } : null,
       joystick: {
         left: rect.left - host.left + rect.width / 2,
@@ -559,6 +732,8 @@ function attachDock(api: Api): () => void {
       const pathStr = split.dataset['path'] ?? '';
       const layer = layerKey(split);
       dividersOf(splitterOf(split)).forEach((el, index) => {
+        // A divider beside a fixed or auto panel moves nothing (#474 D13): no handle on it.
+        if (el.hasAttribute('data-inert')) return;
         const info = { rect: el.getBoundingClientRect(), pathStr, index, layer };
         // A horizontal split flows left-to-right, so its bars are vertical.
         if (split.dataset['direction'] === 'horizontal') vs.push(info);
@@ -598,6 +773,22 @@ function attachDock(api: Api): () => void {
   };
 
   const percentOf = (value: number, total: number) => (total > 0 ? Math.min(100, Math.max(0, Math.round((value / total) * 100))) : 0);
+
+  /**
+   * A split's pixel sizes as weights (#474 D13): a fixed or auto panel keeps
+   * the weight it had, and the flexible ones share theirs by their pixels, so
+   * a stored weight never drifts under a panel the user cannot resize.
+   */
+  const weightsFromPixels = (node: DockSplitNode, pixels: readonly number[]): number[] | null => {
+    if (pixels.length !== node.children.length) return null;
+    const locked = dockSplitConstraints(node, paneOptions(), minPane()).map((c) => c.size !== null);
+    const old = node.sizes?.length === node.children.length ? node.sizes : node.children.map(() => 1);
+    const flexWeight = old.reduce((sum, w, i) => (locked[i] ? sum : sum + Math.max(w, 0)), 0);
+    const flexPixels = pixels.reduce((sum, px, i) => (locked[i] ? sum : sum + Math.max(px, 0)), 0);
+    if (flexPixels <= 0) return null;
+    const total = flexWeight > 0 ? flexWeight : pixels.length;
+    return old.map((w, i) => (locked[i] ? w : (Math.max(pixels[i], 0) / flexPixels) * total));
+  };
 
   const handlePairs = (handle: HTMLElement) => parseIntersectionPairs(handle.dataset['pairs'], handle.dataset['key']);
 
@@ -656,10 +847,11 @@ function attachDock(api: Api): () => void {
     const apply = (track: CornerTrack, delta: number) => {
       const node = resolveSplitNode(track.path, work.root, work.floating);
       if (!node) return;
-      const resized = resizeTrackPair(track.initialSizes, track.index, delta, MIN_PANEL_PX, event.shiftKey);
+      const resized = resizeTrackPair(track.initialSizes, track.index, delta, minPane(), event.shiftKey);
+      const weights = resized ? weightsFromPixels(node, resized.pixels) : null;
       // An unmeasured track has nothing to redistribute: keep the stored weights.
-      if (!resized) return;
-      node.sizes = resized.weights;
+      if (!resized || !weights) return;
+      node.sizes = weights;
       splitterControl(track.splitter)?.setPanelSizes(resized.pixels);
       pushed.set(track.splitter, JSON.stringify(node.sizes));
     };
@@ -712,13 +904,17 @@ function attachDock(api: Api): () => void {
     if (floating) visual({ floatingLive: { index, bounds: { ...floating.bounds }, z: floatingZIndex(floating, index) } });
   };
 
+  /** Every pane in a window may move: else the window stays put. */
+  const windowMovable = (index: number) => collectPaneNames(work.floating[index]?.root ?? null).every((pane) => allows(pane, 'movable'));
+
+  /** Drag window `index` by `handle`, which takes the pointer capture. */
   const beginFloatingDrag = (event: PointerEvent, index: number, handle: HTMLElement) => {
-    const floating = work.floating[index];
-    if (!floating) return;
+    const box = floatingBox(index);
+    if (!box || !windowMovable(index)) return;
     event.preventDefault();
     event.stopPropagation();
     // Start from where the window is drawn, not from a stale unclamped intent.
-    floating.bounds = clampBoundsToHost(floating.bounds, hostSize());
+    setFloatingBox(index, box);
     try {
       handle.setPointerCapture(event.pointerId);
     } catch {
@@ -730,12 +926,13 @@ function attachDock(api: Api): () => void {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      startLeft: floating.bounds.left,
-      startTop: floating.bounds.top,
+      startLeft: box.left,
+      startTop: box.top,
       handle,
       dropTarget: null,
+      edge: null,
     };
-    visual({ draggingFloating: index });
+    visual({ draggingFloating: index, edgeGuides: true });
     liveFloating(index);
     startPointerTracking();
   };
@@ -743,18 +940,19 @@ function attachDock(api: Api): () => void {
   const moveFloatingDrag = (event: PointerEvent) => {
     const state = floatingDrag;
     if (!state || state.pointerId !== event.pointerId) return;
-    const floating = work.floating[state.index];
-    if (!floating) return;
-    floating.bounds = clampBoundsToHost(
-      {
-        left: state.startLeft + event.clientX - state.startX,
-        top: state.startTop + event.clientY - state.startY,
-        width: floating.bounds.width,
-        height: floating.bounds.height,
-      },
-      hostSize(),
+    const box = floatingBox(state.index);
+    if (!box) return;
+    setFloatingBox(
+      state.index,
+      clampBoundsToHost({ ...box, left: state.startLeft + event.clientX - state.startX, top: state.startTop + event.clientY - state.startY }, hostSize()),
     );
     liveFloating(state.index);
+    state.edge = edgeSideAt(event.clientX, event.clientY);
+    if (state.edge) {
+      state.dropTarget = null;
+      showEdgeIndicator(state.edge, box);
+      return;
+    }
     // The drop target under the pointer, never the window itself.
     const stack = findStackAtPoint(event.clientX, event.clientY);
     const path = stack ? parsePath(stack.dataset['path']) : null;
@@ -781,16 +979,30 @@ function attachDock(api: Api): () => void {
     }
     floatingDrag = null;
     hideDropIndicator();
-    visual({ draggingFloating: null, floatingLive: null });
-    if (!cancelled && state.dropTarget) handleFloatingStackDrop(state.index, state.dropTarget.path, state.dropTarget.zone);
+    visual({ draggingFloating: null, floatingLive: null, edgeGuides: false });
+    if (!cancelled && state.edge) dockWindowAtEdge(state.index, state.edge);
+    else if (!cancelled && state.dropTarget) handleFloatingStackDrop(state.index, state.dropTarget.path, state.dropTarget.zone);
     commit();
   };
 
+  /** A window dropped on an edge guide (#474 D17): its whole tree along that edge of the layout. */
+  const dockWindowAtEdge = (index: number, side: DockTraySide): boolean => {
+    const window = work.floating[index];
+    if (!window?.root) return false;
+    const size = floatingBox(index);
+    const node = cloneLayoutNode(window.root);
+    removeFloatingAt(index);
+    dockAtEdge(node, side, size);
+    normalize();
+    announce(dockLabel(labels().dockedEdge, { title: titles(collectPaneNames(node)), side: dockSideLabel(labels(), side) }));
+    return true;
+  };
+
   const beginFloatingResize = (event: PointerEvent, index: number, handle: HTMLElement) => {
-    const floating = work.floating[index];
+    const box = floatingBox(index);
     const edge = handle.dataset['edge'] ?? '';
     const edges = floatingResizeEdges(edge);
-    if (!floating || !edges) return;
+    if (!box || !edges) return;
     event.preventDefault();
     event.stopPropagation();
     try {
@@ -799,13 +1011,13 @@ function attachDock(api: Api): () => void {
       /* no capture: the window listeners still drive the resize */
     }
     promoteFloating(index);
-    floating.bounds = clampBoundsToHost(floating.bounds, hostSize());
+    setFloatingBox(index, box);
     floatingResize = {
       index,
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      start: { ...floating.bounds },
+      start: box,
       handle,
       edge,
       edges,
@@ -815,12 +1027,31 @@ function attachDock(api: Api): () => void {
     startPointerTracking();
   };
 
+  /** A user resize writes pixels for the axes its handle drives; the other axis stays as it was (#474 D16). */
+  const resizedAxes = (edges: FloatingResizeEdges) => ({ width: edges.horizontal !== 'none', height: edges.vertical !== 'none' });
+
+  /**
+   * How small window `index` may be resized. A toolbar window takes its toolbar's
+   * minimum, which the sheet owns (its `min-width`): no chrome floor (#474).
+   */
+  const floatingMinimum = (index: number) => {
+    if (!toolbarOfWindow(index)) return FLOATING_MINIMUM;
+    const el = byPath('.dock-floating', formatPath({ type: 'floating', index, segments: [] }));
+    const width = el ? parseFloat(root.ownerDocument.defaultView?.getComputedStyle(el).minWidth ?? '') : NaN;
+    return { width: Number.isFinite(width) ? width : 0, height: 0 };
+  };
+
   const moveFloatingResize = (event: PointerEvent) => {
     const state = floatingResize;
     if (!state || state.pointerId !== event.pointerId) return;
-    const floating = work.floating[state.index];
-    if (!floating) return;
-    floating.bounds = resizeFloatingBounds(state.start, state.edges, { x: event.clientX - state.startX, y: event.clientY - state.startY }, hostSize());
+    const box = resizeFloatingBounds(
+      state.start,
+      state.edges,
+      { x: event.clientX - state.startX, y: event.clientY - state.startY },
+      hostSize(),
+      floatingMinimum(state.index),
+    );
+    setFloatingBox(state.index, box, resizedAxes(state.edges));
     liveFloating(state.index);
   };
 
@@ -845,22 +1076,39 @@ function attachDock(api: Api): () => void {
     const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
     if (!edges || (dx === 0 && dy === 0)) return;
     if ((dx !== 0 && edges.horizontal === 'none') || (dy !== 0 && edges.vertical === 'none')) return;
-    const floating = work.floating[index];
-    if (!floating) return;
+    const box = floatingBox(index);
+    if (!box) return;
     event.preventDefault();
     event.stopPropagation();
     const step = event.shiftKey ? 1 : 10;
-    floating.bounds = resizeFloatingBounds(floating.bounds, edges, { x: dx * step, y: dy * step }, hostSize());
+    setFloatingBox(index, resizeFloatingBounds(box, edges, { x: dx * step, y: dy * step }, hostSize(), floatingMinimum(index)), resizedAxes(edges));
     commit();
   };
 
-  const closeFloatingPane = (index: number) => {
-    const floating = work.floating[index];
-    if (!floating) return;
-    const name = floatingTitle(work, floating, labels());
-    removeFloatingAt(index);
+  /** Focus was on something a close removed: put it on the next pane's tab or caption. */
+  let focusFallback = false;
+
+  /**
+   * Every close the user makes (#474 D2, D4): remembered for reopening,
+   * announced by every title, and reported by `panesClosed`. A pane that may
+   * not close stays.
+   */
+  const closePanes = (names: readonly string[]) => {
+    const open = new Set(dockPaneNames(work));
+    work = closeDockPanes(work, names, paneOptions());
+    const still = new Set(dockPaneNames(work));
+    const closed = [...new Set(names)].filter((pane) => open.has(pane) && !still.has(pane));
+    if (closed.length === 0) return;
+    focusFallback = !!doc.activeElement && root.contains(doc.activeElement);
     commit();
-    announce(dockLabel(labels().closed, { title: name }));
+    announce(dockLabel(labels().closed, { titles: titles(closed) }));
+    api.emit('panesClosed', { panes: closed });
+  };
+
+  /** A window's ×: every pane in it, or the active one of a lone tool stack (#474 D2, D8). */
+  const closeFloatingWindow = (index: number) => {
+    const window = work.floating[index];
+    if (window) closePanes(floatingClosesPanes(window, paneOptions()));
   };
 
   /* window listeners for the floating and intersection gestures */
@@ -869,11 +1117,13 @@ function attachDock(api: Api): () => void {
     moveCornerResize(event);
     moveFloatingResize(event);
     moveFloatingDrag(event);
+    moveToolbarDrag(event);
   };
   const onPointerUp = (event: PointerEvent) => {
     endCornerResize(event.pointerId);
     endFloatingDrag(event.pointerId);
     endFloatingResize(event.pointerId);
+    endToolbarDrag(event.pointerId);
     stopPointerTrackingIfIdle();
   };
   /** An OS-level cancel ends every gesture without committing a drop. */
@@ -881,6 +1131,7 @@ function attachDock(api: Api): () => void {
     endFloatingDrag(event.pointerId, true);
     endFloatingResize(event.pointerId);
     endCornerResize(event.pointerId);
+    endToolbarDrag(event.pointerId, true);
     stopPointerTrackingIfIdle();
   };
   function startPointerTracking() {
@@ -891,12 +1142,332 @@ function attachDock(api: Api): () => void {
     tracking = true;
   }
   function stopPointerTrackingIfIdle(force = false) {
-    if (!tracking || !win || (!force && (floatingDrag || floatingResize || corner))) return;
+    if (!tracking || !win || (!force && (floatingDrag || floatingResize || corner || toolbarDrag))) return;
     win.removeEventListener('pointermove', onPointerMove);
     win.removeEventListener('pointerup', onPointerUp);
     win.removeEventListener('pointercancel', onPointerCancel);
     tracking = false;
   }
+
+  /* ----- threshold arming (#474 S6) ----- */
+
+  /**
+   * A press on a caption, a toolbar thumb or a drag handle becomes a drag
+   * after 5px of travel (10px for touch, whose `touch-action: none` keeps the
+   * gesture ours); a release before that is a click. Window capture listeners
+   * see the moves wherever the pointer goes.
+   */
+  const armDrag = (start: PointerEvent, begin: (event: PointerEvent) => void) => {
+    if (!win || (start.pointerType === 'mouse' && start.button !== 0)) return;
+    const { clientX: startX, clientY: startY, pointerId } = start;
+    const threshold = start.pointerType === 'touch' ? TOUCH_LONG_PRESS_SLOP_PX : MOUSE_DRAG_THRESHOLD_PX;
+    const cleanup = () => {
+      win.removeEventListener('pointermove', onMove, true);
+      win.removeEventListener('pointerup', onRelease, true);
+      win.removeEventListener('pointercancel', onRelease, true);
+      cleanups.delete(cleanup);
+    };
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId || Math.hypot(event.clientX - startX, event.clientY - startY) < threshold) return;
+      cleanup();
+      begin(event);
+    };
+    const onRelease = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      cleanup();
+      pendingMetrics = null;
+    };
+    win.addEventListener('pointermove', onMove, true);
+    win.addEventListener('pointerup', onRelease, true);
+    win.addEventListener('pointercancel', onRelease, true);
+    cleanups.add(cleanup);
+  };
+
+  /* ----- toolbars (#474 D9-D11) ----- */
+
+  const toolbarEl = (pane: string) => ownAll('.dock-toolbar').find((el) => el.dataset['pane'] === pane) ?? null;
+
+  const edgesOf = (el: Element): DockEdges => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  };
+
+  const childrenWith = (el: Element, cls: string) =>
+    Array.from(el.children).filter((child): child is HTMLElement => child instanceof HTMLElement && child.classList.contains(cls));
+
+  /** The trays as rendered, the dragged toolbar left out (#474 S3). */
+  const trayGeometry = (dragged: string): DockTrayGeometry[] =>
+    ownAll('.dock-tray').flatMap((tray): DockTrayGeometry[] => {
+      const side = tray.dataset['side'];
+      if (!isTraySide(side)) return [];
+      return [
+        {
+          side,
+          rect: edgesOf(tray),
+          rows: childrenWith(tray, 'dock-tray__row').map((row) => ({
+            rect: edgesOf(row),
+            toolbars: childrenWith(row, 'dock-toolbar')
+              .filter((bar) => bar.dataset['pane'] !== dragged)
+              .map((bar) => ({ pane: bar.dataset['pane'] ?? '', rect: edgesOf(bar) })),
+          })),
+        },
+      ];
+    });
+
+  /**
+   * Take a toolbar out of its tray into a window of its own, which remembers the
+   * slot (#474 D10). `from` is where that slot and a user-set width come from: a
+   * drag passes the layout it started with, so a toolbar that crossed a tray on
+   * its way keeps the slot and width it had before.
+   */
+  const floatToolbar = (pane: string, left: number, top: number, from: DockLayoutSnapshot = work): number => {
+    const before = from.floating.find((window) => window.root?.kind === 'stack' && window.root.panes.length === 1 && window.root.panes[0] === pane);
+    const slot = before ? before.tray : findInTrays(from.toolbars, pane);
+    const width = before?.bounds.width;
+    work.toolbars = cleanTrays(removeFromTrays(work.toolbars, pane));
+    work.floating.push({
+      bounds: { left, top, ...(width === undefined ? {} : { width }) },
+      root: { kind: 'stack', panes: [pane], activePane: pane },
+      activePane: pane,
+      ...(slot ? { tray: slot } : {}),
+    });
+    promoteFloating(work.floating.length - 1);
+    normalize();
+    commit();
+    return toolbarWindowIndex(pane);
+  };
+
+  const announceToolbarDocked = (pane: string, side: DockTraySide) =>
+    announce(dockLabel(labels().toolbarDocked, { title: title(pane), side: dockSideLabel(labels(), side) }));
+
+  /** Double-clicking a toolbar window's caption puts it back where it last stood in a tray (#474 D10). */
+  const dockToolbarBack = (index: number) => {
+    const window = work.floating[index];
+    const pane = window?.root?.kind === 'stack' ? window.root.panes[0] : null;
+    if (!window || !pane || !isToolbarWindow(window, paneOptions()) || !allows(pane, 'movable')) return;
+    const slot = window.tray ?? { side: 'top' as const, row: 0, index: Number.MAX_SAFE_INTEGER };
+    removeFloatingAt(index);
+    work.toolbars = insertIntoTrays(work.toolbars, pane, slot);
+    normalize();
+    commit();
+    announceToolbarDocked(pane, slot.side);
+  };
+
+  const startToolbarDrag = (event: PointerEvent, pane: string) => {
+    if (!allows(pane, 'movable') || toolbarDrag) return;
+    event.preventDefault();
+    const host = hostRect();
+    const index = toolbarWindowIndex(pane);
+    const box = index >= 0 ? floatingBox(index) : null;
+    const bar = toolbarEl(pane)?.getBoundingClientRect();
+    // The window it becomes opens where the toolbar stood, under the same point of the pointer.
+    const left = box ? box.left : bar ? bar.left - host.left - FLOATING_BORDER : event.clientX - host.left;
+    const top = box ? box.top : bar ? bar.top - host.top - FLOATING_BORDER : event.clientY - host.top;
+    toolbarDrag = {
+      pane,
+      pointerId: event.pointerId,
+      offsetX: event.clientX - host.left - left,
+      offsetY: event.clientY - host.top - top,
+      start: cloneDockSnapshot(work),
+    };
+    try {
+      root.setPointerCapture(event.pointerId);
+    } catch {
+      /* no capture: the window listeners still drive the drag */
+    }
+    if (index >= 0) promoteFloating(index);
+    startPointerTracking();
+    moveToolbarDrag(event);
+  };
+
+  /**
+   * Dock the dragged toolbar at `drop` while the pointer is still down, so the
+   * tray opens up by the toolbar's own size: the toolbar is its own drop
+   * preview. The hit bands keep it stable: a tray it opens up covers the band
+   * that opened it.
+   */
+  const previewToolbarDock = (pane: string, drop: DockTrayDrop) => {
+    const index = toolbarWindowIndex(pane);
+    const toolbars = cleanTrays(dropIntoTrays(work.toolbars, pane, drop));
+    if (index < 0 && JSON.stringify(toolbars ?? null) === JSON.stringify(cleanTrays(work.toolbars) ?? null)) return;
+    if (index >= 0) {
+      removeFloatingAt(index);
+      visual({ draggingFloating: null, floatingLive: null });
+    }
+    work.toolbars = toolbars;
+    normalize();
+    commit();
+  };
+
+  /** A toolbar's drag targets only trays and float: no joystick, no edge guide (#474 D9). */
+  const moveToolbarDrag = (event: PointerEvent) => {
+    const state = toolbarDrag;
+    if (!state || state.pointerId !== event.pointerId) return;
+    const drop = trayDropAt(trayGeometry(state.pane), edgesOf(root), event.clientX, event.clientY);
+    if (drop) {
+      previewToolbarDock(state.pane, drop);
+      return;
+    }
+    const host = hostRect();
+    const left = event.clientX - host.left - state.offsetX;
+    const top = event.clientY - host.top - state.offsetY;
+    let index = toolbarWindowIndex(state.pane);
+    // Leaving every tray tears it off; a toolbar that may not float stays in the last tray slot it took.
+    if (index < 0 && allows(state.pane, 'floatable')) index = floatToolbar(state.pane, left, top, state.start);
+    const box = index >= 0 ? floatingBox(index) : null;
+    if (box) {
+      setFloatingBox(index, clampBoundsToHost({ ...box, left, top }, hostSize()));
+      if (api.state().visual.draggingFloating !== index) visual({ draggingFloating: index });
+      liveFloating(index);
+    }
+  };
+
+  /** The drag is already applied: a cancel restores the layout it started with, a drop says where the toolbar landed. */
+  const endToolbarDrag = (pointerId: number, cancelled = false) => {
+    const state = toolbarDrag;
+    if (!state || state.pointerId !== pointerId) return;
+    try {
+      root.releasePointerCapture(pointerId);
+    } catch {
+      /* already released */
+    }
+    toolbarDrag = null;
+    focusKey = { cls: 'dock-toolbar__thumb', pane: state.pane };
+    visual({ draggingFloating: null, floatingLive: null });
+    if (cancelled) work = state.start;
+    commit();
+    const slot = findInTrays(work.toolbars, state.pane);
+    if (!cancelled && slot && JSON.stringify(slot) !== JSON.stringify(findInTrays(state.start.toolbars, state.pane))) announceToolbarDocked(state.pane, slot.side);
+  };
+
+  /* ----- toolbar move mode (#474 D11) ----- */
+
+  const beginToolbarMove = (pane: string) => {
+    if (!allows(pane, 'movable')) return;
+    toolbarMove = { pane, start: cloneDockSnapshot(work) };
+    focusKey = { cls: 'dock-toolbar__thumb', pane };
+    visual({ toolbarMoving: pane });
+    announce(dockLabel(labels().toolbarMoveMode, { title: title(pane) }));
+  };
+
+  const endToolbarMove = (cancel: boolean) => {
+    const move = toolbarMove;
+    if (!move) return;
+    toolbarMove = null;
+    visual({ toolbarMoving: null });
+    if (!cancel) return;
+    work = move.start;
+    commit();
+    announce(labels().moveCancelled);
+  };
+
+  const announceToolbarSlot = (pane: string) => {
+    const slot = findInTrays(work.toolbars, pane);
+    if (!slot) return;
+    announce(
+      dockLabel(labels().toolbarMoved, {
+        title: title(pane),
+        side: dockSideLabel(labels(), slot.side),
+        row: slot.row + 1,
+        position: slot.index + 1,
+        count: work.toolbars?.[slot.side]?.[slot.row]?.panes.length ?? 1,
+      }),
+    );
+  };
+
+  const onToolbarMoveKey = (event: KeyboardEvent) => {
+    const move = toolbarMove;
+    if (!move) return;
+    const consume = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    if (event.key === 'Escape' || event.key === 'Enter') {
+      consume();
+      endToolbarMove(event.key === 'Escape');
+      return;
+    }
+    if (isEditable(event.composedPath()[0] ?? null) || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key.startsWith('Arrow')) {
+      consume();
+      const next = moveToolbarByKey(work.toolbars, move.pane, event.key);
+      if (next) {
+        work.toolbars = next;
+        normalize();
+        commit();
+      }
+      announceToolbarSlot(move.pane);
+      return;
+    }
+    const key = event.key.toLowerCase();
+    const side = ({ t: 'top', b: 'bottom', l: 'left', r: 'right' } as Record<string, DockTraySide | undefined>)[key];
+    if (side) {
+      consume();
+      const index = toolbarWindowIndex(move.pane);
+      if (index >= 0) removeFloatingAt(index);
+      work.toolbars = moveToolbarToSide(work.toolbars, move.pane, side);
+      normalize();
+      commit();
+      announceToolbarDocked(move.pane, side);
+      return;
+    }
+    if (key !== 'f') return;
+    consume();
+    if (toolbarWindowIndex(move.pane) >= 0) return;
+    if (!allows(move.pane, 'floatable')) {
+      announce(dockLabel(labels().moveFailed, { title: title(move.pane) }));
+      return;
+    }
+    const offset = KEYBOARD_FLOAT_ORIGIN + work.floating.length * 24;
+    floatToolbar(move.pane, offset, offset);
+    announce(dockLabel(labels().tornOff, { title: title(move.pane) }));
+  };
+
+  /* ----- tool captions (#474 D8) and drag handles (D12) ----- */
+
+  /**
+   * Dragging a tool caption tears its whole stack off into a window where it
+   * stood, and the gesture goes on as that window's drag (#474 D8, S6).
+   */
+  const tearOffStack = (event: PointerEvent, path: DockPath) => {
+    const location = resolveStackLocation(path);
+    const panes = location ? [...location.node.panes] : [];
+    if (!location || panes.length === 0 || !panes.every((pane) => allows(pane, 'movable') && allows(pane, 'floatable'))) return;
+    const host = hostRect();
+    const rect = stackEl(path)?.getBoundingClientRect();
+    const box = clampBoundsToHost(
+      {
+        left: rect ? rect.left - host.left - FLOATING_BORDER : event.clientX - host.left,
+        top: rect ? rect.top - host.top - FLOATING_BORDER : event.clientY - host.top,
+        width: rect && rect.width > 0 ? rect.width : 320,
+        height: rect && rect.height > 0 ? rect.height : 240,
+      },
+      hostSize(),
+    );
+    const active = location.node.activePane && panes.includes(location.node.activePane) ? location.node.activePane : panes[0];
+    panes.forEach((pane) => removePaneFromLocation(location, pane));
+    work.floating.push({ bounds: box, root: { kind: 'stack', panes, activePane: active }, activePane: active });
+    const added = work.floating.length - 1;
+    promoteFloating(added);
+    // Normalizing may drop an emptied floating window before ours.
+    const before = work.floating.length;
+    normalize();
+    const index = added - (before - work.floating.length);
+    commit();
+    announce(dockLabel(labels().tornOff, { title: title(active) }));
+    beginFloatingDrag(event, index, root);
+  };
+
+  /** A consumer's `data-dock-drag-handle` inside a pane's content (#474 D12), and the pane it moves. */
+  const dragHandleOf = (target: EventTarget | null): { handle: HTMLElement; pane: string } | null => {
+    const handle = target instanceof Element ? target.closest<HTMLElement>('[data-dock-drag-handle]') : null;
+    const host = handle?.closest<HTMLElement>('.dock-pane-content') ?? null;
+    const pane = host?.dataset['pane'];
+    return handle && host && pane && hosts.get(pane) === host && own(handle) ? { handle, pane } : null;
+  };
+
+  /** The stack showing `pane`, by its seated host. */
+  const stackPathOf = (pane: string): DockPath | null => parsePath(hosts.get(pane)?.closest<HTMLElement>('.dock-stack')?.dataset['path']);
 
   /* ----- pane drag ----- */
 
@@ -921,6 +1492,8 @@ function attachDock(api: Api): () => void {
 
   /** A mouse or pen arms after 5px of travel; touch after a 600ms hold (see armTouch). */
   const armPaneDrag = (start: PointerEvent, path: DockPath, pane: string, tab: HTMLElement) => {
+    // A pane that may not move is never a drag source (#474 D7); it is still a drop target.
+    if (!allows(pane, 'movable')) return;
     if (start.pointerType === 'touch') {
       armTouch(start, path, pane, tab);
       return;
@@ -1048,8 +1621,11 @@ function attachDock(api: Api): () => void {
       headerBounds: header ? { left: header.left, top: header.top, right: header.right, bottom: header.bottom } : null,
       startClientX: metrics && Number.isFinite(metrics.startClientX) ? metrics.startClientX : event.clientX,
       startClientY: metrics && Number.isFinite(metrics.startClientY) ? metrics.startClientY : event.clientY,
+      sourceSize: metrics && metrics.width > 0 && metrics.height > 0 ? { width: metrics.width, height: metrics.height } : sizeOf(stackEl(path)),
+      edge: null,
     };
     lastDragPoint = { x: drag.startClientX, y: drag.startClientY };
+    visual({ edgeGuides: true });
     if (drag.floatingIndex !== null && drag.floatingIndex >= 0) visual({ draggingFloating: drag.floatingIndex });
     updateDragFromPoint(event.clientX, event.clientY);
     startDragTracking();
@@ -1079,7 +1655,7 @@ function attachDock(api: Api): () => void {
       promoteFloating(location.index);
       liveFloating(location.index);
       const host = hostRect();
-      const b = floating.bounds;
+      const b = floatingBox(location.index) ?? resolveFloatingBox(floating.bounds);
       return {
         floatingIndex: location.index,
         pointerOffsetX: metrics ? metrics.pointerOffsetX + (metrics.left - b.left) : Number.isFinite(event.clientX) ? event.clientX - host.left - b.left : b.width / 2,
@@ -1149,6 +1725,12 @@ function attachDock(api: Api): () => void {
 
   const updateDropTarget = (x: number, y: number) => {
     if (!drag) return;
+    drag.edge = edgeSideAt(x, y);
+    if (drag.edge) {
+      setHeaderDrag(null, 0);
+      showEdgeIndicator(drag.edge, drag.sourceSize);
+      return;
+    }
     const stack = findStackAtPoint(x, y);
     const path = stack ? parsePath(stack.dataset['path']) : null;
     if (!stack || !path) {
@@ -1172,6 +1754,8 @@ function attachDock(api: Api): () => void {
   const convertToFloating = (x: number, y: number) => {
     const state = drag;
     if (!state || (state.floatingIndex !== null && state.floatingIndex >= 0)) return;
+    // It can still dock elsewhere; a drop outside every zone snaps it back (#474 D7).
+    if (!allows(state.pane, 'floatable')) return;
     setHeaderDrag(null, 0);
     const location = resolveStackLocation(state.sourcePath);
     if (!location) return;
@@ -1268,12 +1852,32 @@ function attachDock(api: Api): () => void {
     drag = null;
     joystick = null;
     stopDragTracking();
-    visual({ headerDrag: null, indicator: null, joystick: null, draggingFloating: null, floatingLive: null });
+    visual({ headerDrag: null, indicator: null, joystick: null, draggingFloating: null, floatingLive: null, edgeGuides: false, edgeSide: null });
     if (state && state.floatingIndex !== null && !state.dropHandled) commit();
+  };
+
+  /** The dragged pane along an outer edge of the layout (#474 D17). */
+  const dropPaneAtEdge = (side: DockTraySide) => {
+    if (!drag) return;
+    const { pane, sourcePath, sourceSize } = drag;
+    const source = resolveStackLocation(sourcePath);
+    if (!source) return;
+    removePaneFromLocation(source, pane);
+    normalize();
+    dockAtEdge({ kind: 'stack', panes: [pane], activePane: pane }, side, sourceSize);
+    normalize();
+    commit();
+    drag.dropHandled = true;
+    announce(dockLabel(labels().dockedEdge, { title: title(pane), side: dockSideLabel(labels(), side) }));
   };
 
   const finalizeDrop = (x: number, y: number) => {
     if (!drag) return;
+    const edge = edgeSideAt(x, y) ?? drag.edge;
+    if (edge) {
+      dropPaneAtEdge(edge);
+      return;
+    }
     const stack = findStackAtPoint(x, y);
     const stackPath = stack ? parsePath(stack.dataset['path']) : null;
     const path = (joystick ? parsePath(joystick.path) : null) ?? stackPath;
@@ -1335,10 +1939,32 @@ function attachDock(api: Api): () => void {
         commit();
         return;
       }
-      floating.root = dockNodeBeside(floating.root, target.node, stack, zone);
+      // Rearranging inside one window keeps its size; a pane from elsewhere grows it.
+      const within = source.context === 'floating' && source.index === target.index;
+      const share = within ? undefined : growForMerge(target.index, targetPath, target.node, drag.sourceSize, zone);
+      floating.root = dockNodeBeside(floating.root, target.node, stack, zone, share);
       floating.activePane = pane;
     }
     done();
+  };
+
+  /**
+   * A floating window grows by what docks onto its edge (#474 D3), so nothing
+   * it showed shrinks. Returns the newcomer's share of the split it joins.
+   */
+  const growForMerge = (index: number, targetPath: DockPath, targetNode: DockLayoutNode, incoming: DockSize | null, zone: DropZone): number | undefined => {
+    const window = work.floating[index];
+    const box = floatingBox(index);
+    if (zone === 'center' || !window || !box || !incoming) return undefined;
+    const horizontal = zone === 'left' || zone === 'right';
+    // Spliced into a split along the same axis, the newcomer shares that split; otherwise the target's slot.
+    const parent = findParentSplit(window.root, targetNode);
+    const spliced = !!parent && parent.parent.direction === (horizontal ? 'horizontal' : 'vertical');
+    const slotEl = spliced ? byPath('.dock-split', formatPath({ ...targetPath, segments: targetPath.segments.slice(0, -1) })) : stackEl(targetPath);
+    const slot = sizeOf(slotEl) ?? box;
+    const grown = growFloatingForMerge(box, incoming, horizontal ? slot.width : slot.height, zone, hostSize());
+    setFloatingBox(index, grown.bounds, { width: true, height: true });
+    return grown.share;
   };
 
   /** Drop a whole floating window onto a stack. */
@@ -1368,7 +1994,8 @@ function attachDock(api: Api): () => void {
     if (target.context === 'floating') {
       const floating = work.floating[target.index];
       if (!floating) return false;
-      floating.root = dockNodeBeside(floating.root, target.node, sourceRoot, zone);
+      const share = growForMerge(target.index, targetPath, target.node, floatingBox(sourceIndex), zone);
+      floating.root = dockNodeBeside(floating.root, target.node, sourceRoot, zone, share);
       floating.activePane = source.activePane ?? findFirstPaneName(sourceRoot) ?? undefined;
       return finish();
     }
@@ -1408,16 +2035,21 @@ function attachDock(api: Api): () => void {
     const next = tabs[target];
     const pane = next?.dataset['pane'];
     if (!next || !pane) return;
-    focusPane = pane;
+    focusKey = { cls: 'dock-tab', pane };
     next.focus();
     activatePane(origin.path, pane);
   };
 
   /* ----- keyboard move mode ----- */
 
-  const focusedTabOrigin = () => {
-    const active = doc.activeElement;
-    return active instanceof HTMLElement && active.classList.contains('dock-tab') && own(active) ? tabOrigin(active) : null;
+  /** The pane a focused tab, tool caption or tool window title stands for, and the stack it is in. */
+  const focusedPaneOrigin = (target: EventTarget | null): { pane: string; path: DockPath; tab: boolean } | null => {
+    const el = closestOwn(target, '.dock-tab[data-pane], .dock-caption__title[data-pane], .dock-floating__title[data-pane]');
+    if (!el || el !== target) return null;
+    const pane = el.dataset['pane'];
+    const holder = el.closest<HTMLElement>(el.classList.contains('dock-floating__title') ? '.dock-floating' : '.dock-stack');
+    const path = parsePath(holder?.dataset['path']);
+    return pane && path ? { pane, path, tab: el.classList.contains('dock-tab') } : null;
   };
 
   const buildCandidates = (): PaneMoveCandidate[] => {
@@ -1425,12 +2057,10 @@ function attachDock(api: Api): () => void {
     const stacks: { pathStr: string; targetTitles: string }[] = [];
     forEachStack(work.root, (stack, segments) => {
       const pathStr = formatPath({ type: 'docked', segments });
-      if (pathStr !== sourcePathStr) stacks.push({ pathStr, targetTitles: stack.panes.map(title).join(', ') });
+      if (pathStr !== sourcePathStr) stacks.push({ pathStr, targetTitles: titles(stack.panes) });
     });
-    return [
-      ...stacks.flatMap(({ pathStr, targetTitles }) => PANE_MOVE_ZONE_ORDER.map((zone) => ({ pathStr, zone, targetTitles }))),
-      { pathStr: null, zone: 'float' as const, targetTitles: '' },
-    ];
+    const float: PaneMoveCandidate[] = paneMove && allows(paneMove.paneName, 'floatable') ? [{ pathStr: null, zone: 'float', targetTitles: '' }] : [];
+    return [...stacks.flatMap(({ pathStr, targetTitles }) => PANE_MOVE_ZONE_ORDER.map((zone) => ({ pathStr, zone, targetTitles }))), ...float];
   };
 
   const clearPaneMove = () => {
@@ -1448,6 +2078,7 @@ function attachDock(api: Api): () => void {
 
   const cycleCandidate = (delta: number) => {
     const candidates = buildCandidates();
+    if (candidates.length === 0) return;
     const current = paneMoveIndex;
     const next = current === null ? (delta > 0 ? 0 : candidates.length - 1) : (current + delta + candidates.length) % candidates.length;
     paneMoveIndex = next;
@@ -1478,17 +2109,20 @@ function attachDock(api: Api): () => void {
       headerBounds: null,
       startClientX: 0,
       startClientY: 0,
+      sourceSize: sizeOf(stackEl(move.sourcePath)),
+      edge: null,
     };
     handleDrop(targetPath ?? move.sourcePath, zone);
     // Announce what happened, not what was asked for.
     const succeeded = (drag as PaneDrag | null)?.dropHandled === true;
     drag = null;
     clearPaneMove();
-    focusPane = move.paneName;
+    focusOn(move.paneName);
     announce(dockLabel(succeeded ? labels().docked : labels().moveFailed, { title: title(move.paneName), zone }));
   };
 
-  const commitMoveAsFloat = () => {
+  /** Shift with T, R, B or L in move mode (#474 D17): along that outer edge of the layout. */
+  const commitMoveToEdge = (side: DockTraySide) => {
     const move = paneMove;
     if (!move) return;
     const source = resolveStackLocation(move.sourcePath);
@@ -1496,17 +2130,39 @@ function attachDock(api: Api): () => void {
       clearPaneMove();
       return;
     }
+    const size = sizeOf(stackEl(move.sourcePath));
     removePaneFromLocation(source, move.paneName);
-    const offset = 100 + work.floating.length * 24;
+    normalize();
+    dockAtEdge({ kind: 'stack', panes: [move.paneName], activePane: move.paneName }, side, size);
+    normalize();
+    commit();
+    clearPaneMove();
+    focusOn(move.paneName);
+    announce(dockLabel(labels().dockedEdge, { title: title(move.paneName), side: dockSideLabel(labels(), side) }));
+  };
+
+  const commitMoveAsFloat = () => {
+    const move = paneMove;
+    if (!move) return;
+    const source = resolveStackLocation(move.sourcePath);
+    if (!source || !allows(move.paneName, 'floatable')) {
+      clearPaneMove();
+      announce(dockLabel(labels().moveFailed, { title: title(move.paneName) }));
+      return;
+    }
+    removePaneFromLocation(source, move.paneName);
+    const offset = KEYBOARD_FLOAT_ORIGIN + work.floating.length * 24;
+    // A tool pane takes its content's size (#474 D16); a document gets the classic window.
+    const isDocument = dockPaneKind(paneOptions(), move.paneName) === 'document';
     work.floating.push({
-      bounds: { left: offset, top: offset, width: 320, height: 200 },
+      bounds: isDocument ?{ left: offset, top: offset, width: 320, height: 200 } : { left: offset, top: offset },
       root: { kind: 'stack', panes: [move.paneName], activePane: move.paneName },
       activePane: move.paneName,
     });
     normalize();
     commit();
     clearPaneMove();
-    focusPane = move.paneName;
+    focusOn(move.paneName);
     announce(dockLabel(labels().tornOff, { title: title(move.paneName) }));
   };
 
@@ -1544,19 +2200,43 @@ function attachDock(api: Api): () => void {
       commitHighlighted();
       return;
     }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const choice = ({ t: 'top', r: 'right', b: 'bottom', l: 'left', f: 'float' } as Record<string, DropZone | 'float' | undefined>)[event.key.toLowerCase()];
     if (!choice) return;
     consume();
     if (choice === 'float') commitMoveAsFloat();
+    else if (event.shiftKey) commitMoveToEdge(choice as DockTraySide);
     else commitMoveToZone(choice);
+  };
+
+  const beginPaneMove = (pane: string, path: DockPath) => {
+    if (!allows(pane, 'movable')) return;
+    paneMove = { paneName: pane, sourcePath: path };
+    paneMoveIndex = null;
+    focusOn(pane);
+    announce(dockLabel(labels().moveMode, { title: title(pane) }));
   };
 
   /* ----- delegated listeners ----- */
 
+  /** The toolbar a floating window holds, when it is a toolbar window. */
+  const toolbarOfWindow = (index: number): string | null => {
+    const window = work.floating[index];
+    return window && isToolbarWindow(window, paneOptions()) && window.root?.kind === 'stack' ? window.root.panes[0] : null;
+  };
+
+  /**
+   * The toolbar whose floating window's caption was pressed last. That press starts a toolbar
+   * drag, which captures the pointer on the root, so the click and dblclick that follow target
+   * the root; and the window, click-through while dragged, may not be under the pointer either.
+   */
+  let captionPress: string | null = null;
+
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target;
-    if (closestOwn(target, '.dock-floating__close')) {
-      // The chrome would otherwise start a drag on the close button.
+    captionPress = null;
+    if (closestOwn(target, '.dock-floating__close, .dock-caption__close')) {
+      // The chrome or caption would otherwise start a drag on the close button.
       event.stopPropagation();
       return;
     }
@@ -1566,15 +2246,32 @@ function attachDock(api: Api): () => void {
       if (index >= 0) beginFloatingResize(event, index, resizer);
       return;
     }
+    const thumb = closestOwn(target, '.dock-toolbar__thumb[data-pane]');
+    if (thumb) {
+      const pane = thumb.dataset['pane'] ?? '';
+      armDrag(event, (ev) => startToolbarDrag(ev, pane));
+      return;
+    }
     const chrome = closestOwn(target, '.dock-floating__chrome');
     if (chrome) {
       const index = floatingIndexOf(chrome);
-      if (index >= 0) beginFloatingDrag(event, index, chrome);
+      const toolbar = index >= 0 ? toolbarOfWindow(index) : null;
+      if (toolbar) {
+        event.stopPropagation();
+        captionPress = toolbar;
+        startToolbarDrag(event, toolbar);
+      } else if (index >= 0) beginFloatingDrag(event, index, chrome);
       return;
     }
     const handle = closestOwn(target, '.dock-intersection-handle');
     if (handle) {
       beginCornerResize(event, handle);
+      return;
+    }
+    const caption = closestOwn(target, '.dock-caption__title');
+    if (caption) {
+      const path = parsePath(caption.closest<HTMLElement>('.dock-stack')?.dataset['path']);
+      if (path) armDrag(event, (ev) => tearOffStack(ev, path));
       return;
     }
     const tab = closestOwn(target, '.dock-tab[data-pane]');
@@ -1583,7 +2280,18 @@ function attachDock(api: Api): () => void {
       // No preventDefault: on touch it would suppress the click that activates the tab.
       captureTabDragMetrics(event, tab.closest<HTMLElement>('.dock-stack'));
       armPaneDrag(event, origin.path, origin.pane, tab);
+      return;
     }
+    const grip = dragHandleOf(target);
+    if (!grip || !allows(grip.pane, 'movable')) return;
+    if (dockPaneKind(paneOptions(), grip.pane) === 'toolbar') {
+      armDrag(event, (ev) => startToolbarDrag(ev, grip.pane));
+      return;
+    }
+    const path = stackPathOf(grip.pane);
+    if (!path) return;
+    captureTabDragMetrics(event, stackEl(path));
+    armDrag(event, (ev) => beginPaneDrag(ev, path, grip.pane));
   };
 
   const onClick = (event: MouseEvent) => {
@@ -1591,7 +2299,13 @@ function attachDock(api: Api): () => void {
     if (close) {
       event.stopPropagation();
       const index = floatingIndexOf(close);
-      if (index >= 0) closeFloatingPane(index);
+      if (index >= 0) closeFloatingWindow(index);
+      return;
+    }
+    const captionClose = closestOwn(event.target, '.dock-caption__close[data-pane]');
+    if (captionClose) {
+      event.stopPropagation();
+      closePanes([captionClose.dataset['pane'] ?? '']);
       return;
     }
     const tab = closestOwn(event.target, '.dock-tab[data-pane]');
@@ -1601,8 +2315,18 @@ function attachDock(api: Api): () => void {
 
   const onDblClick = (event: MouseEvent) => {
     const handle = closestOwn(event.target, '.dock-intersection-handle');
-    if (handle) onIntersectionDoubleClick(event, handle);
+    if (handle) {
+      onIntersectionDoubleClick(event, handle);
+      return;
+    }
+    // A toolbar window's caption: its dblclick arrives on the root (see captionPress).
+    const chrome = closestOwn(event.target, '.dock-floating__chrome');
+    const index = chrome ? floatingIndexOf(chrome) : event.target === root && captionPress ? toolbarWindowIndex(captionPress) : -1;
+    if (index >= 0 && toolbarOfWindow(index)) dockToolbarBack(index);
   };
+
+  const isMoveKey = (event: KeyboardEvent, enter: boolean) =>
+    !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'm' || event.key === 'M' || (enter && (event.key === 'Enter' || event.key === ' ')));
 
   /** Capture phase: move mode sees its keys before anything inside a pane does. */
   const onKeyDown = (event: KeyboardEvent) => {
@@ -1610,17 +2334,38 @@ function attachDock(api: Api): () => void {
       onMoveModeKey(event);
       return;
     }
+    if (toolbarMove) {
+      onToolbarMoveKey(event);
+      return;
+    }
     const target = event.target;
-    if ((event.key === 'm' || event.key === 'M') && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      const origin = focusedTabOrigin();
-      if (origin) {
-        event.preventDefault();
-        event.stopPropagation();
-        paneMove = { paneName: origin.pane, sourcePath: origin.path };
-        paneMoveIndex = null;
-        announce(dockLabel(labels().moveMode, { title: title(origin.pane) }));
-        return;
-      }
+    const consume = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    // Enter, Space or M on a toolbar's thumb (#474 D11).
+    const thumb = closestOwn(target, '.dock-toolbar__thumb[data-pane]');
+    if (thumb && thumb === target && isMoveKey(event, true)) {
+      consume();
+      beginToolbarMove(thumb.dataset['pane'] ?? '');
+      return;
+    }
+    // M on a tab; Enter, Space or M on a tool caption or tool window title (#474 D8).
+    const origin = focusedPaneOrigin(target);
+    if (origin && isMoveKey(event, !origin.tab)) {
+      consume();
+      beginPaneMove(origin.pane, origin.path);
+      return;
+    }
+    // M on a consumer's drag handle (#474 D12).
+    const grip = !isEditable(target) && isMoveKey(event, false) ? dragHandleOf(target) : null;
+    if (grip) {
+      const toolbar = dockPaneKind(paneOptions(), grip.pane) === 'toolbar';
+      const path = toolbar ? null : stackPathOf(grip.pane);
+      if (toolbar || path) consume();
+      if (toolbar) beginToolbarMove(grip.pane);
+      else if (path) beginPaneMove(grip.pane, path);
+      return;
     }
     const handle = closestOwn(target, '.dock-intersection-handle');
     if (handle) {
@@ -1637,11 +2382,11 @@ function attachDock(api: Api): () => void {
     if (tab && tab === target) onTabKeyDown(event, tab);
   };
 
-  /** The pane whose tab had focus, so focus can follow it through a re-render. */
-  let focusPane: string | null = null;
+  const focusKeyOf = (target: EventTarget | null): FocusKey | null =>
+    FOCUS_CLASSES.map((cls) => ({ cls, pane: closestOwn(target, `.${cls}[data-pane]`)?.dataset['pane'] ?? '' })).find((key) => key.pane !== '') ?? null;
+
   const onFocusIn = (event: FocusEvent) => {
-    const tab = closestOwn(event.target, '.dock-tab[data-pane]');
-    focusPane = tab ? (tab.dataset['pane'] ?? null) : null;
+    focusKey = focusKeyOf(event.target);
   };
   const onFocusOut = (event: FocusEvent) => {
     const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
@@ -1650,7 +2395,10 @@ function attachDock(api: Api): () => void {
       clearPaneMove();
       announce(labels().moveCancelled);
     }
-    if (next) focusPane = closestOwn(next, '.dock-tab[data-pane]')?.dataset['pane'] ?? null;
+    // Toolbar move mode lives on its thumb: focus going anywhere else ends it where it stands.
+    if (toolbarMove && next && focusKeyOf(next)?.pane !== toolbarMove.pane) endToolbarMove(false);
+    // No next target: a re-render took the focused element; afterRender puts focus back.
+    if (next) focusKey = focusKeyOf(next);
   };
 
   /* ----- after each render ----- */
@@ -1668,36 +2416,103 @@ function attachDock(api: Api): () => void {
     });
   };
 
+  const enabled = (el: HTMLElement) => !el.hasAttribute('disabled');
+
+  /**
+   * Focus follows its pane through a re-render: the same control if it is
+   * still there, else another one for that pane (a tab that became a caption).
+   * After a close took the focused control, the first pane control left.
+   */
   const restoreFocus = () => {
     const active = doc.activeElement;
-    if (!focusPane || (active && active !== doc.body)) return;
-    const tab = ownAll('.dock-tab[data-pane]').find((t) => t.dataset['pane'] === focusPane);
-    tab?.focus();
+    if (active && active !== doc.body) return;
+    const key = focusKey;
+    const found = key
+      ? [key.cls, ...FOCUS_CLASSES.filter((cls) => cls !== key.cls)]
+          .map((cls) => ownAll(`.${cls}[data-pane]`).find((el) => el.dataset['pane'] === key.pane && enabled(el)))
+          .find((el): el is HTMLElement => !!el)
+      : undefined;
+    const fallback = !found && focusFallback ? ownAll('.dock-tab[tabindex="0"], .dock-caption__title, .dock-floating__title[data-pane], .dock-toolbar__thumb').find(enabled) : undefined;
+    focusFallback = false;
+    (found ?? fallback)?.focus();
   };
 
+  /** Every pane in the layout is on screen: as a tab, a shown panel or a toolbar. */
   const verifyIntegrity = () => {
     if (!api.inputs().debugLayoutIntegrity || drag) return;
-    const tabs = new Set(ownAll('.dock-tab[data-pane]').map((t) => t.dataset['pane']));
-    const missing = dockPaneNames(work).find((pane) => !tabs.has(pane));
+    const rendered = new Set([
+      ...ownAll('.dock-tab[data-pane], .dock-toolbar[data-pane]').map((el) => el.dataset['pane']),
+      ...ownAll('[data-dock-pane-body]').map((el) => el.dataset['dockPaneBody']),
+    ]);
+    const missing = dockPaneNames(work).find((pane) => !rendered.has(pane));
     if (missing) {
       throw new Error(
-        `mp-dock-manager: pane "${missing}" has no tab. The layout tree got into a state the renderer can't display — likely a missing normalize() or a render bug.`,
+        `mp-dock-manager: pane "${missing}" is not rendered. The layout tree got into a state the renderer can't display — likely a missing normalize() or a render bug.`,
       );
     }
   };
 
+  /* ----- measured sizes: floating windows (#474 D16) and full tray rows (D10) ----- */
+
+  const measureSizes = () => {
+    const floatingSizes = work.floating.map((_, index) => {
+      const el = byPath('.dock-floating', formatPath({ type: 'floating', index, segments: [] }));
+      return el ? { width: el.offsetWidth, height: el.offsetHeight } : null;
+    });
+    const overflowing = ownAll('.dock-tray .dock-toolbar[data-pane]')
+      .filter((bar) => {
+        const body = childrenWith(bar, 'dock-toolbar__body')[0];
+        if (!body) return false;
+        return bar.dataset['orientation'] === 'vertical' ? body.scrollHeight > body.clientHeight + 1 : body.scrollWidth > body.clientWidth + 1;
+      })
+      .map((bar) => bar.dataset['pane'] ?? '');
+    const v = api.state().visual;
+    const patch: Partial<DockVisualState> = {
+      ...(JSON.stringify(floatingSizes) !== JSON.stringify(v.floatingSizes) ? { floatingSizes } : {}),
+      ...(JSON.stringify(overflowing) !== JSON.stringify(v.overflowing) ? { overflowing } : {}),
+    };
+    if (Object.keys(patch).length > 0) visual(patch);
+  };
+
+  const observedSizes = new Set<Element>();
+  const sizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measureSizes());
+  /** Watch every window, every toolbar and every toolbar's content: each can change what fits. */
+  const observeSizes = () => {
+    if (!sizeObserver) return;
+    const targets = new Set<Element>([...ownAll('.dock-floating'), ...ownAll('.dock-toolbar'), ...ownAll('.dock-toolbar .dock-pane-content')]);
+    [...observedSizes]
+      .filter((el) => !targets.has(el))
+      .forEach((el) => {
+        sizeObserver.unobserve(el);
+        observedSizes.delete(el);
+      });
+    [...targets]
+      .filter((el) => !observedSizes.has(el))
+      .forEach((el) => {
+        sizeObserver.observe(el);
+        observedSizes.add(el);
+      });
+  };
+
   let rendered: number | null = null;
   const frame = (fn: () => void) => (win?.requestAnimationFrame ? win.requestAnimationFrame(fn) : setTimeout(fn, 16));
-  const afterRender = () => {
-    seatPaneHosts();
-    restoreFocus();
-    verifyIntegrity();
+  /** Next frame, once the framework has rendered: weights into the splitters, then measure. */
+  const scheduleLayoutFrame = () => {
     if (rendered !== null) return;
     rendered = frame(() => {
       rendered = null;
       pushSplitSizes();
+      measureSizes();
       scheduleIntersections();
     }) as number;
+  };
+  /** The DOM changed: seat the pane hosts in it, and check it against the layout. */
+  const afterRender = () => {
+    seatPaneHosts();
+    restoreFocus();
+    verifyIntegrity();
+    observeSizes();
+    scheduleLayoutFrame();
   };
 
   const insideHost = (node: Node) => [...hosts.values()].some((host) => host.contains(node));
@@ -1712,6 +2527,7 @@ function attachDock(api: Api): () => void {
     const size = hostSize();
     const current = api.state().visual.hostSize;
     if (!current || current.width !== size.width || current.height !== size.height) visual({ hostSize: size });
+    measureSizes();
     scheduleIntersections();
   });
   resizeObserver?.observe(root);
@@ -1727,13 +2543,10 @@ function attachDock(api: Api): () => void {
     splitResizeEnd: (pathStr, detail) => {
       const path = parsePath(pathStr);
       const node = path ? resolveSplitNode(path, work.root, work.floating) : null;
-      const sizes = detail?.sizes ?? [];
-      if (!node || sizes.length !== node.children.length) return;
-      const previousTotal = (node.sizes ?? []).reduce((s, w) => s + Math.max(w, 0), 0);
-      const total = sizes.reduce((s, v) => s + Math.max(v, 0), 0);
-      if (total <= 0) return;
-      const targetTotal = previousTotal > 0 ? previousTotal : sizes.length;
-      node.sizes = sizes.map((px) => (Math.max(px, 0) / total) * targetTotal);
+      const weights = node ? weightsFromPixels(node, detail?.sizes ?? []) : null;
+      if (!node || !weights) return;
+      // Only the flexible panels' weights change (#474 D13).
+      node.sizes = weights;
       const splitter = splitterAt(path);
       if (splitter) pushed.set(splitter, JSON.stringify(node.sizes));
       commit();
@@ -1741,24 +2554,39 @@ function attachDock(api: Api): () => void {
     },
     splitResizing: () => scheduleIntersections(),
     // A consumer layout is adopted unless a gesture owns the layout right now.
-    adopt: (input) => {
-      if (interacting()) return;
-      const next = normalizeDockSnapshot(cloneDockSnapshot(toDockSnapshot(input)));
-      if (JSON.stringify(next) === JSON.stringify(work)) return;
-      work = next;
-      syncPaneHosts();
-      api.setState({ layout: cloneDockSnapshot(work) });
-    },
+    adopt: (input) => replaceLayout(toDockSnapshot(input)),
+    renormalize: () => replaceLayout(work),
   });
+
+  /**
+   * A layout from outside: from the consumer, or ours again after `panes`
+   * changed (intake reads it). Dropped while a gesture owns the layout. Ends
+   * by scheduling the layout frame: a change of weights alone moves no
+   * element, so the MutationObserver never fires and nothing else would push
+   * them into the splitters (#474 D1, gap 8). Not `afterRender` itself: the
+   * new state is not rendered yet, so seating and the integrity check would
+   * read the old DOM (and, with `debugLayoutIntegrity`, throw).
+   */
+  function replaceLayout(input: DockLayoutSnapshot) {
+    if (interacting()) return;
+    const next = normalizeDockSnapshot(cloneDockSnapshot(input), paneOptions());
+    if (JSON.stringify(next) === JSON.stringify(work)) return;
+    work = next;
+    syncPaneHosts();
+    api.setState({ layout: cloneDockSnapshot(work) });
+    scheduleLayoutFrame();
+  }
 
   syncPaneHosts();
   visual({ hostSize: hostSize() });
+  api.setState({ lang: root.closest('[lang]')?.getAttribute('lang') ?? '' });
   afterRender();
 
   return () => {
     engines.delete(root);
     observer.disconnect();
     resizeObserver?.disconnect();
+    sizeObserver?.disconnect();
     root.removeEventListener('pointerdown', onPointerDown);
     root.removeEventListener('click', onClick);
     root.removeEventListener('dblclick', onDblClick);
@@ -1777,28 +2605,37 @@ function attachDock(api: Api): () => void {
 
 export const dockCore = defineCore<DockInputs, DockState, { view: DockView }, DockEvents, undefined, undefined, DockMethods>({
   state: (inputs) => ({
-    layout: normalizeDockSnapshot(cloneDockSnapshot(toDockSnapshot(inputs.layout))),
+    layout: normalizeDockSnapshot(cloneDockSnapshot(toDockSnapshot(inputs.layout)), inputs.panes),
     visual: DOCK_VISUAL_IDLE,
     paneHosts: [],
     announcement: '',
+    lang: '',
   }),
-  view: ({ inputs, state, id, hydrated, label, api }) => ({
-    view: connectDock({
-      id,
-      hydrated,
-      label,
-      labels: mergeDockLabels(inputs.labels),
-      layout: state.layout,
-      visual: state.visual,
-      announcement: state.announcement,
-      paneHosts: state.paneHosts,
-      onResizeEnd: (path, detail) => engineOf(api())?.splitResizeEnd(path, detail),
-      onResizing: () => engineOf(api())?.splitResizing(),
-    }),
-  }),
+  view: ({ inputs, state, id, hydrated, label, api }) => {
+    const labels = mergeDockLabels(inputs.labels);
+    const minPaneSize = Number(inputs.minPaneSize);
+    return {
+      view: connectDock({
+        id,
+        hydrated,
+        label,
+        labels,
+        locale: labels.locale || state.lang,
+        layout: state.layout,
+        panes: inputs.panes,
+        minPaneSize: Number.isFinite(minPaneSize) && minPaneSize > 0 ? minPaneSize : DEFAULT_MIN_PANE_PX,
+        visual: state.visual,
+        announcement: state.announcement,
+        paneHosts: state.paneHosts,
+        onResizeEnd: (path, detail) => engineOf(api())?.splitResizeEnd(path, detail),
+        onResizing: () => engineOf(api())?.splitResizing(),
+      }),
+    };
+  },
   attach: attachDock,
   inputsChanged: (api, prev) => {
     if (api.inputs().layout !== prev.layout) engineOf(api)?.adopt(api.inputs().layout);
+    else if (api.inputs().panes !== prev.panes) engineOf(api)?.renormalize();
   },
   methods: {
     captureLayout: (api) => cloneDockSnapshot(api.state().layout),

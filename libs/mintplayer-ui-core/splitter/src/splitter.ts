@@ -68,47 +68,147 @@ export function connectSplitter(options: SplitterOptions): SplitterView {
   };
 }
 
+/** A panel's own size along the axis: `auto` (its content's) or fixed px. Null: the dividers size it. */
+export type SplitterPanelSize = 'auto' | number | null;
+
+/** The splitter-panel's inputs (#474 D13). All default to null: a plain, freely resized panel. */
+export interface SplitterPanelInputs {
+  size: SplitterPanelSize;
+  /** The smallest a divider can make this panel, in px; overrides the splitter's `minPanelSize`. */
+  minSize: number | null;
+  /** The largest a divider can make this panel, in px. */
+  maxSize: number | null;
+}
+
 export interface SplitterPanelOptions {
   /** Deterministic: the pane's id, which the divider after it names in `aria-controls`. */
   readonly id: string;
   readonly orientation: SplitterOrientation;
   readonly hydrated: boolean;
+  readonly size?: SplitterPanelSize;
+  readonly minSize?: number | null;
+  readonly maxSize?: number | null;
 }
 
 export interface SplitterPanelView {
   readonly root: SplitterBag;
   readonly divider: SplitterBag;
   readonly pane: SplitterBag;
+  /** A fixed panel's size, for the sheet's `flex-basis`, so the server render already has it. */
+  readonly paneStyle: Record<string, string>;
 }
 
 /** The pane id a panel with this core id renders. */
 export const splitterPaneId = (id: string): string => `${id}-pane`;
 
+const pxValue = (value: number | null | undefined): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+
 /**
- * One panel. Its divider is a separator across the splitter's axis. It takes
- * focus only once live: with JS off it cannot move, so it stays a plain
- * (static) separator. The value attributes, `aria-controls` and the name are
- * written by the splitter once it has measured, since they depend on the
- * panel's neighbours.
+ * One panel. Its divider is a separator across the splitter's axis. The
+ * splitter makes it focusable once it is live and has seen both neighbours: a
+ * divider beside a fixed or auto panel stays inert, and with JS off no divider
+ * can move. The value attributes, `aria-controls` and the name are written by
+ * the splitter too, since they depend on the panel's neighbours.
+ *
+ * The pane carries its own size and limits as data attributes, which the
+ * splitter reads like everything else about its panels.
  */
 export function connectSplitterPanel(options: SplitterPanelOptions): SplitterPanelView {
+  const fixed = pxValue(options.size === 'auto' ? null : options.size);
+  const min = pxValue(options.minSize);
+  const max = pxValue(options.maxSize);
   return {
     root: { class: 'splitter-panel' },
     divider: {
       class: 'splitter-divider',
       role: 'separator',
       'aria-orientation': options.orientation === 'horizontal' ? 'vertical' : 'horizontal',
-      tabindex: options.hydrated ? 0 : null,
     },
-    pane: { class: 'splitter-pane', id: splitterPaneId(options.id) },
+    pane: {
+      class: 'splitter-pane',
+      id: splitterPaneId(options.id),
+      'data-size': options.size === 'auto' ? 'auto' : fixed === null ? null : String(fixed),
+      'data-min-size': min === null ? null : String(min),
+      'data-max-size': max === null ? null : String(max),
+    },
+    paneStyle: fixed === null ? {} : { '--mp-splitter-pane-size': `${fixed}px` },
   };
 }
 
-/** The pixel sizes after dragging the divider between `index` and `index + 1` by `delta`, each side kept at `min` or more. */
-export function dragSizes(sizes: readonly number[], index: number, delta: number, min: number): number[] {
+/** What the engine may do with one panel along the axis. `locked`: a fixed or auto panel, which no divider moves. */
+export interface SplitterPanelLimit {
+  readonly locked: boolean;
+  readonly min: number;
+  readonly max: number;
+}
+
+/** A divider beside a locked panel moves nothing: no grip, no focus, no drag. */
+export const isDividerInert = (limits: readonly SplitterPanelLimit[], index: number): boolean =>
+  !!(limits[index]?.locked || limits[index + 1]?.locked);
+
+/**
+ * The sizes after fitting the panels into `available` (the splitter minus its
+ * dividers): a locked panel keeps its size, and the flexible ones share what
+ * is left in proportion to their current sizes, each held inside its own
+ * minimum and maximum. When the space cannot hold every minimum, the minimums
+ * are dropped in proportion (#474 S1, S2). Null when nothing moves by 0.5px or
+ * more, so the splitter does not chase its own writes.
+ */
+export function fitSizes(sizes: readonly number[], limits: readonly SplitterPanelLimit[], available: number): number[] | null {
+  if (sizes.length === 0 || sizes.length !== limits.length || !Number.isFinite(available)) return null;
+  const flexible = limits.map((limit, k) => (limit.locked ? -1 : k)).filter((k) => k >= 0);
+  if (flexible.length === 0) return null;
+  const lockedTotal = sizes.reduce((sum, size, k) => (limits[k].locked ? sum + size : sum), 0);
+  const space = Math.max(0, available - lockedTotal);
+  const minTotal = flexible.reduce((sum, k) => sum + limits[k].min, 0);
+  const scale = minTotal > space && minTotal > 0 ? space / minTotal : 1;
+  const min = (k: number) => limits[k].min * scale;
+  const next = [...sizes];
+  let free = [...flexible];
+  let remaining = space;
+  while (free.length > 0) {
+    const weights = free.map((k) => Math.max(sizes[k], 0));
+    const weightTotal = weights.reduce((sum, w) => sum + w, 0);
+    const shares = free.map((k, i) => (weightTotal > 0 ? (remaining * weights[i]) / weightTotal : remaining / free.length));
+    const violators = free.filter((k, i) => shares[i] < min(k) || shares[i] > limits[k].max);
+    if (violators.length === 0) {
+      free.forEach((k, i) => (next[k] = shares[i]));
+      break;
+    }
+    violators.forEach((k) => {
+      const share = shares[free.indexOf(k)];
+      next[k] = share < min(k) ? min(k) : limits[k].max;
+      remaining -= next[k];
+    });
+    free = free.filter((k) => !violators.includes(k));
+  }
+  return next.every((size, k) => Math.abs(size - sizes[k]) < 0.5) ? null : next;
+}
+
+/** The lowest and highest `before` may take when the pair it shares with `after` keeps its total. */
+const pairRange = (limits: readonly SplitterPanelLimit[], index: number, pair: number) => ({
+  lo: Math.max(limits[index].min, pair - limits[index + 1].max),
+  hi: Math.min(limits[index].max, pair - limits[index + 1].min),
+});
+
+/**
+ * The pixel sizes after dragging the divider between `index` and `index + 1` by `delta`, each side kept at `min` or more.
+ * With `limits`, each side stays inside its own, and a divider beside a locked panel does not move.
+ */
+export function dragSizes(sizes: readonly number[], index: number, delta: number, min: number, limits?: readonly SplitterPanelLimit[]): number[] {
   const before = sizes[index];
   const after = sizes[index + 1];
   if (before === undefined || after === undefined) return [...sizes];
+  if (limits) {
+    if (!limits[index] || !limits[index + 1] || isDividerInert(limits, index)) return [...sizes];
+    const { lo, hi } = pairRange(limits, index, before + after);
+    if (lo > hi) return [...sizes];
+    const next = [...sizes];
+    next[index] = Math.min(Math.max(before + delta, lo), hi);
+    next[index + 1] = before + after - next[index];
+    return next;
+  }
   let nextBefore = before + delta;
   let nextAfter = after - delta;
   if (nextBefore < min) {
@@ -135,18 +235,28 @@ export function keySizes(
   sizes: readonly number[],
   index: number,
   key: string,
-  options: { readonly orientation: SplitterOrientation; readonly total: number; readonly min: number; readonly fine: boolean },
+  options: {
+    readonly orientation: SplitterOrientation;
+    readonly total: number;
+    readonly min: number;
+    readonly fine: boolean;
+    /** Per-panel limits; a divider beside a locked panel does nothing. */
+    readonly limits?: readonly SplitterPanelLimit[];
+  },
 ): number[] | null {
   const before = sizes[index];
   const after = sizes[index + 1];
   if (before === undefined || after === undefined || options.total <= 0) return null;
-  const { min } = options;
   const pair = before + after;
+  const limits = options.limits;
+  if (limits && (!limits[index] || !limits[index + 1] || isDividerInert(limits, index))) return null;
+  const { lo, hi } = limits ? pairRange(limits, index, pair) : { lo: options.min, hi: pair - options.min };
+  if (limits && lo > hi) return null;
   const horizontal = options.orientation === 'horizontal';
   const step = ((options.fine ? 1 : 10) / 100) * options.total;
   const delta: Record<string, number> = horizontal ? { ArrowRight: step, ArrowLeft: -step } : { ArrowDown: step, ArrowUp: -step };
   const nextBefore =
-    key === 'Home' ? min : key === 'End' ? pair - min : key in delta ? Math.min(Math.max(before + delta[key], min), pair - min) : null;
+    key === 'Home' ? lo : key === 'End' ? hi : key in delta ? Math.min(Math.max(before + delta[key], lo), hi) : null;
   if (nextBefore === null || nextBefore === before) return null;
   const next = [...sizes];
   next[index] = nextBefore;

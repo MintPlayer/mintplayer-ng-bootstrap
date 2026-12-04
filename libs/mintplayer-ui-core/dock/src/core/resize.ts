@@ -1,4 +1,4 @@
-import type { DockFloatingPaneBounds } from '../dock-layout';
+import type { DockBox } from './geometry';
 
 /**
  * The arithmetic of every resize gesture in the dock, separated from the events
@@ -20,6 +20,19 @@ export interface FloatingResizeEdges {
 /** Smallest usable floating window, in CSS pixels. */
 export const FLOATING_MIN_WIDTH: number = 192;
 export const FLOATING_MIN_HEIGHT: number = 128;
+
+/** The size a resize may not go below. */
+export interface FloatingMinimum {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * A document or tool window's minimum: room for its chrome. A toolbar window
+ * passes its toolbar's own minimum instead (#474), or it would open up a box far
+ * larger than the toolbar it holds.
+ */
+export const FLOATING_MINIMUM: FloatingMinimum = { width: FLOATING_MIN_WIDTH, height: FLOATING_MIN_HEIGHT };
 
 /**
  * The floor a floating window may shrink to, which is the nominal minimum
@@ -45,15 +58,20 @@ function floorFor(nominal: number, hostExtent: number): number {
  * `left`/`top` edge has to move the origin as well, and the window is capped so
  * that origin never crosses zero — otherwise a fast drag past the edge would
  * put the title bar off-screen, where it cannot be grabbed back.
+ *
+ * `start` is the window as drawn, an auto axis (#474 D16) as measured; the
+ * caller writes back only the axes the handle drives. `minimum` is the size the
+ * window may not shrink below.
  */
 export function resizeFloatingBounds(
-  start: DockFloatingPaneBounds,
+  start: DockBox,
   edges: FloatingResizeEdges,
   delta: { x: number; y: number },
   host: { width: number; height: number },
-): DockFloatingPaneBounds {
-  const minWidth = floorFor(FLOATING_MIN_WIDTH, host.width);
-  const minHeight = floorFor(FLOATING_MIN_HEIGHT, host.height);
+  minimum: FloatingMinimum = FLOATING_MINIMUM,
+): DockBox {
+  const minWidth = floorFor(minimum.width, host.width);
+  const minHeight = floorFor(minimum.height, host.height);
 
   let width = start.width;
   let height = start.height;

@@ -55,6 +55,17 @@
   position: relative;
 }
 
+// #474 D13: a panel with its own size. `auto` takes its content's size and
+// follows it; a number is fixed px. Neither is touched by the engine's inline
+// sizes, so this is also the no-JS layout.
+.splitter > .splitter-panel > .splitter-pane[data-size] {
+  flex: 0 0 auto;
+}
+
+.splitter > .splitter-panel > .splitter-pane[data-size]:not([data-size="auto"]) {
+  flex: 0 0 var(--mp-splitter-pane-size);
+}
+
 .splitter > .splitter-panel:first-child > .splitter-divider {
   display: none;
 }
@@ -138,6 +149,19 @@
 
 .splitter.vertical > .splitter-panel:not(:last-child) > .splitter-pane {
   margin-bottom: calc(-1 * var(--mp-splitter-thumb-margin));
+}
+
+// A divider beside a panel with its own size moves nothing: no grip, no cursor.
+// After the orientation rules: they have the same specificity, so order decides.
+.splitter > .splitter-panel > .splitter-divider[data-inert] {
+  cursor: default;
+}
+
+.splitter > .splitter-panel > .splitter-divider[data-inert]::before,
+.splitter > .splitter-panel > .splitter-divider[data-inert]:hover::before {
+  background-image: none;
+  background-color: var(--mp-splitter-divider-color);
+  border-radius: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

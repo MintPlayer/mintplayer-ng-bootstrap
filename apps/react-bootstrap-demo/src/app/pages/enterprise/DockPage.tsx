@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
-import { BsDockManager } from '@mintplayer/react-bootstrap/dock';
+import { useMemo, useState, type ReactNode } from 'react';
+import { BsDockManager, closeDockPane, dockOpenPanes, isDockPaneOpen, openDockPane } from '@mintplayer/react-bootstrap/dock';
 import { BsCodeSnippet } from '@mintplayer/react-bootstrap/code-snippet';
-import type { DockLayoutInput } from '@mintplayer/react-bootstrap/dock';
+import type { DockLayoutInput, DockPanesOptions } from '@mintplayer/react-bootstrap/dock';
+import './DockPage.css';
 
 const INITIAL_LAYOUT: DockLayoutInput = {
   root: {
@@ -14,27 +15,128 @@ const INITIAL_LAYOUT: DockLayoutInput = {
     ],
   },
   floating: [],
-  titles: {
-    'panel-1': 'Panel 1',
-    'panel-2': 'Panel 2',
-    'panel-3': 'Panel 3',
-  },
 };
 
-const PANES: Record<string, ReactNode> = {
+/** Titles and kinds live beside the layout, never in it (#474). */
+const PANE_OPTIONS: DockPanesOptions = {
+  'panel-1': { title: 'Panel 1' },
+  'panel-2': { title: 'Panel 2' },
+  'panel-3': { title: 'Panel 3' },
+};
+
+const CONTENT: Record<string, ReactNode> = {
   'panel-1': <div className="p-3"><h3>Panel 1</h3><p>Every pane is rendered by one function, keyed on the pane's name.</p></div>,
   'panel-2': <div className="p-3"><h3>Panel 2</h3><p>Drag this tab to dock it elsewhere.</p></div>,
   'panel-3': <div className="p-3"><h3>Panel 3</h3><p>Press <kbd>M</kbd> on a focused tab to enter move mode.</p></div>,
 };
 
+/* ----- a CAD-like shell: trays, palettes, a locked drawing (#474) ----- */
+
+const CAD_PANES: DockPanesOptions = {
+  drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+  draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+  modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+  standard: { title: 'Standard', kind: 'toolbar' },
+  status: { title: 'Status bar', kind: 'toolbar', closable: false },
+};
+
+const CAD_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    sizes: [1, 5],
+    children: [
+      { kind: 'stack', panes: ['draw'] },
+      { kind: 'stack', panes: ['drawing'] },
+    ],
+  },
+  floating: [{ bounds: { left: 420, top: 64 }, root: { kind: 'stack', panes: ['modify'] } }],
+  toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
+};
+
+const DRAW_TOOLS = [
+  { name: 'Line', glyph: '╱' },
+  { name: 'Rectangle', glyph: '▭' },
+  { name: 'Circle', glyph: '◯' },
+  { name: 'Polygon', glyph: '⬠' },
+];
+const MODIFY_TOOLS = [
+  { name: 'Move', glyph: '✥' },
+  { name: 'Rotate', glyph: '⟳' },
+  { name: 'Mirror', glyph: '⇋' },
+];
+const STANDARD_COMMANDS = ['New', 'Open', 'Save', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Zoom in', 'Zoom out', 'Zoom to fit'];
+const WINDOWS = ['draw', 'modify', 'standard'];
+
+function Palette({ label, tools, vertical }: { label: string; tools: typeof DRAW_TOOLS; vertical: boolean }) {
+  return (
+    <div className={`cad-palette${vertical ? ' cad-palette--vertical' : ''}`} role="group" aria-label={label}>
+      {tools.map((tool) => (
+        <button key={tool.name} type="button" className="cad-tool" aria-label={tool.name} title={tool.name}>{tool.glyph}</button>
+      ))}
+    </div>
+  );
+}
+
+function cadContent(pane: string, orientation: 'horizontal' | 'vertical', overflowing: boolean): ReactNode {
+  switch (pane) {
+    case 'drawing':
+      return <div className="cad-drawing" role="img" aria-label="Drawing canvas" />;
+    case 'draw':
+      return <Palette label="Draw tools" tools={DRAW_TOOLS} vertical={orientation === 'vertical'} />;
+    case 'modify':
+      return <Palette label="Modify tools" tools={MODIFY_TOOLS} vertical={orientation === 'vertical'} />;
+    case 'standard':
+      return (
+        <div
+          className={`cad-toolbar${orientation === 'vertical' ? ' cad-toolbar--vertical' : ''}${overflowing ? ' cad-toolbar--overflowing' : ''}`}
+          role="group"
+          aria-label="Standard commands"
+        >
+          {STANDARD_COMMANDS.map((command) => <button key={command} type="button" className="cad-command">{command}</button>)}
+        </div>
+      );
+    case 'status':
+      return <div className={`cad-status${orientation === 'vertical' ? ' cad-status--vertical' : ''}`}>Ready · Snap: on · Grid: 10 mm</div>;
+    default:
+      return null;
+  }
+}
+
 const SOURCE = `<BsDockManager
   layout={layout}
   onLayoutChange={setLayout}
-  pane={({ pane }) => PANES[pane]}
+  panes={PANE_OPTIONS}
+  pane={({ pane }) => CONTENT[pane]}
 />`;
+
+const TOOLS_SOURCE = `const PANES: DockPanesOptions = {
+  drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+  draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+  standard: { title: 'Standard', kind: 'toolbar' },
+};
+
+<BsDockManager
+  layout={layout}
+  onLayoutChange={setLayout}
+  panes={PANES}
+  // 'vertical' beside the drawing, 'horizontal' above or below it, or floating
+  pane={({ pane, orientation }) => <MyPalette pane={pane} orientation={orientation} />}
+/>
+
+// A Windows menu: pure functions over the layout, in every framework.
+const toggle = (pane: string) =>
+  setLayout((layout) => isDockPaneOpen(layout, pane)
+    ? closeDockPane(layout, pane, PANES)
+    : openDockPane(layout, pane, PANES)); // back where it stood`;
 
 export function DockPage() {
   const [layout, setLayout] = useState<DockLayoutInput>(INITIAL_LAYOUT);
+  const [cadLayout, setCadLayout] = useState<DockLayoutInput>(CAD_LAYOUT);
+  const open = useMemo(() => new Set(dockOpenPanes(cadLayout)), [cadLayout]);
+
+  const toggleWindow = (pane: string) =>
+    setCadLayout((current) => (isDockPaneOpen(current, pane) ? closeDockPane(current, pane, CAD_PANES) : openDockPane(current, pane, CAD_PANES)));
 
   return (
     <div className="demo-page">
@@ -56,9 +158,11 @@ export function DockPage() {
           <li>On a floating pane's edge or corner handle: arrows resize along that handle's axis (10px per step, <kbd>Shift</kbd> for 1px)</li>
           <li>Floating-pane close button — <kbd>Enter</kbd> / <kbd>Space</kbd> closes the window</li>
           <li><kbd>M</kbd> on a focused tab — arm pane move mode. Only the bare key arms it; <kbd>Ctrl</kbd>/<kbd>Alt</kbd>/<kbd>⌘</kbd> + <kbd>M</kbd> is left to the browser or the app.</li>
-          <li>In move mode: <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> dock the pane to the top / right / bottom / left of the current stack · <kbd>F</kbd> tears it off into a floating window · <kbd>Esc</kbd> cancels</li>
+          <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a tool window's title — arm move mode for that pane; its × closes the pane.</li>
+          <li>In move mode: <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> dock the pane to the top / right / bottom / left of the current stack · <kbd>Shift</kbd> with <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> docks it along that outer edge of the whole dock · <kbd>F</kbd> tears it off into a floating window · <kbd>Esc</kbd> cancels</li>
           <li>In move mode, to reach a stack other than the current one: <kbd>→</kbd> / <kbd>↓</kbd> and <kbd>←</kbd> / <kbd>↑</kbd> cycle forward and backward through every drop target — the four sides of each other docked stack, then “float” — announcing “<em>side</em> of <em>pane names</em>, option N of M” and outlining the target. <kbd>Enter</kbd> commits the highlighted target; it lands exactly where the equivalent mouse drop would.</li>
           <li>Move mode stays armed while focus moves around inside the dock and cancels once focus leaves it; the commit always applies to the pane that was focused when <kbd>M</kbd> was pressed. Letters typed into an <code>input</code>, <code>textarea</code>, <code>select</code> or <code>contenteditable</code> inside a pane stay text and commit nothing.</li>
+          <li>While dragging a pane or a window, four edge guides appear at the dock's edges: dropping on one docks it along that whole edge.</li>
         </ul>
       </details>
 
@@ -67,7 +171,8 @@ export function DockPage() {
         <BsDockManager
           layout={layout}
           onLayoutChange={setLayout}
-          pane={({ pane }) => PANES[pane]}
+          panes={PANE_OPTIONS}
+          pane={({ pane }) => CONTENT[pane]}
           style={{ height: '100%' }}
         />
       </section>
@@ -80,6 +185,41 @@ export function DockPage() {
       <section>
         <h2>Source</h2>
         <BsCodeSnippet code={SOURCE} language="tsx" />
+      </section>
+
+      <section className="dock-demo__tools">
+        <h2>Tool windows and toolbars</h2>
+        <p>
+          A CAD-like shell. Toolbars live in trays along the edges (drag one by its dotted thumb, or out of
+          every tray to float it); tool palettes get a caption and lay out in a column beside the drawing and
+          in a row above or below it. The drawing cannot be moved or closed. The Windows buttons close a pane
+          and reopen it where it stood.
+        </p>
+        <details className="mb-2">
+          <summary>Keyboard shortcuts</summary>
+          <ul className="mb-0">
+            <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a toolbar's thumb — arm toolbar move mode.</li>
+            <li>In toolbar move mode: <kbd>T</kbd> / <kbd>B</kbd> / <kbd>L</kbd> / <kbd>R</kbd> moves it to the top / bottom / left / right tray · <kbd>←</kbd> / <kbd>→</kbd> along its row (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray) · the other two arrows to the next row in or out · <kbd>F</kbd> floats it · <kbd>Enter</kbd> finishes · <kbd>Esc</kbd> puts it back.</li>
+            <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a palette's caption title — arm pane move mode, with the keys above.</li>
+            <li>Double-click a floating toolbar's caption to put it back in its tray.</li>
+          </ul>
+        </details>
+        <div className="dock-demo__windows" role="group" aria-label="Windows">
+          {WINDOWS.map((pane) => (
+            <button key={pane} type="button" className="btn btn-secondary" aria-pressed={open.has(pane)} onClick={() => toggleWindow(pane)}>
+              {CAD_PANES[pane]?.title ?? pane}
+            </button>
+          ))}
+        </div>
+        <BsDockManager
+          className="dock-demo__cad"
+          aria-label="Drawing workspace"
+          layout={cadLayout}
+          onLayoutChange={setCadLayout}
+          panes={CAD_PANES}
+          pane={({ pane, orientation, overflowing }) => cadContent(pane, orientation, overflowing)}
+        />
+        <BsCodeSnippet code={TOOLS_SOURCE} language="tsx" />
       </section>
     </div>
   );

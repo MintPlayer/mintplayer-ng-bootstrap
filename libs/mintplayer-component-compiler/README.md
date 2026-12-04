@@ -15,7 +15,7 @@ The compiler writes a complete component, plus an `index.ts` barrel, into each f
 | Front | Generated |
 |-|-|
 | Angular | `<el>.component.generated.ts` + `.html`: signal inputs (`model()` for two-way), `output()`, slot directives `[bs<El><Slot>]`, context through DI |
-| React | `Bs<El>.generated.tsx`: `forwardRef` + an imperative handle for methods, `Omit<HTMLAttributes, own>` props, a context provider |
+| React | `Bs<El>.generated.tsx`: `forwardRef` to the root element (no imperative handle: a manifest's methods are not reachable in React, so an API every front needs is a pure function exported beside the component, like the dock's `openDockPane`), `Omit<HTMLAttributes, own>` props, a context provider |
 | Vue | `Bs<El>.generated.vue`: runtime props, `defineEmits` (+ `update:x` for models), `defineExpose` |
 | Lit | `mp-<el>.generated.ts`: a light-DOM `LitElement` with `CoreController` and `LightChildren` |
 

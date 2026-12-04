@@ -1,5 +1,60 @@
 import { describe, expect, it } from 'vitest';
-import { connectSplitter, connectSplitterPanel, dividerValues, dragSizes, keySizes, rescaleSizes } from './splitter';
+import {
+  connectSplitter,
+  connectSplitterPanel,
+  dividerValues,
+  dragSizes,
+  fitSizes,
+  isDividerInert,
+  keySizes,
+  rescaleSizes,
+  type SplitterPanelLimit,
+} from './splitter';
+
+const flex = (min = 50, max = Infinity): SplitterPanelLimit => ({ locked: false, min, max });
+const locked: SplitterPanelLimit = { locked: true, min: 0, max: Infinity };
+
+/** #474 D13 and S1: per-panel sizes, minimums and maximums. */
+describe('per-panel limits', () => {
+  it('writes the size and the limits on the pane, and leaves the divider to the splitter', () => {
+    const view = connectSplitterPanel({ id: 'p', orientation: 'horizontal', hydrated: true, size: 'auto', minSize: 40, maxSize: null });
+    expect(view.pane).toMatchObject({ 'data-size': 'auto', 'data-min-size': '40', 'data-max-size': null });
+    expect(view.paneStyle).toEqual({});
+    expect(connectSplitterPanel({ id: 'p', orientation: 'horizontal', hydrated: true, size: 120, minSize: null, maxSize: null }).paneStyle).toEqual({
+      '--mp-splitter-pane-size': '120px',
+    });
+  });
+
+  it('marks a divider inert beside a locked panel', () => {
+    expect(isDividerInert([locked, flex()], 0)).toBe(true);
+    expect(isDividerInert([flex(), flex(), locked], 0)).toBe(false);
+    expect(isDividerInert([flex(), flex(), locked], 1)).toBe(true);
+  });
+
+  it('fits only the flexible panels into the space the locked ones leave, in proportion', () => {
+    expect(fitSizes([100, 300, 300], [locked, flex(), flex()], 900)).toEqual([100, 400, 400]);
+    expect(fitSizes([100, 400, 400], [locked, flex(), flex()], 900)).toBeNull();
+  });
+
+  it('holds a flexible panel inside its own minimum and maximum', () => {
+    expect(fitSizes([100, 100], [flex(50, 150), flex()], 1000)).toEqual([150, 850]);
+    expect(fitSizes([500, 500], [flex(300), flex()], 400)).toEqual([300, 100]);
+  });
+
+  it('drops the minimums in proportion when the space cannot hold them', () => {
+    expect(fitSizes([300, 300], [flex(200), flex(200)], 200)).toEqual([100, 100]);
+  });
+
+  it('drags and steps between per-panel limits, and not at all across an inert divider', () => {
+    expect(dragSizes([300, 300], 0, 200, 50, [flex(50, 400), flex()])).toEqual([400, 200]);
+    expect(dragSizes([300, 300], 0, -200, 50, [flex(250), flex()])).toEqual([250, 350]);
+    expect(dragSizes([300, 300], 0, 100, 50, [locked, flex()])).toEqual([300, 300]);
+    const options = { orientation: 'horizontal' as const, total: 600, min: 50, fine: false };
+    expect(keySizes([300, 300], 0, 'End', { ...options, limits: [flex(50, 350), flex()] })).toEqual([350, 250]);
+    expect(keySizes([300, 300], 0, 'Home', { ...options, limits: [flex(), flex(50, 400)] })).toEqual([200, 400]);
+    expect(keySizes([300, 300], 0, 'ArrowRight', { ...options, limits: [flex(), locked] })).toBeNull();
+  });
+});
 
 describe('connectSplitter', () => {
   it('classes the root by orientation, touch mode and an in-flight drag', () => {
@@ -10,13 +65,15 @@ describe('connectSplitter', () => {
 });
 
 describe('connectSplitterPanel', () => {
-  it('renders a static separator on the server and a focusable one once live', () => {
-    const server = connectSplitterPanel({ id: 'p1', orientation: 'horizontal', hydrated: false });
-    expect(server.divider).toMatchObject({ role: 'separator', 'aria-orientation': 'vertical', tabindex: null });
+  const none = { size: null, minSize: null, maxSize: null };
+
+  it('renders a static separator; the splitter makes it focusable once it knows both neighbours', () => {
+    const server = connectSplitterPanel({ id: 'p1', orientation: 'horizontal', hydrated: false, ...none });
+    expect(server.divider).toMatchObject({ role: 'separator', 'aria-orientation': 'vertical' });
+    expect(server.divider).not.toHaveProperty('tabindex');
     expect(server.pane['id']).toBe('p1-pane');
-    expect(connectSplitterPanel({ id: 'p1', orientation: 'vertical', hydrated: true }).divider).toMatchObject({
+    expect(connectSplitterPanel({ id: 'p1', orientation: 'vertical', hydrated: true, ...none }).divider).toMatchObject({
       'aria-orientation': 'horizontal',
-      tabindex: 0,
     });
   });
 });
