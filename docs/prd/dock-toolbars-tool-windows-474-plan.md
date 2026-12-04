@@ -2,11 +2,16 @@
 
 PRD: [dock-toolbars-tool-windows-474.md](./dock-toolbars-tool-windows-474.md)
 
-Status: **In progress** (2026-12-04). Branch `feat/474-dock-toolbars-tool-windows`, from `master`. One PR
-here, and one PR in MintPlayer.Spark (M13).
+Status: **Implemented in this repo** (2026-12-04). Branch `feat/474-dock-toolbars-tool-windows`, from
+`master`. One PR here, and one PR in MintPlayer.Spark (M13).
 - **S1–S6 done.** Their notes are in `docs/prd/spikes/issue-474/`, beside the probe pages they measured.
-- **M0 done.** The owner asked for implementation straight after the spikes. The spikes refined D10,
+- **M0 skipped.** The owner asked for implementation straight after the spikes. The spikes refined D10,
   D13, D14, D15 and D16; the PRD marks each change with its spike.
+- **M1–M11 done.** Where they differ from the milestones below, "As built" at the end says how and why.
+- **M12 done locally.** The four library builds, `compile-components-check`, `cem`, the ui-core and
+  web-components dock, splitter and conformance specs, and the ng `dock*` e2e in Chromium and Firefox.
+  The sweep found three bugs, fixed in the same PR (see "As built").
+- **M13 open.** It follows the release, in MintPlayer.Spark.
 
 Spike notes go in `docs/prd/spikes/issue-474/`, one short `S<n>-*.md` each: what was measured, where,
 and what it settles. Browser checks use the `playwright_node` MCP against the running demos.
@@ -18,7 +23,7 @@ type-checking. The full sweep runs **once**, in M12. Push once, at the end of M1
 | Milestone | Scope |
 |---|---|
 | S1–S6 | Spikes (below) |
-| M0 | Grill: with the spike results, the owner confirms or changes D1–D19 (Q1–Q6 are already answered). The PRD status becomes "grilled". |
+| M0 | Grill: with the spike results, the owner confirms or changes D1–D19 (Q1–Q6 are already answered). Skipped by the owner. |
 | M1 | Regression specs for both bugs (red) |
 | M2 | Both bugs fixed (D1–D4) |
 | M3 | The `panes` input; slot args (D5, D7, D18) |

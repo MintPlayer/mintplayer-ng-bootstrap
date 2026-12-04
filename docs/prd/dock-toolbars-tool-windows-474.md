@@ -2,7 +2,7 @@
 
 Issue: [#474](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/474) · Plan:
 [dock-toolbars-tool-windows-474-plan.md](./dock-toolbars-tool-windows-474-plan.md) · Spikes:
-`docs/prd/spikes/issue-474/` · Status: **Accepted, 2026-12-04.**
+`docs/prd/spikes/issue-474/` · Status: **Accepted and implemented, 2026-12-04** (the plan's "As built" lists the refinements).
 - The open questions Q1–Q6 were answered the same day, from what Mercator needs (§8). The answers
   changed D2, D10 and D18.
 - Spikes S1–S6 ran the same day. Their notes are in the spike folder.
@@ -121,8 +121,12 @@ here yet; M1 of the plan records them red.
 
 ### 5.1 The two bugs
 
-**Gap 8 (D1).** `adopt` ends by calling `afterRender()`. The existing machinery then does the rest:
-- `afterRender` coalesces repeated calls (`rendered`).
+**Gap 8 (D1).** `adopt` ends by scheduling the layout frame that `afterRender` schedules
+(`scheduleLayoutFrame`: push the weights, measure, intersections). Not `afterRender` itself: the new
+state is not rendered yet when `adopt` runs, so seating the pane hosts and the integrity check would
+read the previous layout's DOM (with `debugLayoutIntegrity` on, any newly added pane threw; found in
+the M12 sweep). The existing machinery then does the rest:
+- The frame coalesces repeated calls (`rendered`).
 - `pushSplitSizes` skips any splitter whose weights did not change (its `pushed` key, `:504-505`).
 - `setPanelSizes` emits nothing (`splitter.component.ts:38`), so no write-back loop starts.
 
@@ -135,7 +139,9 @@ which is what users expect of a window's ×. It now **names everything it closes
 - **Caption:** the titles of the window's stacks, joined with " · " and cut with an ellipsis. A window
   holding one stack shows the active pane's title, as today.
 - **`aria-label` and tooltip:** "Close Draw, Modify and Organise". The titles are joined as a localized
-  list (`Intl.ListFormat`, conjunction, in the document's `lang`) into a localized label.
+  list (`Intl.ListFormat`, conjunction) into a localized label. The list's locale is `labels.locale`,
+  else the dock's `lang`, else English: never the runtime's default locale, which would mix a Dutch
+  "en" into an English label.
 - **Announcement:** names every closed pane, in the same list form.
 
 To close one stack of a merged window, use that stack's own tool caption × (D8). Both actions exist,
@@ -217,6 +223,9 @@ layout.
 - **A floating window whose root is a single tool stack** shows one caption. The window's chrome is
   that caption: title, ×, drag. So the name shows once. In a window holding a split, every tool stack
   keeps its own caption, so each stays movable and closable on its own.
+- **The caption title is a button** ("Move pane: Draw"): Enter, Space or M arms move mode. A tool
+  window's dialog is therefore named by `aria-label` (its title), not by `aria-labelledby`, which would
+  read the button's "Move pane: …" label.
 
 ### 5.4 Toolbars and trays (gaps 1 and 2)
 
@@ -279,8 +288,10 @@ interface DockToolbarRow { panes: string[] }  // order only; no offset (Q2)
   - It takes its content's size (D16).
   - When the user resizes its width, its height stays auto (D16 works per axis), so the buttons can
     wrap. Wrapping is fine here: it is the user's own resize, and nothing else moves.
-  - **Double-clicking the caption docks it back** where it last stood in a tray. The dock remembers that
-    slot the same way it remembers a closed pane (§5.6).
+  - **Double-clicking the caption docks it back** where it last stood in a tray. The window keeps that
+    slot in the layout (`tray` on the floating window), so it survives a reload; a window without one
+    docks at the end of the top tray. The caption's press starts a toolbar drag that captures the
+    pointer on the root, so the core matches the `dblclick` to that press, not to its target.
 
 **D11: the thumb and accessibility.**
 - **The thumb** is a `<button>` at the toolbar's leading edge (left when horizontal, top when vertical)
@@ -476,11 +487,14 @@ re-checks it through the dock's teleport.
   - Every animation honours reduced motion.
   - `*.aria.spec.ts` asserts the roles, names and states.
 
-## 6. Decisions (proposed, not yet grilled)
+## 6. Decisions
+
+Accepted. The owner skipped the M0 grill; where the implementation refined a decision, the plan's
+"As built" section says how and why.
 
 | # | Decision | Rejected alternative |
 |---|---|---|
-| D1 | `adopt` ends with `afterRender()` | A weights attribute in the DOM so the observer fires: it renders state only to trigger code |
+| D1 | `adopt` ends by scheduling the layout frame (`scheduleLayoutFrame`); the observer's `afterRender` does the DOM work once the front has rendered | A weights attribute in the DOM so the observer fires: it renders state only to trigger code. Calling `afterRender()` itself: it reads the previous layout's DOM |
 | D2 | A window's × closes the window and names every pane it closes ("Close Draw, Modify and Organise", as a localized list). Closing one stack is that stack's caption × (Q4) | The × closes only the active pane: "active" is ambiguous across a split |
 | D3 | A merge grows the target window by the incoming size, clamped to the host. The weights come from pixels | Halving the target (today) |
 | D4 | `panesClosed { panes }` fires after the close and lists every pane; no cancellable event (Q1) | `paneClosing` with `preventDefault` (precedent: code-snippet `lineActivate`): can be added later without breaking anything |
