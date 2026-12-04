@@ -12,7 +12,27 @@ import { test, expect, Page, Locator } from '@playwright/test';
 const cad = (page: Page) => page.getByRole('region', { name: 'Drawing workspace' });
 const mainDock = (page: Page) => page.locator('bs-dock-manager').first();
 const thumb = (page: Page, title: string) => cad(page).getByRole('button', { name: `Move toolbar: ${title}`, exact: true });
-const announcement = async (dock: Locator) => (await dock.locator('[role="status"]').textContent()) ?? '';
+type Recording = HTMLElement & { announced?: string[] };
+
+/**
+ * From now on, keep every text the dock's live region shows. The region clears
+ * itself once spoken, so reading its current text races it (and loses, in Firefox).
+ */
+async function recordAnnouncements(dock: Locator): Promise<void> {
+  await dock.evaluate((host: Recording) => {
+    const region = host.querySelector('[role="status"]')!;
+    const announced: string[] = [];
+    host.announced = announced;
+    new MutationObserver(() => announced.push(region.textContent ?? '')).observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+}
+
+/** Everything announced since `recordAnnouncements`, one per line. */
+const announcement = (dock: Locator) => dock.evaluate((host: Recording) => (host.announced ?? []).join('\n'));
 const traySide = (dock: Locator, pane: string) =>
   dock.locator(`.dock-toolbar[data-pane="${pane}"]`).evaluate((el) => el.closest<HTMLElement>('.dock-tray')?.dataset['side'] ?? 'floating');
 
@@ -34,6 +54,7 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     await page.goto('/enterprise/dock');
     await expect(thumb(page, 'Standard')).toBeEnabled({ timeout: 15_000 });
     await cad(page).scrollIntoViewIfNeeded();
+    await recordAnnouncements(cad(page));
   });
 
   test('toolbars sit in their trays and the palettes get the tool look', async ({ page }) => {
@@ -182,6 +203,7 @@ test.describe('bs-dock-manager — edge guides (#474 D17)', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/enterprise/dock');
     await expect(mainDock(page).getByRole('tab', { name: 'Panel 2', exact: true })).toBeEnabled({ timeout: 15_000 });
+    await recordAnnouncements(mainDock(page));
   });
 
   test('Shift+L in move mode docks a pane along the whole left edge', async ({ page }) => {

@@ -10,7 +10,9 @@
 // auto track is zero. The floating layer and the overlays cover all of it.
 .dock {
   --dock-split-gap: 0.25rem;
-  --dock-toolbar-thumb: 0.75rem;
+  // The thumb's hit area along the row: WCAG 2.2 target size (2.5.8) asks for 24 CSS px, and
+  // the toolbar's first control sits right beside it. The grip is drawn narrower inside.
+  --dock-toolbar-thumb: max(1.5rem, 24px);
   // A shrunk toolbar keeps room for one control beside its thumb (#474 S3).
   --dock-toolbar-min-content: 2.5rem;
 
@@ -136,8 +138,10 @@
   outline-offset: 1px;
 }
 
-// The thumb: a dotted grip at the leading edge (#474 D11).
+// The thumb: a dotted grip at the leading edge (#474 D11), two dots wide,
+// centred in a 24px target.
 .dock-toolbar__thumb {
+  --dock-grip: radial-gradient(circle, var(--bs-secondary-color) 0.75px, transparent 1.25px);
   flex: 0 0 auto;
   appearance: none;
   margin: 0;
@@ -145,9 +149,8 @@
   border: 0;
   border-radius: 0.125rem;
   background-color: transparent;
-  background-image: radial-gradient(circle, var(--bs-secondary-color) 0.75px, transparent 1.25px);
+  background-image: var(--dock-grip), var(--dock-grip);
   background-size: 4px 4px;
-  background-position: center;
   cursor: move;
   // touch-action is frozen at touchstart: own the drag from the first frame.
   touch-action: none;
@@ -157,10 +160,14 @@
 
 .dock-toolbar[data-orientation='horizontal'] > .dock-toolbar__thumb {
   width: var(--dock-toolbar-thumb);
+  background-position: calc(50% - 2px) center, calc(50% + 2px) center;
+  background-repeat: repeat-y;
 }
 
 .dock-toolbar[data-orientation='vertical'] > .dock-toolbar__thumb {
   height: var(--dock-toolbar-thumb);
+  background-position: center calc(50% - 2px), center calc(50% + 2px);
+  background-repeat: repeat-x;
 }
 
 .dock-toolbar__thumb:disabled {
