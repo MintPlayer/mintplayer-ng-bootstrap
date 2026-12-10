@@ -143,7 +143,12 @@ describe('v-html', () => {
     const angular = emitAngular(src);
     expect(angular.text).toContain('[innerHTML]="label() | mpTrustedHtml"');
     expect(angular.uses).toContain('MpTrustedHtmlPipe');
-    expect(emitReact(src, RUNTIME)).toContain('dangerouslySetInnerHTML={{ __html: label }}');
+    // #481 D10: one object per string, from the runtime. A fresh `{ __html }` each render made React 19
+    // rewrite innerHTML every time, so a double click on a file manager icon never reached its node.
+    const react = emitReact(src, RUNTIME);
+    expect(react).toContain('dangerouslySetInnerHTML={reactHtml(label)}');
+    expect(react).toMatch(/import \{[^}]*\breactHtml\b[^}]*\} from '@test\/machine';/);
+    expect(react).not.toContain('__html');
     const lit = emitLit(src, RUNTIME);
     expect(lit).toContain("import { unsafeHTML } from 'lit/directives/unsafe-html.js'");
     expect(lit).toContain('${unsafeHTML(label)}</code>');
@@ -425,6 +430,14 @@ describe('composition', () => {
     expect(text).toContain('<mp-tree data-mp-owned class="t" aria-label="Files" .nodes=${view.nodes} .selected=${view.selected.value} @selectedchange=${(e: CustomEvent) => e.target === e.currentTarget && view.selected.set(e.detail)} @nodeclick=${(e: CustomEvent) => e.target === e.currentTarget && view.onClick(e.detail)}');
     expect(text).toContain(".itemRenderer=${({ node }: Parameters<NonNullable<MpTree['itemRenderer']>>[0]) => html`");
     expect(text).toMatch(/\.defaultRenderer=\$\{\(\) => html`\s*<span>Empty<\/span>\s*`\}><\/mp-tree>/);
+  });
+
+  // #481 D2: the file manager composes mp-breadcrumb and mp-breadcrumb-item, two tags of one entry.
+  it('Lit imports an entry once when the template composes two of its elements', () => {
+    const leaf = { ...tree, tag: 'mp-tree-leaf', names: { ...tree.names, component: 'BsTreeLeaf', lit: 'MpTreeLeaf', tag: 'mp-tree-leaf', selector: 'bs-tree-leaf' }, slots: [] };
+    const both = new Map([...components, ['mp-tree-leaf', leaf]]);
+    const text = emitLit(compose('<mp-tree :nodes="view.nodes"></mp-tree><mp-tree-leaf :nodes="view.nodes"></mp-tree-leaf>'), { ...RUNTIME, components: both });
+    expect(text.split("import '@test/wc/tree';").length - 1).toBe(1);
   });
 
   it('Vue renders the child component, a model as value + update, an output as its lowercased event', () => {

@@ -1,5 +1,6 @@
 import { applyBag, el, hostCore, patchBag } from '../../_conformance/host-core';
 import { connectPopoverPanel, popoverCore, popoverPanelCore, type PopoverInputs, type PopoverProps } from './popover.core';
+import { popoverScopedStyles } from './styles/popover.scoped.styles';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
@@ -57,6 +58,27 @@ describe('popover views', () => {
     expect(titled.header).toEqual({ class: 'popover-header', id: 'p-title' });
     const plain = hostCore(popoverPanelCore, { overlayId: '', side: 'top', phase: 'closed', heading: null, triggerId: 't' }).props().view;
     expect(plain).toMatchObject({ header: null, title: '', root: { id: null, 'aria-labelledby': 't' } });
+  });
+
+  // #481 D5: the file manager's rename message is this panel, reached through the editor's aria-describedby.
+  it('drops the dialog semantics with dialog: false, and takes the danger tone', () => {
+    const base = { overlayId: 'm', side: 'bottom' as const, phase: 'shown' as const, heading: null, triggerId: 't' };
+    const message = connectPopoverPanel({ ...base, dialog: false, tone: 'danger' });
+    expect(message.root).toMatchObject({ id: 'm', 'data-tone': 'danger' });
+    expect([message.root['role'], message.root['tabindex'], message.root['aria-labelledby']].map((v) => v ?? null)).toEqual([null, null, null]);
+  });
+
+  it('keeps the directive’s panel exactly as it was by default', () => {
+    const view = connectPopoverPanel({ overlayId: 'p', side: 'bottom', phase: 'shown', heading: null, triggerId: 't' });
+    expect(view.root).toMatchObject({ role: 'dialog', tabindex: -1, 'aria-labelledby': 't' });
+    expect(view.root['data-tone'] ?? null).toBeNull();
+  });
+
+  it('colours the danger tone in its own sheet, from Bootstrap’s subtle danger pair', () => {
+    const sheet = popoverScopedStyles.replace(/\s+/g, ' ');
+    expect(sheet).toMatch(/\[data-tone=danger\][^{]*\{[^}]*--bs-popover-bg: var\(--bs-danger-bg-subtle\)/);
+    expect(sheet).toMatch(/\[data-tone=danger\][^{]*\{[^}]*--bs-popover-body-color: var\(--bs-danger-text-emphasis\)/);
+    expect(sheet).toMatch(/\[data-tone=danger\][^{]*\{[^}]*--bs-popover-border-color: var\(--bs-danger-border-subtle\)/);
   });
 });
 

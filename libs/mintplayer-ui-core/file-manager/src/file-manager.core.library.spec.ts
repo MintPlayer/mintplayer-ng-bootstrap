@@ -8,6 +8,10 @@
  *
  * The view's property names (`foldersToggle`, `uploadsPanel`, `nameLink`, …)
  * are the PRD's proposal; an implementation that renames one renames it here.
+ *
+ * The describes headed `#481` (docs/prd/file-manager-gaps-481.md) were written
+ * the same way, before their code (plan M1), with the view names that PRD
+ * proposes (`renameMessage`, `treeSize`, a crumb's `active`).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TreeNode } from '@mintplayer/ui-core/tree';
@@ -63,9 +67,23 @@ function glyph(view: FileManagerTemplateView, icon: string | null, text: string)
   return span;
 }
 
+/** Rows the datatable's virtual window has scrolled out (#481 D5, the `'scroll'` end of an edit). */
+const outside = new Set<string>();
+
+/**
+ * The template's `<teleport to="body">` (#458 §4.4): the rename message (#481
+ * D5) is rendered at the end of `<body>`, outside the host and every clipping box.
+ */
+function teleport(view: FileManagerTemplateView): void {
+  document.querySelector('[data-spec-body-host]')?.remove();
+  const message = view.renameMessage;
+  if (message) document.body.append(el('div', b({ 'data-spec-body-host': '' }), el('div', b({ id: message.id }), message.text)));
+}
+
 /** file-manager.view.vue after #479, with plain rows and tree items standing in for the datatable and the treeview. */
 function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement): Node[] {
   applyBag(host, b(view.root));
+  teleport(view);
   // The href is bound on its own (`:href`), as the template does: the fronts' bag setters refuse URL attributes.
   const nameCell = (r: FileManagerTemplateView['rows'][number]) =>
     r.renameInput ? el('input', b(r.renameInput)) : r.nameLink ? el('a', b({ ...r.nameLink, href: r.href }), r.name) : el('span', b(view.rowName), r.name);
@@ -76,7 +94,7 @@ function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement):
         el(
           'tbody',
           null,
-          ...view.rows.map((r) =>
+          ...view.rows.filter((r) => !outside.has(r.id)).map((r) =>
             el(
               'tr',
               b({ 'data-row-key': r.id, tabindex: 0 }),
@@ -145,13 +163,21 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
+  outside.clear();
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** Lets the core's `whenRendered` retries run: a jsdom frame is a 16 ms timer. */
+const frames = (n = 2) =>
+  new Promise<void>((resolve) => {
+    const step = (left: number): unknown => (left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
+    step(n);
+  });
+
 function mount(o: Record<string, unknown> = {}) {
   const h = hostCore(fileManagerCore, base(o), {
-    models: ['currentFolderId', 'selectedIds', 'viewMode', 'uploads', 'pending', 'sortColumns'],
+    models: ['currentFolderId', 'selectedIds', 'viewMode', 'uploads', 'pending', 'sortColumns', 'treeSize'],
     id: 'fm',
     markup,
   });
@@ -309,7 +335,7 @@ describe('M2, D5: name clashes', () => {
     expect(request.uploads.map((u) => u.name)).toEqual(['Leuven']);
   });
 
-  it('refuses a rename to a name a sibling has, announced, and keeps the editor open (M0 Q3)', () => {
+  it('refuses a rename to a name a sibling has, and keeps the editor open (M0 Q3)', () => {
     const h = mount({ viewMode: 'list', selectedIds: ['antwerpen'], nameComparison: 'case-insensitive' });
     h.key(h.q('tr[data-row-key="antwerpen"]'), 'F2');
     h.render();
@@ -318,22 +344,42 @@ describe('M2, D5: name clashes', () => {
     h.key(input, 'Enter');
     expect(ops(h)).toEqual([]);
     expect(h.state().renameTarget).toBe('antwerpen');
-    expect(h.state().alert).toBe(M.nameTaken('brugge'));
+    // #481 D5: the editor says why (its description); nothing is announced on top.
+    expect(h.view().renameMessage?.text).toBe(M.nameTaken('brugge'));
+    expect(h.state().alert).toBe('');
     // Its own name, in another case, is a rename, not a clash.
     input.value = 'ANTWERPEN';
     h.key(input, 'Enter');
     expect(ops(h)).toEqual([{ kind: 'rename', nodeId: 'antwerpen', previousName: 'Antwerpen', newName: 'ANTWERPEN' }]);
   });
 
-  it('refuses a new folder named like a sibling, announced, and asks again with that name (M0 Q3)', async () => {
+  it('refuses a new folder named like a sibling, and asks again with that name and the reason (M0 Q3, #481 D4)', async () => {
     const dialogResolver = vi.fn().mockResolvedValueOnce('imports').mockResolvedValueOnce(null);
     const h = mount({ dialogResolver, nameComparison: 'case-insensitive' });
     h.click(h.command('newFolder'));
     await settle();
     expect(ops(h)).toEqual([]);
-    expect(h.state().alert).toBe(M.nameTaken('imports'));
     expect(dialogResolver).toHaveBeenCalledTimes(2);
-    expect(dialogResolver.mock.calls[1][0]).toMatchObject({ kind: 'prompt', intent: 'new-folder', defaultValue: 'imports' });
+    expect(dialogResolver.mock.calls[0][0]).not.toHaveProperty('error');
+    expect(dialogResolver.mock.calls[1][0]).toEqual({
+      kind: 'prompt',
+      intent: 'new-folder',
+      label: M.folderNamePrompt,
+      defaultValue: 'imports',
+      error: M.nameTaken('imports'),
+    });
+    // One message, one channel: the dialog reads its own text.
+    expect(h.state().alert).toBe('');
+  });
+
+  it('without a resolver, the browser prompt shows the reason above the label (#481 D4)', async () => {
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValueOnce('Imports').mockReturnValueOnce(null);
+    const h = mount();
+    h.click(h.command('newFolder'));
+    await settle();
+    expect(prompt.mock.calls[0]).toEqual([M.folderNamePrompt, M.defaultNewFolderName]);
+    expect(prompt.mock.calls[1]).toEqual([`${M.nameTaken('Imports')}\n\n${M.folderNamePrompt}`, 'Imports']);
+    expect(h.state().alert).toBe('');
   });
 
   it('compares without case on request, for pastes and uploads', async () => {
@@ -1058,5 +1104,444 @@ describe("M8, D18: a folder's item count", () => {
   it('shows a dash for a lazy folder whose children are not loaded', () => {
     const h = mount({ viewMode: 'list', nodes: NODES.filter((n) => n.parentId === null), loadChildren: async () => [] });
     expect(h.row('projects').texts['size']).toBe('—');
+  });
+});
+
+// ─── #481 (docs/prd/file-manager-gaps-481.md) ────────────────────────────────
+
+type Hosted = ReturnType<typeof mount>;
+const rowOf = (h: Hosted, id: string) => h.q(`tr[data-row-key="${id}"]`);
+
+describe('#481 M2, D1: focus after opening a folder', () => {
+  it('Enter on a folder row focuses the first row of the folder it opens, by key', async () => {
+    const h = mount({ viewMode: 'list' });
+    rowOf(h, 'projects').focus();
+    h.key(rowOf(h, 'projects'), 'Enter');
+    h.render();
+    await frames();
+    expect(document.activeElement).toBe(rowOf(h, 'gent'));
+    expect(h.state().selectedIds).toEqual([]);
+  });
+
+  it('a double click on a folder row does the same', async () => {
+    const h = mount({ viewMode: 'list' });
+    h.view().onRowDblClick({ row: node('projects') } as never);
+    h.render();
+    await frames();
+    expect(document.activeElement).toBe(rowOf(h, 'gent'));
+  });
+
+  it('Enter on a folder card focuses the first card of the folder it opens', async () => {
+    const h = mount();
+    h.card('projects').focus();
+    h.key(h.card('projects'), 'Enter');
+    h.render();
+    await frames();
+    expect(document.activeElement).toBe(h.card('gent'));
+  });
+
+  it("a double click inside a folder card (on its icon, as a user does) does the same", async () => {
+    const h = mount();
+    h.card('projects').firstElementChild!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    h.render();
+    await frames();
+    expect(document.activeElement).toBe(h.card('gent'));
+  });
+
+  it('a search hit opens with focus on the first entry the search finds below it', async () => {
+    const h = mount({ viewMode: 'list', searchScope: 'all' });
+    h.search('gent');
+    h.render();
+    h.view().onRowDblClick({ row: node('gent') } as never);
+    h.render();
+    await frames();
+    expect(document.activeElement).toBe(rowOf(h, h.order()[0]));
+  });
+
+  it('an empty folder focuses the content pane, a region named by the open folder', async () => {
+    const h = mount({ viewMode: 'list' });
+    rowOf(h, 'imports').focus();
+    h.key(rowOf(h, 'imports'), 'Enter');
+    h.render();
+    await frames();
+    const pane = h.q('[data-fm-content]');
+    expect(document.activeElement).toBe(pane);
+    expect([pane.getAttribute('role'), pane.getAttribute('aria-label'), pane.getAttribute('tabindex')]).toEqual(['region', 'Imports', '-1']);
+    h.open(null);
+    expect(h.q('[data-fm-content]').getAttribute('aria-label')).toBe(M.home);
+  });
+
+  it('leaves focus alone when the folder opens from the tree, a crumb or the consumer', async () => {
+    const h = mount({ viewMode: 'list', currentFolderId: 'gent' });
+    h.view().onTreeSelect({ node: { id: 'projects' } } as never);
+    h.render();
+    await frames();
+    expect(document.activeElement).toBe(document.body);
+    h.click(h.q('[data-fm-navigate=""]'));
+    h.render();
+    await frames();
+    expect(document.activeElement).toBe(document.body);
+    h.open('projects');
+    await frames();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('a newer navigation cancels a wait that is still pending', async () => {
+    const h = mount({ viewMode: 'list' });
+    rowOf(h, 'projects').focus();
+    // Projects' first row is not rendered yet: the core waits for it…
+    h.key(rowOf(h, 'projects'), 'Enter');
+    // …and the user goes elsewhere through the tree, then back, before it rendered.
+    h.view().onTreeSelect({ node: { id: 'shared' } } as never);
+    h.view().onTreeSelect({ node: { id: 'projects' } } as never);
+    h.render();
+    await frames();
+    expect(document.activeElement).not.toBe(rowOf(h, 'gent'));
+  });
+});
+
+describe('#481 M2, D1: Alt+↑ goes up a folder', () => {
+  it('opens the parent folder and focuses the folder it came out of, in the list and the icons view', async () => {
+    for (const viewMode of ['list', 'icons'] as const) {
+      const h = mount({ viewMode, currentFolderId: 'gent' });
+      const entry = (id: string) => (viewMode === 'list' ? rowOf(h, id) : h.card(id));
+      entry('centrum').focus();
+      expect(h.key(entry('centrum'), 'ArrowUp', { altKey: true }), viewMode).toBe(false);
+      expect(h.state().currentFolderId, viewMode).toBe('projects');
+      h.render();
+      await frames();
+      expect(document.activeElement, viewMode).toBe(entry('gent'));
+      h.dispose();
+    }
+  });
+
+  it('does nothing at the root, nor in the rename editor, and leaves the key to them', () => {
+    const root = mount({ viewMode: 'list' });
+    expect(root.key(rowOf(root, 'antwerpen'), 'ArrowUp', { altKey: true })).toBe(true);
+    expect(root.emitted).toEqual([]);
+    root.dispose();
+    const h = mount({ viewMode: 'list', currentFolderId: 'gent', selectedIds: ['centrum'] });
+    h.key(rowOf(h, 'centrum'), 'F2');
+    h.render();
+    // Option+↑ moves the caret on macOS.
+    expect(h.key(h.q('.rename-input'), 'ArrowUp', { altKey: true })).toBe(true);
+    expect(h.state().currentFolderId).toBe('gent');
+  });
+
+  it('does exactly what a click on the parent crumb does, with and without a search', () => {
+    const outcome = (query: string, go: (h: Hosted) => void) => {
+      const h = mount({ viewMode: 'list', currentFolderId: 'gent', selectedIds: ['centrum'], searchScope: 'all' });
+      if (query) h.search(query);
+      h.render();
+      go(h);
+      const s = h.state();
+      const result = {
+        folder: s.currentFolderId,
+        selected: s.selectedIds,
+        query: s.searchQuery,
+        expanded: s.expandedTreeIds,
+        emitted: h.emitted.map((e) => e.name),
+      };
+      h.dispose();
+      return result;
+    };
+    for (const query of ['', 'centrum']) {
+      const byKey = outcome(query, (h) => h.key(rowOf(h, 'centrum'), 'ArrowUp', { altKey: true }));
+      const byCrumb = outcome(query, (h) => h.click(h.q('[data-fm-navigate="projects"]')));
+      expect(byKey.folder, query).toBe('projects');
+      expect(byKey, query).toEqual(byCrumb);
+    }
+  });
+});
+
+describe('#481 M3, D2: the crumbs of a composed breadcrumb', () => {
+  it('marks the current crumb active and leaves aria-current to its item, with no separator of its own', () => {
+    const h = mount({ currentFolderId: 'gent' });
+    const crumbs = h.view().crumbs;
+    expect(crumbs.map((c) => [c.key, c.active])).toEqual([
+      ['', false],
+      ['projects', false],
+      ['gent', true],
+    ]);
+    expect(crumbs.map((c) => c.bag['aria-current'] ?? null)).toEqual([null, null, null]);
+    expect(h.view()).not.toHaveProperty('crumbSeparator');
+  });
+});
+
+// The rename editor in the list, in Gent: Centrum is renamed, and its sibling Archive's name is refused.
+const editing = (o: Record<string, unknown> = {}) => {
+  const h = mount({ viewMode: 'list', currentFolderId: 'gent', selectedIds: ['centrum'], ...o });
+  h.key(rowOf(h, 'centrum'), 'F2');
+  h.render();
+  const input = h.q<HTMLInputElement>('.rename-input');
+  input.focus();
+  return { h, input };
+};
+
+const type = (input: HTMLInputElement, value: string) => {
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+/** The id the editor names, and the node it names. */
+const described = (h: Hosted) => {
+  const editor = h.q<HTMLInputElement>('.rename-input');
+  const id = editor.getAttribute('aria-errormessage');
+  return { editor, id, message: id ? document.getElementById(id) : null };
+};
+
+describe('#481 M5, D5: a refused Enter says why, in the editor', () => {
+  it('ties the message to the editor, outside the host, and does not announce it', () => {
+    const { h, input } = editing();
+    type(input, 'Archive');
+    h.key(input, 'Enter');
+    h.render();
+    const { editor, id, message } = described(h);
+    expect(message?.textContent).toBe(M.nameTaken('Archive'));
+    expect(editor.getAttribute('aria-invalid')).toBe('true');
+    expect(editor.getAttribute('aria-describedby')).toBe(id);
+    expect(h.host.contains(message)).toBe(false);
+    expect(ops(h)).toEqual([]);
+    expect(h.state().renameTarget).toBe('centrum');
+    expect(h.state().alert).toBe('');
+  });
+
+  it('clears it on the next edit', () => {
+    const { h, input } = editing();
+    type(input, 'Archive');
+    h.key(input, 'Enter');
+    type(input, 'Archive 2');
+    expect(h.view().renameMessage).toBeNull();
+    h.render();
+    const { editor, id } = described(h);
+    expect([editor.getAttribute('aria-invalid'), id, editor.getAttribute('aria-describedby')]).toEqual([null, null, null]);
+  });
+
+  it('keeps focus in the editor when the message is pressed', () => {
+    const { h, input } = editing();
+    type(input, 'Archive');
+    h.key(input, 'Enter');
+    h.render();
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    described(h).message?.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+  });
+});
+
+describe('#481 M5, D5: leaving the rename editor (renameOnLeave)', () => {
+  type Leave = { node: FileSystemNode; name: string; refusal: 'name-taken' | null; cause: string };
+  /** The six ways an edit ends without Enter or Escape. */
+  const leave: Record<string, (h: Hosted, input: HTMLInputElement) => Promise<void>> = {
+    blur: async (h) => {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      h.q('[data-fm-search]').focus();
+      await settle();
+    },
+    // Switching windows fires focusout on the editor and leaves it the active element.
+    window: async (_h, input) => {
+      vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      await settle();
+    },
+    // A click on a crumb (WebKit does not focus a clicked button, and neither does jsdom).
+    navigate: async (h) => {
+      h.click(h.q('[data-fm-navigate="projects"]'));
+      await settle();
+    },
+    view: async (h) => {
+      h.click(h.q('[data-fm-view="icons"]'));
+      await settle();
+    },
+    rename: async (h) => {
+      h.view().selection.set(['archive']);
+      h.key(rowOf(h, 'archive'), 'F2');
+      await settle();
+    },
+    // The virtual window drops the editor's row.
+    scroll: async (h) => {
+      outside.add('centrum');
+      h.render();
+      await settle();
+      await frames(1);
+    },
+  };
+  const centrum2 = { kind: 'rename', nodeId: 'centrum', previousName: 'Gent centrum', newName: 'Centrum 2' };
+
+  it('is asked on each of the six ways out, with the node, the name and the cause', async () => {
+    for (const [cause, go] of Object.entries(leave)) {
+      const renameOnLeave = vi.fn(() => 'give-up' as const);
+      const { h, input } = editing({ renameOnLeave });
+      type(input, 'Centrum 2');
+      await go(h, input);
+      expect(renameOnLeave, cause).toHaveBeenCalledTimes(1);
+      expect(renameOnLeave.mock.calls[0], cause).toEqual([{ node: node('centrum'), name: 'Centrum 2', refusal: null, cause }]);
+      expect(h.state().renameTarget, cause).not.toBe('centrum');
+      expect([ops(h), h.events('errorReported')], cause).toEqual([[], []]);
+      h.dispose();
+      outside.clear();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('by default commits a valid name, and gives up a refused one, reported and announced', async () => {
+    const valid = editing();
+    type(valid.input, 'Centrum 2');
+    await leave['blur'](valid.h, valid.input);
+    expect(ops(valid.h)).toEqual([centrum2]);
+    valid.h.dispose();
+    const { h, input } = editing();
+    type(input, 'Archive');
+    await leave['blur'](h, input);
+    expect(ops(h)).toEqual([]);
+    expect(h.state().renameTarget).toBeNull();
+    expect(h.events('errorReported')).toEqual([{ kind: 'name-taken', nodeId: 'centrum', name: 'Archive', message: M.nameTaken('Archive') }]);
+    expect(h.state().alert).toBe(M.nameTaken('Archive'));
+  });
+
+  it("turns 'commit' on a refused name into giving up, and says it was refused", async () => {
+    const renameOnLeave = vi.fn((_: Leave) => 'commit' as const);
+    const { h, input } = editing({ renameOnLeave });
+    type(input, 'Archive');
+    await leave['blur'](h, input);
+    expect(renameOnLeave.mock.calls[0]?.[0]).toMatchObject({ name: 'Archive', refusal: 'name-taken', cause: 'blur' });
+    expect(ops(h)).toEqual([]);
+    expect(h.events('errorReported')).toEqual([{ kind: 'name-taken', nodeId: 'centrum', name: 'Archive', message: M.nameTaken('Archive') }]);
+  });
+
+  it("keeps the editor and its message on 'blur' and 'window' when asked to", async () => {
+    for (const cause of ['blur', 'window']) {
+      const { h, input } = editing({ renameOnLeave: () => 'keep' });
+      type(input, 'Archive');
+      await leave[cause](h, input);
+      expect(h.state().renameTarget, cause).toBe('centrum');
+      expect(h.view().renameMessage?.text, cause).toBe(M.nameTaken('Archive'));
+      expect([ops(h), h.events('errorReported')], cause).toEqual([[], []]);
+      h.dispose();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("falls back to the default where the editor cannot stay, whatever 'keep' says", async () => {
+    for (const cause of ['navigate', 'view', 'rename', 'scroll']) {
+      const { h, input } = editing({ renameOnLeave: () => 'keep' });
+      type(input, 'Centrum 2');
+      await leave[cause](h, input);
+      expect(h.state().renameTarget, cause).not.toBe('centrum');
+      expect(ops(h), cause).toEqual([centrum2]);
+      h.dispose();
+      outside.clear();
+    }
+  });
+
+  it('is asked again when a kept edit ends another way', async () => {
+    const renameOnLeave = vi.fn((c: Leave) => (c.cause === 'blur' ? 'keep' : 'give-up'));
+    const { h, input } = editing({ renameOnLeave });
+    type(input, 'Archive');
+    await leave['blur'](h, input);
+    await leave['navigate'](h, input);
+    expect(renameOnLeave.mock.calls.map(([c]) => c.cause)).toEqual(['blur', 'navigate']);
+    expect(h.events('errorReported')).toHaveLength(1);
+    expect(h.view().renameMessage).toBeNull();
+  });
+
+  it('closes the message on every way the edit ends, Escape included', async () => {
+    for (const [cause, go] of [...Object.entries(leave), ['escape', async (_h: Hosted, input: HTMLInputElement) => void _h.key(input, 'Escape')] as const]) {
+      const { h, input } = editing({ renameOnLeave: () => 'give-up' });
+      type(input, 'Archive');
+      h.key(input, 'Enter');
+      expect(h.view().renameMessage?.text, cause).toBe(M.nameTaken('Archive'));
+      await go(h, input);
+      expect(h.view().renameMessage, cause).toBeNull();
+      h.dispose();
+      outside.clear();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('is never asked, and nothing is emitted, when the component goes away', async () => {
+    const renameOnLeave = vi.fn(() => 'commit' as const);
+    const { h, input } = editing({ renameOnLeave });
+    type(input, 'Centrum 2');
+    h.dispose();
+    await settle();
+    expect(renameOnLeave).not.toHaveBeenCalled();
+    expect(ops(h)).toEqual([]);
+  });
+});
+
+describe('#481 M5, D6: rename in the icons view goes through the prompt', () => {
+  const gestures: Record<string, (h: Hosted) => void> = {
+    F2: (h) => h.key(h.card('antwerpen'), 'F2'),
+    toolbar: (h) => h.click(h.command('rename')),
+    menu: (h) => {
+      menuAt(h.card('antwerpen'));
+      h.render();
+      h.click(h.q('.context-menu [data-fm-command="rename"]'));
+    },
+  };
+
+  it('asks with the rename intent from F2, the toolbar and the menu, and opens no editor', async () => {
+    for (const [gesture, go] of Object.entries(gestures)) {
+      const dialogResolver = vi.fn().mockResolvedValueOnce(null);
+      const h = mount({ selectedIds: ['antwerpen'], dialogResolver });
+      go(h);
+      await settle();
+      expect(dialogResolver, gesture).toHaveBeenCalledWith({
+        kind: 'prompt',
+        intent: 'rename',
+        nodeId: 'antwerpen',
+        label: M.renameLabel('Antwerpen'),
+        defaultValue: 'Antwerpen',
+      });
+      expect(h.state().renameTarget, gesture).toBeNull();
+      h.dispose();
+    }
+  });
+
+  it('asks again with the reason after a refused name, and renames with an accepted one', async () => {
+    const dialogResolver = vi.fn().mockResolvedValueOnce('Brugge').mockResolvedValueOnce('Anvers');
+    const h = mount({ selectedIds: ['antwerpen'], dialogResolver });
+    h.key(h.card('antwerpen'), 'F2');
+    await settle();
+    await settle();
+    expect(dialogResolver.mock.calls[1]?.[0]).toMatchObject({ intent: 'rename', defaultValue: 'Brugge', error: M.nameTaken('Brugge') });
+    expect(ops(h)).toEqual([{ kind: 'rename', nodeId: 'antwerpen', previousName: 'Antwerpen', newName: 'Anvers' }]);
+    expect(h.state().alert).toBe('');
+  });
+});
+
+describe("#481 M6, D7: the tree's width", () => {
+  it('hands treeSize to the tree panel, and an even split without one', () => {
+    expect(mount({ treeSize: 240 }).view().treeSize).toBe(240);
+    expect(mount({ treeSize: '25%' }).view().treeSize).toBe('25%');
+    expect(mount().view().treeSize).toBeNull();
+  });
+
+  it("writes back the tree pane's px when a divider stops, as a whole number", () => {
+    const h = mount({ treeSize: 240 });
+    h.view().onSplitterResizeEnd?.({ sizes: [260.4, 700], orientation: 'horizontal' });
+    expect(h.changes('treeSize')).toEqual([260]);
+  });
+});
+
+describe('#481 M7, D8: a custom command sees the open folder', () => {
+  it('passes the open folder and its flags to enabled, on the toolbar, in the menu and when run', () => {
+    const enabled = vi.fn((_: readonly FileSystemNode[], context?: { allows(op: 'upload'): boolean }) => context?.allows('upload') ?? false);
+    const commands: FileManagerCustomCommand[] = [{ key: 'upload-here', label: 'Upload here', placement: 'both', enabled } as never];
+    // allowUpload off: the consumer replaces the built-in Upload; the folder's own flag still decides.
+    const h = mount({ commands, allowUpload: false, currentFolderId: 'gent', selectedIds: ['centrum'] });
+    const toolbarButton = () => h.q<HTMLButtonElement>('[role="toolbar"] [data-fm-custom="upload-here"]');
+    expect(toolbarButton().disabled).toBe(false);
+    menuAt(h.card('centrum'));
+    h.render();
+    expect(h.q<HTMLButtonElement>('.context-menu [data-fm-custom="upload-here"]').disabled).toBe(false);
+    h.click(h.q('.context-menu [data-fm-custom="upload-here"]'));
+    expect(h.events('command' as never)).toHaveLength(1);
+    expect(enabled.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(enabled.mock.calls.map(([, context]) => (context as { folderId?: string } | undefined)?.folderId)).toEqual(enabled.mock.calls.map(() => 'gent'));
+    expect(enabled.mock.calls[0][1]).toMatchObject({ folderId: 'gent', folder: node('gent') });
+    h.dispose();
+    const shared = mount({ commands, allowUpload: false, currentFolderId: 'shared' });
+    expect(shared.q<HTMLButtonElement>('[role="toolbar"] [data-fm-custom="upload-here"]').disabled).toBe(true);
   });
 });
