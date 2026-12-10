@@ -4,7 +4,7 @@ Issue: [#481](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/481) 
 [file-manager-gaps-481-plan.md](./file-manager-gaps-481-plan.md) · Spikes: `docs/prd/spikes/issue-481/` ·
 Status: **Accepted, 2026-12-10. Spikes S1–S5 run (§2.3), S5's screen-reader check included (NVDA, D5); M0
 done (§8, the owner's answers in a grilling session); M1 done (every new test red on master, plan M1); M2–M8
-done (plan); M9 next.**
+done (plan); M9's local sweep done.**
 - Three read-only investigations read `master` 49dad2c7c. Five spikes then measured it in Chromium, Firefox
   and WebKit, against the three demos. The notes and scripts are in `docs/prd/spikes/issue-481/`.
 - M0 settled Q1–Q10 and the test rules (§9). It also replaced Q3 with a policy input, `renameOnLeave` (D5).

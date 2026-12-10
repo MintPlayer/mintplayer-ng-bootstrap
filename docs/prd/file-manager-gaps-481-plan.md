@@ -3,7 +3,7 @@
 PRD: [file-manager-gaps-481.md](./file-manager-gaps-481.md)
 
 Status: **Accepted, 2026-12-10. S1–S5 run; M0 done (PRD §8, §9 T1–T4); M1 done (every new test red on
-master, on its defect); M2–M8 done; M9 next.** Branch
+master, on its defect); M2–M8 done; M9's local sweep done (the PR description lists what ran).** Branch
 `fix/481-file-manager-gaps`, from `master` 49dad2c7c.
 - The PRD comes from three read-only investigations of the source and five spikes in the browser (PRD §2.3).
 - One PR here. Mercator's adoption is part of MintPlayer.Spark#819, after the release (PRD §10).
