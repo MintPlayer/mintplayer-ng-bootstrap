@@ -180,8 +180,10 @@ Non-goals:
   is collapsed and the divider hidden. The breadcrumb, toolbar and list fill the width.
 - A **Folders** button (`data-fm-folders`, `aria-expanded`, `aria-controls` on the tree pane's id) appears in
   the breadcrumb bar. It opens the tree as a drawer over the content.
-- In the drawer: choosing a folder navigates and closes it; Escape and an outside click close it; focus
-  returns to the Folders button.
+- Opening the drawer moves focus to the tree's tab stop. In the drawer: choosing a folder navigates and
+  closes it; Escape and an outside click close it; focus returns to the Folders button. (Without the move
+  in, WebKit, which does not focus a clicked button, had focus nowhere after an Escape: found by the M11
+  e2e.)
 - Above the width the Folders button is `display: none` (out of the accessibility tree too).
 - **The drawer is the tree pane itself (S1, option a):** the pane always carries `popover="auto"`. It worked
   in three engines with one treeview, so no second copy of its state, and no nested overlay group.
@@ -476,3 +478,21 @@ the server render and in the browser. Read in the Spark repo on 2026-12-10:
 - **The language comes from `withSparkLanguage()`**, which sends the chosen language.
 - M12 checks that Mercator's server render reads both (cookie or header) and passes them to
   `<bs-file-manager>`. Anything still missing is Spark work, in the companion PR.
+
+## 11. Decided while implementing (M2–M11, 2026-12-10)
+
+Small calls the decisions above left open, made in the code and covered by its specs:
+
+- **A rename that clashes on blur is given up** (D5). Enter keeps the editor open with the refusal
+  announced; leaving the field cannot keep it open, so the old name stays.
+- **A column object without `value` or `format` that replaces a built-in keeps the built-in's text and
+  sort** (D6): `{ name: 'modifiedAt', label: 'Changed' }` only relabels the column.
+- **The Location of a hit at the root reads "Home"** (D17), the breadcrumb's own word for it.
+- **A long press opens the menu on rows and cards only** (D12). It rides the drag's pointer gesture now, and
+  tree items are drop targets, never drag sources.
+- **The context menu opens when only consumer commands are enabled** (D14), even with
+  `allowOperations: false`.
+- **A link's URL is bound on its own** (D15): `:href="r.href"` in the template, never in a bag. The fronts'
+  bag setters refuse URL attributes (`href`, `src`; Lit's `props()` throws on them).
+- **The demos drive uploads through the two-way `uploads`** (§7): React has no method handle (the
+  compiler's rule), so `reportUploadProgress` is the Angular, Vue and Lit convenience over the same model.

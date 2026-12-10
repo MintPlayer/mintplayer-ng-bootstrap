@@ -2,7 +2,13 @@
 
 PRD: [file-manager-libraries-479.md](./file-manager-libraries-479.md)
 
-Status: **M0 done, M1 recorded red, S1–S6 run, 2026-12-10. Next: M2.** Branch `feat/479-file-manager-libraries`, from `master` 3dcdf7923.
+Status: **M0–M11 implemented, 2026-12-10; M12 waits for the release.** Branch `feat/479-file-manager-libraries`, from `master` 3dcdf7923.
+- **M11's local sweep (2026-12-10):** the five libraries build; `compile-components-check` and `cem` are
+  clean; the ui-core, web-components, React, Vue and Angular file-manager, datatable and conformance specs
+  pass; the file-manager e2e passes in the three demos (Chromium and Firefox, plus WebKit on React and Vue),
+  and so do the axe entries. It caught three things, fixed on the branch: the shared suite looked for
+  `cell`s in a grid (they are `gridcell`s), the ng smoke tests needed scoping to the first of two
+  instances, and WebKit lost focus when the drawer closed on Escape (PRD D8: opening now focuses the tree).
 One PR here, then one in MintPlayer.Spark (M12).
 - The PRD and these specs come from three read-only investigations of the source (2026-12-10).
 - **S1–S6 ran on 2026-12-10.** One note each in `docs/prd/spikes/issue-479/`, beside the static pages they
