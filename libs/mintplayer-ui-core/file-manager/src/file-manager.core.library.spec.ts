@@ -125,11 +125,12 @@ function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement):
       el('button', b(view.foldersToggle), view.foldersLabel),
       ...view.crumbs.map((c) => el('span', b(view.crumbItem), el('button', b(c.bag), c.label))),
     ),
-    el('div', b(view.treePane), ...flat(view.tree.items).map((n) => el('div', b({ role: 'treeitem', 'data-node-id': n.id }), n.label))),
+    el('div', b(view.treePane), ...flat(view.tree.items).map((n) => el('div', b({ role: 'treeitem', 'data-node-id': n.id, tabindex: -1 }), n.label))),
     el('div', b(view.contentPane), el('div', b(view.contentBody), content), uploads, el('div', b(view.overlay), view.dropText)),
     view.menu
       ? el('ul', b(view.menu.list), ...view.menu.items.map((i) => el('li', b(i.li), i.button ? el('button', b(i.button), i.label) : null)))
       : null,
+    view.dragGhost ? el('div', b(view.dragGhost), view.dragGhostText) : null,
   ].filter((n): n is HTMLElement => !!n);
 }
 
@@ -464,7 +465,8 @@ describe('M4, D15: files as links', () => {
     // draggable="false": a link's native drag would cancel the pointer drag of D12.
     expect(h.row('antwerpen').card).toMatchObject({ href: '/drawings/antwerpen', role: 'option', class: 'icon-card', draggable: 'false' });
     expect(h.row('antwerpen').card['type']).toBeUndefined();
-    expect(h.row('antwerpen').nameLink).toMatchObject({ href: '/drawings/antwerpen', draggable: 'false' });
+    // tabindex -1 (S6): the row stays the grid's one tab stop.
+    expect(h.row('antwerpen').nameLink).toMatchObject({ href: '/drawings/antwerpen', draggable: 'false', tabindex: '-1' });
     expect([h.row('projects').href, h.row('projects').nameLink]).toEqual([null, null]);
     expect(h.row('projects').card).toMatchObject({ type: 'button' });
     expect(h.card('antwerpen').tagName).toBe('A');
@@ -696,6 +698,28 @@ describe('M6, D8: the Folders drawer', () => {
     expect(h.state().currentFolderId).toBe('gent');
     expect(h.view().foldersToggle['aria-expanded']).toBe('false');
   });
+
+  it('makes the tree pane the drawer itself: an auto popover the button opens from script (S1)', () => {
+    const h = mount();
+    expect(h.q('.tree-pane').getAttribute('popover')).toBe('auto');
+    // No popovertarget: the button is disabled until live, and the core's click would toggle it a second time.
+    expect(h.q('[data-fm-folders]').hasAttribute('popovertarget')).toBe(false);
+  });
+
+  it('follows the drawer when it closes by itself, and gives focus back to the button (S1)', () => {
+    const h = mount();
+    h.click(h.q('[data-fm-folders]'));
+    h.render();
+    h.q('.tree-pane [role="treeitem"]').focus();
+    // Escape and light dismiss close an auto popover natively: the core hears its toggle event.
+    const toggle = new Event('toggle');
+    Object.defineProperty(toggle, 'newState', { value: 'closed' });
+    h.q('.tree-pane').dispatchEvent(toggle);
+    h.render();
+    expect(h.view().foldersToggle['aria-expanded']).toBe('false');
+    // WebKit restores focus to nothing (a click does not focus a button there): the core does it.
+    expect(document.activeElement).toBe(h.q('[data-fm-folders]'));
+  });
 });
 
 describe('M7, D12: drag to move', () => {
@@ -799,6 +823,41 @@ describe('M7, D12: drag to move', () => {
     h.card('antwerpen').dispatchEvent(pointer('pointerup', 60));
     await settle();
     expect(ops(h)).toEqual([]);
+  });
+
+  it('swallows the click that ends a drag, and only that one (S3)', async () => {
+    const h = mount({ selectedIds: ['brugge'] });
+    // A drag that returns to where it started still clicks there, in all three engines.
+    dragTo(h.card('antwerpen'), null);
+    const after = new MouseEvent('click', { bubbles: true, cancelable: true });
+    h.card('antwerpen').dispatchEvent(after);
+    await settle();
+    expect(after.defaultPrevented).toBe(true);
+    expect(h.state().selectedIds).toEqual(['brugge']);
+    h.click(h.card('antwerpen'));
+    expect(h.state().selectedIds).toEqual(['antwerpen']);
+  });
+
+  it('shows a ghost in the top layer with the dragged name, or the count, and none at rest (S3)', () => {
+    const h = mount({ selectedIds: ['antwerpen', 'brugge'] });
+    expect(h.view().dragGhost).toBeNull();
+    h.card('brugge').dispatchEvent(pointer('pointerdown', 10));
+    under = h.card('projects');
+    h.card('brugge').dispatchEvent(pointer('pointermove', 60));
+    h.render();
+    // A manual popover: above any clipping ancestor; pointer-events: none in the sheet, so it is never the hit.
+    expect(h.view().dragGhost).toMatchObject({ popover: 'manual' });
+    expect(h.view().dragGhostText).toBe(M.itemCount(2));
+    h.card('brugge').dispatchEvent(pointer('pointerup', 60));
+    h.setInputs({ selectedIds: [] });
+    h.render();
+    h.card('antwerpen').dispatchEvent(pointer('pointerdown', 10));
+    h.card('antwerpen').dispatchEvent(pointer('pointermove', 60));
+    h.render();
+    expect(h.view().dragGhostText).toBe('Antwerpen');
+    h.card('antwerpen').dispatchEvent(pointer('pointerup', 60));
+    h.render();
+    expect(h.view().dragGhost).toBeNull();
   });
 
   it('asks about clashes as a paste does', async () => {

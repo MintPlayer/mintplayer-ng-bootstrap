@@ -2,13 +2,18 @@
 
 PRD: [file-manager-libraries-479.md](./file-manager-libraries-479.md)
 
-Status: **M1 written and recorded red, 2026-12-10.** Branch `feat/479-file-manager-libraries`, from `master` 3dcdf7923.
+Status: **M1 recorded red; S1–S6 run, 2026-12-10.** Branch `feat/479-file-manager-libraries`, from `master` 3dcdf7923.
 One PR here, then one in MintPlayer.Spark (M12).
 - The PRD and these specs come from three read-only investigations of the source (2026-12-10).
-- **S1–S6 not run.** Their notes go in `docs/prd/spikes/issue-479/`, one short `S<n>-*.md` each: what was
-  measured, where, and what it settles. Browser checks use the `playwright_node` MCP against the running
-  demos.
-- **M0 waits for the owner:** Q1–Q7.
+- **S1–S6 ran on 2026-12-10.** One note each in `docs/prd/spikes/issue-479/`, beside the static pages they
+  used. They ran in Chromium, Firefox and WebKit, through the `playwright_node` MCP on the ng demo and
+  Playwright scripts on the static pages. The PRD carries the results, and the specs they called for are
+  written and red (four in the core spec, two in the datatable's).
+- **Left for the owner's devices** (no emulator replaces them):
+  - S1 on a real Android phone and iOS Safari: the drawer, the back gesture, a long press on a row, and
+    scrolling a long list;
+  - S6 with NVDA and VoiceOver: a linked card reads as an option.
+- **M0 waits for the owner:** Q1–Q8.
 
 **Tests first.** M1 wrote the specs of every milestone (PRD §9). They are recorded red by one targeted run
 of only those files. Each later milestone turns its own specs green; everything else is verified by reading
@@ -17,7 +22,7 @@ and type-checking. The full sweep runs **once**, in M11. Push once, at the end o
 | Milestone | Scope |
 |---|---|
 | S1–S6 | Spikes (below) |
-| M0 | Grill: with the spike results, the owner answers Q1–Q7 and confirms or changes D1–D20 |
+| M0 | Grill: with the spike results, the owner answers Q1–Q8 and confirms or changes D1–D20 |
 | M1 | Specs written (done) and recorded red |
 | M2 | The five bugs (D1–D5) |
 | M3 | Columns, cell template and two-way sort (D6, D7) |
@@ -50,6 +55,12 @@ against the running demo. None of it is committed as product code.
     element moves between the flow and the top layer;
   - the long press (context menu) on a row, and whether a scroll of the list still works.
 - **Decides:** D8's mechanism and breakpoint, and the no-JS line in PRD §6.
+- **Result** ([S1-narrow-drawer.md](./spikes/issue-479/S1-narrow-drawer.md)):
+  - (a), at `36rem`, works in three engines.
+  - The splitter needs CSS overrides, since its engine does not refit.
+  - The core restores focus itself, because WebKit does not.
+  - The Folders button stays disabled without JS.
+  - Not yet on a real phone.
 
 ### S2: forwarding the consumer's cell template
 - **Prototype** a `cellTemplate` slot on the file manager, rendered inside the datatable's `#cell` slot for
@@ -60,6 +71,8 @@ against the running demo. None of it is committed as product code.
   recycles rows without stale content.
 - **Decides:** whether D6's slot works with the compiler as is, or the compiler needs a change. If it does,
   add a compiler spec for slot forwarding in the same milestone (M3).
+- **Result** ([S2-slot-forwarding.md](./spikes/issue-479/S2-slot-forwarding.md)): no compiler change. The
+  slot is generated in all four fronts, and it ran in Lit and React through a re-sort.
 
 ### S3: drag to move
 - **Prototype** D12 in the core with `DragGesture` and `elementFromPoint`, on the ng demo.
@@ -69,6 +82,12 @@ against the running demo. None of it is committed as product code.
   - no conflict with the datatable's column resize, its row selection, or text selection;
   - an OS file drag (HTML5 dnd) still reaches D11's handlers while a pointer drag is possible.
 - **Decides:** D12's hit-test selector, auto-scroll, and the ghost's markup.
+- **Result** ([S3-drag-to-move.md](./spikes/issue-479/S3-drag-to-move.md)):
+  - one `closest()` selector serves as the hit test;
+  - `user-select: none` on rows and cards (not `preventDefault`, which stops focus following a click);
+  - the core swallows the click after a drag;
+  - the ghost is a `popover="manual"`;
+  - auto-scroll is designed but needs the code to measure.
 
 ### S4: locale and time zone over SSR
 - **Measure** the ng SSR build and the React and Vue SSR demos with the server's `TZ=UTC` and the browser
@@ -76,12 +95,20 @@ against the running demo. None of it is committed as product code.
 - Record what each front does on the text mismatch (Angular patches; React and Vue warn or re-render).
 - **Decides:** whether `timeZone` may stay `null` by default, or the README must say "set it with SSR";
   and Q6.
+- **Result** ([S4-locale-zone-ssr.md](./spikes/issue-479/S4-locale-zone-ssr.md)):
+  - Angular patches silently, React regenerates the component, and Vue logs an error in production.
+  - So `locale: null` means `'en'` (Q6), and the README says to set `timeZone` with SSR.
+  - The demo already shows both bugs of item 4.
 
 ### S5: the uploads panel
 - **Prototype** the panel in the content pane, composing the progress-bar group, at 1280 px and 390 px.
 - **Measure:** the panel's height with 1, 5 and 20 uploads (scroll, not grow without bound); the progress
   bar's accessible name and value in Chromium's accessibility tree; Cancel and Dismiss reachable by Tab.
 - **Decides:** D10's markup and whether the panel collapses (a summary line) past a few entries.
+- **Result** ([S5-uploads-panel.md](./spikes/issue-479/S5-uploads-panel.md)):
+  - The panel is bounded at `min(40%, 14rem)` and scrolls itself.
+  - No automatic collapse. A `<details>` header and **Dismiss finished** are proposed as Q8; their specs
+    wait for M0.
 
 ### S6: links in a listbox and a grid
 - **Prototype** D15: `<a role="option" href>` cards and an `<a href>` in the name cell.
@@ -89,6 +116,11 @@ against the running demo. None of it is committed as product code.
   opens a tab, Ctrl/⌘+click toggles, the datatable's row keys still work with a link inside a cell. With
   NVDA (Windows) and VoiceOver (macOS, if available): a card reads as an option, not a link.
 - **Decides:** D15's click handling, and whether cards stay `option`s when they carry a link.
+- **Result** ([S6-links.md](./spikes/issue-479/S6-links.md)):
+  - D15 holds in three engines.
+  - New: the name link is `tabindex="-1"`, and the datatable gives focus back to the row after a click
+    inside it (M4, with its own spec).
+  - Not yet heard with a screen reader.
 
 ## Milestones
 
@@ -113,6 +145,12 @@ against the running demo. None of it is committed as product code.
   arrows ("↑ Modified ↓"), so the specs find a header by its sort button, not by an exact header name.
 - The shared suite cannot run before M9 (its demo section does not exist).
 - The ng demo's "Documents read-only" switch now also sets `paste: false` (the regression e2e needs it).
+- After the spikes: four core specs (S1, S3) and two datatable specs (S6) were added. They were recorded red
+  with one run of only those files: 55 core failures and 1 datatable failure; the datatable's other spec
+  passes because it guards today's behaviour.
+- **For targeted runs from M2 on**, run vitest from the library with its own config. It runs only the named
+  files, in seconds:
+  `cd libs/mintplayer-ui-core && npx vitest run --config vite.config.mts file-manager/src/<file>.spec.ts`.
 
 ### M2 — the five bugs (D1–D5)
 - `insideSources`, `sameName`, the `fileManagerCommands` context object, the target folder's flags,
@@ -127,7 +165,7 @@ against the running demo. None of it is committed as product code.
 
 ### M4 — commands, icons, links, delete (D13–D16)
 - `icon` on actions and menu items; `commands` and the `command` output; `hrefFor`, the name-cell link and
-  linked cards (S6); `deleteConfirm(nodes)` and the dialog `intent`.
+  linked cards (S6); `deleteConfirm(nodes)` and the dialog `intent`. The datatable gives focus back to the row after a click inside it (S6; its spec is in `datatable.core.spec.ts`).
 
 ### M5 — uploads (D9–D11)
 - `accept`, `acceptsFile`, `errorReported` `rejected`; the uploads panel (S5), `uploadCancel`,

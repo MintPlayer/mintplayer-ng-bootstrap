@@ -2,10 +2,13 @@
 
 Issue: [#479](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/479) · Plan:
 [file-manager-libraries-479-plan.md](./file-manager-libraries-479-plan.md) · Spikes:
-`docs/prd/spikes/issue-479/` · Status: **Draft, 2026-12-10.**
+`docs/prd/spikes/issue-479/` · Status: **Draft, 2026-12-10; spikes run.**
 - Three read-only investigations read `master` 3dcdf7923. They ran nothing in a browser.
 - The specs are written before the code (plan M1). They are red until the milestone that implements them.
-- Six spikes (S1–S6) settle what reading could not. The open questions (§8) wait for the owner.
+- Six spikes (S1–S6) ran on 2026-12-10, in Chromium, Firefox and WebKit, on the ng demo and on static
+  pages. Each has a note in the spike folder. Their results are folded into D4, D6, D8, D10, D12, D15
+  and §6, and the specs that follow from them are written.
+- The open questions (§8) wait for the owner.
 
 Companion change in MintPlayer.Spark: Mercator moves `/query/my-drawings` onto `<bs-file-manager>`
 (MintPlayer.Spark#819) after the release.
@@ -114,7 +117,12 @@ Non-goals:
 ### D4. Dates and sizes in the app's language (item 4)
 - New input `locale: string | null` (BCP 47). `null` formats as `en`, like the default messages, so the
   server and the browser agree (Q6).
-- New input `timeZone: string | null` (IANA). `null` is the runtime's zone. S4 decides whether SSR needs it set.
+- New input `timeZone: string | null` (IANA). `null` is the runtime's zone. No fixed default is right for
+  date-time values, so the README says: with SSR, pass the same `locale` and `timeZone` to the server and
+  the client. S4 measured what happens otherwise:
+  - React discards the server render ("Hydration failed …") and regenerates the component;
+  - Vue logs a mismatch error in production and patches the text;
+  - Angular patches silently, so the date visibly changes after load.
 - `formatDate(node, { locale, timeZone })` formats with
   `Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short', timeZone })`.
 - A value without a time (`2026-05-04`) formats as a date only, in UTC, so it never shifts a day.
@@ -149,8 +157,11 @@ Non-goals:
 - Sorting by a column object sorts by its `value`.
 - **A scoped slot `cellTemplate`** (`{ node, column, text }`) renders the cells of the column objects, so a
   consumer can draw a badge for the kind. Built-in columns keep their own cells, and the name cell is never
-  replaced (icon, link and rename editor live there). S2 proves the slot reaches the datatable's `#cell` in
-  all four fronts.
+  replaced (icon, link and rename editor live there).
+- S2: the compiler forwards the slot into the datatable's `#cell` as it is, in all four fronts; it ran in
+  Lit and React and followed a re-sort. `node` comes first, so it is Angular's `$implicit`
+  (`*bsFileManagerCellTemplate="let node; let text = text"`). The template's guard reads data, not a
+  function: each row carries a record of which of its columns are custom.
 - `fileManagerColumns(messages, columns?)` keeps one array per `(messages, columns)` pair: a new array makes
   the datatable forget its column widths.
 
@@ -160,18 +171,32 @@ Non-goals:
 - Angular `[(sortColumns)]`, Vue `v-model:sortColumns`, React `onSortColumnsChange`, Lit `sortcolumnschange`.
 
 ### D8. A narrow-screen layout (item 8)
-- Below a width, by container query on the root (`container-type: inline-size`), the tree pane and the
-  splitter's divider are hidden. The breadcrumb, toolbar and list fill the width.
+- Below `36rem`, by container query on the root (`container-type: inline-size`), the tree's splitter pane
+  is collapsed and the divider hidden. The breadcrumb, toolbar and list fill the width.
 - A **Folders** button (`data-fm-folders`, `aria-expanded`, `aria-controls` on the tree pane's id) appears in
   the breadcrumb bar. It opens the tree as a drawer over the content.
 - In the drawer: choosing a folder navigates and closes it; Escape and an outside click close it; focus
   returns to the Folders button.
 - Above the width the Folders button is `display: none` (out of the accessibility tree too).
-- **S1 decides the drawer's mechanism**, on a phone, before it is built (the issue asks for this):
-  (a) the one tree pane becomes a `popover` at narrow widths (one treeview, top layer, native light dismiss);
-  (b) a second treeview in a popover (two instances, so the ids need a suffix);
-  (c) the `mp-offcanvas` group composed into the template (the first group to nest an overlay).
-  Proposed: (a). S1 also sets the breakpoint (proposed `36rem`) and checks the splitter with a hidden panel.
+- **The drawer is the tree pane itself (S1, option a):** the pane always carries `popover="auto"`. It worked
+  in three engines with one treeview, so no second copy of its state, and no nested overlay group.
+  - Above the breakpoint, author CSS puts the closed popover back in flow:
+    `.tree-pane[popover]:not(:popover-open)` gets `display: block; position: static` and the UA box
+    reset.
+  - The drawer look keys on `:popover-open`, outside the query, so a drawer left open while the host
+    widens stays a drawer until dismissed.
+  - Below the breakpoint, the tree's splitter pane is collapsed to 0, **not** `display: none`: an
+    ancestor with `display: none` hides an open popover too. The content pane's measured inline width is
+    overridden (`width: auto !important; flex: 1 1 0 !important; min-width: 0`), because the splitter's
+    engine does not refit when a pane is hidden.
+  - The core opens and closes the drawer itself (`showPopover` / `hidePopover`); the button has no
+    `popovertarget`. It follows the native closes (Escape, light dismiss) through the pane's `toggle`
+    event.
+  - On close, if focus was in the drawer, the core moves it to the Folders button: WebKit restores focus
+    to nothing.
+  - (b) a second treeview and (c) `mp-offcanvas` were not built: (a) passed every check.
+- Not yet seen on a real phone (the owner's check, plan S1): open, choose, the back gesture, a long press
+  on a row, and scrolling a long list.
 - Warning carried from CLAUDE.md: a host with `container-type: inline-size` has zero intrinsic inline size,
   so the file manager collapses in a shrink-to-fit context. The demos and Mercator give it a width; the
   README must say so.
@@ -195,6 +220,13 @@ Non-goals:
 - `reportUploadProgress(uploadId, update)` takes `{ progress?, status?, error?, phase? }` instead of three
   positional arguments (a breaking change; flagged in Q5).
 - Progress ticks are not announced; outcomes are (as today).
+- **Bounded (S5):** the panel takes at most `min(40%, 14rem)` of the content pane and scrolls itself. A 480px
+  pane keeps 279px for the list at any number of uploads. Each bar is the progress-bar group, named by
+  the file. During a `phase` the bar is indeterminate and the phase is the status text.
+- **Proposed (Q8):** every entry's button is a tab stop, so a drop of 20 files adds 20 stops. A header line
+  as a native `<details open>` summary ("Uploads · 3 of 20 done") lets the user fold the panel. One
+  **Dismiss finished** button (`data-fm-uploads-dismiss-all`) clears every done, failed and cancelled
+  entry. No automatic collapse: it would move the buttons a keyboard user is about to reach.
 
 ### D11. Drop onto a folder (item 11)
 - An OS drop on a folder row, a folder card or a tree item uploads into that folder. A drop anywhere else in
@@ -211,11 +243,23 @@ Non-goals:
   conflicts }`, after the same clash questions. The clipboard is untouched.
 - Refused, with no event: a target inside the sources (D1), a folder that refuses `paste` (D2), sources that
   refuse `cut`, and the folder the sources are already in.
-- During the drag: a ghost with the count follows the pointer, the target under it is marked
-  `data-drop-target`, Escape cancels.
-- Hit testing is `elementFromPoint` plus `closest('[data-node-id], tr[data-row-key], [data-fm-navigate]')`.
-  S3 checks it over the virtual-scrolled datatable, auto-scroll near the edges, and the datatable's own
-  pointer handling (column resize).
+- During the drag: a ghost with the name (one node) or `messages.itemCount(n)` follows the pointer, the
+  target under it is marked `data-drop-target`, Escape cancels.
+- What S3 measured, and what the core therefore does:
+  - **Hit test:** `elementFromPoint` plus `closest('tbody tr[data-row-key], [role=treeitem][data-node-id],
+    [data-fm-navigate], .icon-card')`. This resolved rows, tree items and crumbs in three engines.
+  - **Ghost:** a `popover="manual"` element in the template (`view.dragGhost`), so no clipping or stacking
+    ancestor can cut it. It is `pointer-events: none`, or it would be the hit.
+  - **Text selection:** a row drag selects text in Chromium and WebKit. The group's sheet gives the
+    list's rows and the cards `user-select: none`, and `user-select: text` back to the rename input.
+    `preventDefault` on `pointerdown` would also stop focus following a click, which breaks the
+    datatable's keymap.
+  - **The closing click:** a drag that ends where it started still clicks there, in all engines. The core
+    swallows the one click that follows a drag.
+  - **Auto-scroll:** within 2rem of the top or bottom edge of the scroller under the pointer
+    (`.content-body`, `.tree-pane`), a rAF loop scrolls it.
+  - **No conflict** with column resize (its handles are in `thead`) or with OS file drops (HTML5 events,
+    never `pointerdown`).
 - **Touch:** no drag. A long press stays the context menu, and Cut and Paste do the move (Q4).
 - **Keyboard:** Cut and Paste are the equivalent (CLAUDE.md: every pointer gesture has one). The demo's
   keymap says so.
@@ -252,7 +296,15 @@ Non-goals:
 - Left click selects as today and is `preventDefault`ed; double click and Enter emit `nodeOpen` as today.
   Middle click (`auxclick`) is left to the browser, so it opens a new tab. Ctrl/⌘+click keeps toggling the
   selection (Explorer's rule wins). "Open in a new tab" in the menu is a D14 command.
-- S6 checks the semantics in three engines and with a screen reader.
+- S6 confirmed all of this in three engines. Enter's keydown `preventDefault` keeps the link itself from
+  firing, and Chromium exposes a linked card as `option`. Two additions:
+  - **The name link is `tabindex="-1"`.** Otherwise every row adds a tab stop and the grid loses its single
+    one.
+  - **The datatable gives focus back to the row** after a click lands focus on an element inside it that
+    is no tab stop. The row's keymap runs only while the row has focus, and a clicked link takes focus
+    in Chromium and Firefox, so the arrow keys went dead. This is a datatable change, good for any
+    link in a cell, and keeps the file manager out of the datatable's DOM.
+- Not yet heard with NVDA or VoiceOver (the owner's check).
 
 ### D16. The nodes in the delete confirmation (item 16)
 - `messages.deleteConfirm(nodes: readonly FileSystemNode[])` replaces `deleteConfirm(count)` (breaking).
@@ -294,6 +346,7 @@ Non-goals:
 | Outputs | `command`, `uploadCancel` | `errorReported` gains `kind: 'rejected'` with `fileName` |
 | Methods | — | `reportUploadProgress(id, update)` (Q5) |
 | Types | `FileManagerColumn`, `FileManagerColumnDef`, `FileManagerCustomCommand`, `UploadUpdate` | `OperationFlags.upload`; `UploadEntry.name`, `.phase`, status `'cancelled'`; dialog requests gain `intent` (+ `nodeIds`) |
+| Datatable | — | A click that lands focus on a non-tab-stop inside a row gives focus back to the row (S6) |
 | Helpers | `insideSources`, `sameName`, `acceptsFile` | `fileManagerCommands(allow, selection, context)`; `formatDate(node, options)`; `formatSize(node, options)`; `folderEntries(…, options)`; `fileManagerColumns(messages, columns?)` |
 | Messages | `cannotPasteIntoSource`, `folders`, `uploads`, `cancelUpload(name)`, `dismissUpload(name)`, `uploadPending`, `uploadUploading`, `uploadDone`, `uploadFailed`, `uploadCancelled`, `announceUploadCancelled(name)`, `rejectedFile(name)`, `itemCount(n)`, `location` | `deleteConfirm(nodes)` |
 
@@ -306,10 +359,11 @@ The default English texts the specs assert on: `folders` "Folders", `uploads` "U
 ## 6. No-JS
 
 - Tier 2, as today. The server renders the list, the tree and the Folders button closed and disabled.
-- At narrow widths without JS the tree is hidden and the Folders button cannot open it. The breadcrumb is
-  disabled too, so the user sees the root folder only: the same as today's no-JS view, minus the tree.
-  S1 checks whether option (a) can show the tree with no JS (a `popover` needs no script with
-  `popovertarget`), which would be better.
+- At narrow widths without JS the tree is hidden and the Folders button is disabled. S1 found that a
+  `popovertarget` would open the drawer with no script, but its tree items cannot navigate without
+  script, so it would be a dead end. The button stays disabled until live, like the toolbar. The
+  breadcrumb is disabled too, so the user sees the root folder only: today's no-JS view, minus the tree.
+- Above the breakpoint the layout is pure CSS, so the no-JS wide view is unchanged.
 - Links (D15) work with no JS: a file can be opened from the server HTML.
 
 ## 7. Demos
@@ -365,8 +419,13 @@ paste (the regression e2e needs it).
 - **Q4.** No touch drag (proposed): a long press stays the context menu; Cut and Paste move.
 - **Q5.** `reportUploadProgress(id, update)` replaces the positional form (breaking, flagged).
 - **Q6.** `locale: null` formats as `en` (proposed, deterministic over SSR), or as the runtime's default
-  (today's behaviour, which differs between server and browser)?
+  (today's behaviour, which differs between server and browser)? S4 measured the cost of the runtime
+  default: Node takes the OS locale, so the demo's server renders `4/5/2026` while an en-US browser shows
+  `5/3/2026`. On that mismatch React regenerates the component.
 - **Q7.** Searching across folders: does opening a hit clear the search (proposed), or keep it?
+- **Q8.** The uploads panel's header (from S5): a native `<details open>` summary with the count, and one
+  **Dismiss finished** button. It adds two strings and a control the issue did not ask for. Proposed: yes.
+  Without it, a drop of 20 files puts 20 tab stops in a row.
 
 ## 9. Tests
 
@@ -377,6 +436,7 @@ Written first (plan M1); each is red until its milestone lands.
 | `libs/mintplayer-ui-core/file-manager/src/file-manager.library.spec.ts` | vitest | The pure helpers: D1–D6, D9, D17, D18 |
 | `libs/mintplayer-ui-core/file-manager/src/file-manager.core.library.spec.ts` | vitest | The core through host-core markup: D1, D2, D4–D18 |
 | `libs/mintplayer-ui-core/file-manager/src/file-manager.spec.ts` | vitest | One existing expectation corrected: it encoded bug 3 |
+| `libs/mintplayer-ui-core/datatable/src/datatable.core.spec.ts` | vitest | Focus back on the row after a click inside it (S6) |
 | `libs/mintplayer-ui-core/file-manager/src/file-manager.core.spec.ts` | vitest | One existing test moved to the `reportUploadProgress(id, update)` form |
 | `libs/mintplayer-web-components/file-manager/src/mp-file-manager.library.spec.ts` | vitest | The real template in the Lit front: links, Folders button, uploads panel, command icons |
 | `apps/ng-bootstrap-demo-e2e/e2e/file-manager.spec.ts` | playwright | Regressions 1–3 on the existing ng demo |

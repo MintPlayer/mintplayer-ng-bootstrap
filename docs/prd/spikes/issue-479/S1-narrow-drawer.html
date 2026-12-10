@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- Spike S1 (#479): one tree pane that is in flow above the breakpoint and a popover drawer below it.
+     The pane sits inside a splitter pane that is collapsed to 0px (not display:none) on a narrow host.
+     Measured by window.measure() in three engines; see S1-narrow-drawer.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S1 narrow drawer</title>
+<style>
+  body { margin: 0; font: 14px system-ui; }
+  .fm { container: fm / inline-size; border: 1px solid #999; height: 400px; display: flex; flex-direction: column; }
+  nav { display: flex; gap: .5rem; padding: .25rem; border-bottom: 1px solid #ccc; }
+  .split { display: flex; flex: 1 1 auto; min-height: 0; }
+  /* What the splitter's engine writes after it measures: fixed px per pane. */
+  .pane { flex: 0 1 auto; width: 50%; overflow: auto; }
+  .divider { flex: 0 0 auto; width: 14px; background: #ddd; }
+  .tree-pane { height: 100%; }
+  [role=treeitem] { padding: .25rem .5rem; }
+  [role=treeitem]:focus-visible { outline: 2px solid blue; }
+
+  /* The drawer look follows the open state, not the width: a drawer left open while the host widens
+     (a phone rotated) stays a drawer until it is dismissed, then the pane is back in flow. */
+  .tree-pane:popover-open { width: min(20rem, 85vw); height: 100dvh; inset: 0 auto 0 0; margin: 0; border: 0; box-shadow: 0 0 1rem rgba(0,0,0,.3); background: Canvas; }
+  @container fm (min-width: 36rem) {
+    .tree-pane[popover]:not(:popover-open) { display: block; position: static; inset: auto; width: auto; height: 100%; margin: 0; border: 0; padding: 0; overflow: auto; color: inherit; background: transparent; }
+    .folders { display: none; }
+  }
+  @container fm (max-width: calc(36rem - 0.02px)) {
+    .pane:has(> .tree-pane) { width: 0 !important; flex: 0 0 0 !important; overflow: hidden; }
+    .divider { display: none; }
+    .pane:has(> .content) { width: auto !important; flex: 1 1 0 !important; min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="fm" id="fm">
+  <nav aria-label="Breadcrumb">
+    <button type="button" class="folders" popovertarget="tree" aria-controls="tree" aria-expanded="false">Folders</button>
+    <button type="button" aria-current="page">Home</button>
+  </nav>
+  <div class="split">
+    <div class="pane" style="flex: 0 1 auto; width: 166.8px">
+      <div class="tree-pane" id="tree" popover="auto">
+        <div role="tree" aria-label="Folders">
+          <div role="treeitem" tabindex="0" aria-selected="true">Home</div>
+          <div role="treeitem" tabindex="-1" aria-selected="false">Projects</div>
+          <div role="treeitem" tabindex="-1" aria-selected="false">Imports</div>
+        </div>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="pane" style="flex: 0 1 auto; width: 166.8px">
+      <div class="content"><table style="width: 100%"><tr><td>Antwerpen.dwg</td><td>1,2 MB</td></tr></table></div>
+    </div>
+  </div>
+</div>
+<script>
+  window.measure = () => {
+    const tree = document.getElementById('tree');
+    const panes = document.querySelectorAll('.pane');
+    const w = (e) => Math.round(e.getBoundingClientRect().width);
+    const r = tree.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + 20, r.top + 10);
+    return {
+      fm: w(document.getElementById('fm')), treePane: w(panes[0]), content: w(panes[1]),
+      open: tree.matches(':popover-open'), treeRect: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+      hitInTree: tree.contains(hit), folders: getComputedStyle(document.querySelector('.folders')).display,
+    };
+  };
+</script>
+</body>
+</html>
