@@ -22,7 +22,9 @@ export function breadcrumbSuite(test: Test, expect: Expect, options: BreadcrumbS
       await expect(items.nth(1)).toBeVisible();
       const second = await items.nth(1).evaluate((item) => getComputedStyle(item, '::before').content);
       expect(second, 'the divider is still drawn').toMatch(/^"\/"/);
-      expect(await nav.ariaSnapshot(), 'nothing of the divider is read').not.toContain('/');
+      // The links' own /url lines are not read: only the names and the text are.
+      const spoken = (await nav.ariaSnapshot()).replace(/^\s*- \/url: .*$/gm, '');
+      expect(spoken, 'nothing of the divider is read').not.toContain('/');
     });
   });
 }

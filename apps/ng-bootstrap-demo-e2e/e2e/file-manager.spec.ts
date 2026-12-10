@@ -19,10 +19,10 @@ test('file manager renders tree, datatable and breadcrumb on the enterprise rout
   await expect(fm.getByRole('button', { name: 'New folder' }).first()).toBeVisible();
   await expect(fm.getByRole('button', { name: 'Rename' }).first()).toBeVisible();
 
-  // Breadcrumb starts at Home (current page)
+  // Breadcrumb starts at Home (current page). Since #481 D2 the current item carries aria-current, not its button.
   const home = fm.getByRole('button', { name: 'Home', exact: true });
   await expect(home).toBeVisible();
-  await expect(home).toHaveAttribute('aria-current', 'page');
+  await expect(fm.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem').last()).toHaveAttribute('aria-current', 'page');
 
   // Tree contains top-level folders from the mock data
   await expect(fm.getByRole('treeitem', { name: 'Documents' })).toBeVisible();
@@ -41,8 +41,10 @@ test('navigating into a folder updates the breadcrumb', async ({ page }) => {
   // Double-click the Documents folder row to navigate in
   await page.getByRole('row', { name: /Documents/ }).first().dblclick();
 
-  // Breadcrumb now shows "Documents" as the current segment
-  await expect(page.getByRole('button', { name: 'Documents' }).last()).toHaveAttribute('aria-current', 'page');
+  // Breadcrumb now shows "Documents" as the current item (#481 D2: aria-current is on the item)
+  const crumbs = firstInstance(page).getByRole('navigation', { name: 'Breadcrumb' }).getByRole('listitem');
+  await expect(crumbs.last()).toHaveText('Documents');
+  await expect(crumbs.last()).toHaveAttribute('aria-current', 'page');
 
   // The new file list should show the child folders
   await expect(page.getByRole('row', { name: /Reports/ })).toBeVisible();

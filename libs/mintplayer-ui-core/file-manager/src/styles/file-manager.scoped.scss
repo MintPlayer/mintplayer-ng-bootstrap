@@ -424,13 +424,16 @@
   height: 1rem;
 }
 
+// Exactly one line box tall, so the row keeps its height while editing (#481 T3): the list's virtual window
+// sizes every row alike. The frame is a shadow, which takes no space; a border or vertical padding would.
 .rename-input {
   width: 100%;
   font: inherit;
   color: inherit;
   background-color: var(--bs-body-bg, #fff);
-  border: 1px solid var(--bs-primary, #0d6efd);
-  padding: 0.1rem 0.3rem;
+  border: 0;
+  box-shadow: 0 0 0 1px var(--bs-primary, #0d6efd);
+  padding: 0 0.3rem;
   border-radius: 0.2rem;
   user-select: text;
   -webkit-user-select: text;
