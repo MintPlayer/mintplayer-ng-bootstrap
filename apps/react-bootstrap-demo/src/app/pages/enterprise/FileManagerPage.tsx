@@ -9,6 +9,7 @@ import {
   LIBRARY_COMMANDS,
   LIBRARY_INITIAL_SORT,
   LIBRARY_NODES,
+  LIBRARY_TREE_SIZE,
   addUploadedDrawing,
   applyOperation,
   commandText,
@@ -18,8 +19,10 @@ import {
   libraryIcon,
   libraryMessages,
   libraryNamesClash,
+  libraryRenameOnLeave,
   libraryUploadName,
   sortText,
+  treeSizeText,
 } from './drawing-library';
 import './FileManagerPage.css';
 
@@ -43,6 +46,8 @@ const LIBRARY_SOURCE = `<BsFileManager
   onSortColumnsChange={setSort}
   uploads={uploads}
   onUploadsChange={setUploads}
+  treeSize={treeSize}
+  onTreeSizeChange={setTreeSize}
   locale="nl-BE"
   timeZone="Europe/Brussels"
   nameComparison="case-insensitive"
@@ -54,6 +59,7 @@ const LIBRARY_SOURCE = `<BsFileManager
   commands={LIBRARY_COMMANDS}
   iconResolver={libraryIcon}
   messages={messages}
+  renameOnLeave={libraryRenameOnLeave}
   onOperation={(op) => setNodes((all) => applyOperation(all, op))}
   onUploadRequest={(e) => uploader.start(e.uploads)}
   onUploadCancel={(e) => uploader.cancel(e.id)}
@@ -71,6 +77,8 @@ function DrawingLibrary() {
   const [uploads, setUploads] = useState<readonly UploadEntry[]>([]);
   const [command, setCommand] = useState('Last command: none');
   const [error, setError] = useState('Last error: none');
+  // #481 D7: the tree's width, written back when a divider moves.
+  const [treeSize, setTreeSize] = useState<FileManagerInputs['treeSize']>(LIBRARY_TREE_SIZE);
   // The delete confirmation counts the drawings in the folder as they are now.
   const latest = useRef(nodes);
   useEffect(() => {
@@ -99,6 +107,8 @@ function DrawingLibrary() {
           onSortColumnsChange={setSort}
           uploads={uploads}
           onUploadsChange={setUploads}
+          treeSize={treeSize}
+          onTreeSizeChange={setTreeSize}
           locale="nl-BE"
           timeZone="Europe/Brussels"
           nameComparison="case-insensitive"
@@ -110,6 +120,7 @@ function DrawingLibrary() {
           commands={LIBRARY_COMMANDS}
           iconResolver={libraryIcon}
           messages={messages}
+          renameOnLeave={libraryRenameOnLeave}
           onOperation={(op: OperationEventDetail) => setNodes((all) => applyOperation(all, op))}
           onUploadRequest={(e) => uploader.start(e.uploads)}
           onUploadCancel={(e) => uploader.cancel(e.id)}
@@ -123,7 +134,13 @@ function DrawingLibrary() {
       <div className="small text-body-secondary mt-2">
         <p className="mb-0" data-testid="library-sort">{sortText(sort ?? [])}</p>
         <p className="mb-0" data-testid="library-command">{command}</p>
-        <p data-testid="library-error">{error}</p>
+        <p className="mb-0" data-testid="library-error">{error}</p>
+        <p>
+          <span data-testid="library-tree-size">{treeSizeText(treeSize)}</span>
+          <button type="button" className="btn btn-link btn-sm p-0 ms-2 align-baseline" onClick={() => setTreeSize(LIBRARY_TREE_SIZE)}>
+            Reset the tree's width
+          </button>
+        </p>
       </div>
     </>
   );
@@ -160,8 +177,12 @@ export function FileManagerPage() {
           newest first, dates and numbers in <code>nl-BE</code> and <code>Europe/Brussels</code>, name
           clashes that ignore case and apply to folders only (two drawings may share a name;{' '}
           <code>namesClash</code>), <code>.dwg</code> / <code>.dxf</code> uploads named without their
-          extension, a search across every folder, a link to each drawing, and two commands of its own.
-          <em> Shared</em> is read-only. Drag a drawing onto a folder to move it.
+          extension, a search across every folder, a link to each drawing, and three commands of its own.
+          <em> Shared</em> is read-only, so its <em>Upload here</em> command is disabled too: a command's{' '}
+          <code>enabled</code> also receives the open folder. Drag a drawing onto a folder to move it. The tree
+          starts 240 px wide, and a divider move writes the new width back through <code>treeSize</code> /{' '}
+          <code>onTreeSizeChange</code>. A name that is already taken stays in the rename editor, with its
+          message, when you click elsewhere or leave the window (<code>renameOnLeave</code>).
         </p>
         <DrawingLibrary />
         <BsCodeSnippet code={LIBRARY_SOURCE} language="tsx" />

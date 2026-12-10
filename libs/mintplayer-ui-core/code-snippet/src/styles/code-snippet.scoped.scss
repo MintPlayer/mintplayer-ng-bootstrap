@@ -10,7 +10,7 @@
 // The bs-code-snippet / mp-code-snippet host, or a div in React and Vue.
 //
 // A flex COLUMN so the listing can be given a height: `pre` is the only in-flow
-// child (the copy button and toast are absolutely positioned), and as a flex
+// child (the copy button and notice are absolutely positioned), and as a flex
 // item with `min-height: 0` it shrinks to the height the host is given and
 // scrolls the overflow. As a plain block, `height: 160px` clipped the code with
 // `scrollTop` pinned at 0. Unconstrained, the host grows with the listing.
@@ -216,7 +216,9 @@ a.line-number:focus-visible {
   opacity: 0.5;
 }
 
-.toast {
+// The "Copied!" notice. Its own class: Bootstrap's toasts part, which another component on the page may
+// install, hides a .toast without .show (#481 D3).
+.copy-notice {
   position: absolute;
   bottom: 0.5rem;
   right: 0.5rem;
@@ -233,7 +235,7 @@ a.line-number:focus-visible {
   user-select: none;
 }
 
-.toast.visible {
+.copy-notice.visible {
   opacity: 1;
   transform: translateY(0);
 }
@@ -241,7 +243,7 @@ a.line-number:focus-visible {
 // Transitions here are decoration, not information.
 @media (prefers-reduced-motion: reduce) {
   .copy,
-  .toast {
+  .copy-notice {
     transition: none;
   }
 }

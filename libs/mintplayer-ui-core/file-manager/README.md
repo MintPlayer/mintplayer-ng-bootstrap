@@ -18,6 +18,7 @@ to `nodes`.
 | `currentFolderId` | `null` | **two-way**: the open folder |
 | `selectedIds` | `[]` | **two-way** |
 | `viewMode` | `'list'` | **two-way**: `'list'` or `'icons'` |
+| `treeSize` | `null` | **two-way**: the folder tree's width. A number is px, a string any CSS length or percentage; `null` splits evenly. It is the tree panel's `initialSize`, so the server HTML already has it, and it never takes more than leaves the list its minimum. A divider move (drag or key) writes the tree's px back as a number; a window resize writes nothing |
 | `sortColumns` | `[]` | **two-way**: `[{ property, direction }]`, as the datatable's. Folders always come first |
 | `uploads` | `[]` | **two-way**: the tracked uploads (below) |
 | `pending` | `{}` | **two-way**: busy nodes, by id |
@@ -36,7 +37,8 @@ to `nodes`.
 | `commands` | `[]` | your own commands (below) |
 | `iconResolver` | `null` | `(key, node?) => svg \| undefined`. Nodes ask `node.iconKey` (else `folder` / `file`); the toolbar and menu ask `command:<key>` (`command:newFolder`, `command:upload`, …, `command:folders`); the view toggles ask `view:list` / `view:icons`; a custom command asks its `iconKey`. `undefined` keeps the built-in |
 | `messages` | `null` | partial `FileManagerMessages`: every visible string and accessible name. `deleteConfirm(nodes)` receives the nodes |
-| `dialogResolver` | `null` | replaces `window.confirm` / `window.prompt`. Requests carry an `intent` (`'delete'` with `nodeIds`, `'new-folder'`) |
+| `dialogResolver` | `null` | replaces `window.confirm` / `window.prompt`. Requests carry an `intent`: `'delete'` with `nodeIds`, `'new-folder'`, or `'rename'` with `nodeId` (the icons view renames through the prompt). A prompt asked again after a refused name carries `error`, the reason, to show beside the field |
+| `renameOnLeave` | `null` | `(context) => 'commit' | 'keep' | 'give-up'`: what happens to a rename that ends without Enter or Escape (below) |
 | `conflictResolver` | `null` | asked once per same-name clash on paste, move and upload; unset, the incoming entry replaces |
 | `loadChildren` | `null` | `(parentId) => Promise<FileSystemNode[]>`: a lazy tree |
 | `searchPlaceholder` | `null` | the search box's placeholder |
@@ -51,8 +53,9 @@ to `nodes`.
   conflict questions. A file dropped on a folder row, card or tree item goes to that folder.
 - `uploadCancel`: `{ id, upload }`. The entry is already `cancelled`: abort its request.
 - `command`: `{ key, nodes, folderId }`, for one of `commands`.
-- `errorReported`: `{ kind: 'operation', message, nodeId? }` from `reportError()`, or
-  `{ kind: 'rejected', fileName, message }` from `accept`.
+- `errorReported`: `{ kind: 'operation', message, nodeId? }` from `reportError()`,
+  `{ kind: 'rejected', fileName, message }` from `accept`, or `{ kind: 'name-taken', nodeId, name, message }`
+  when a rename ends on a name that is already taken (below).
 
 Angular, Vue and Lit also have the methods `markPending`, `clearPending`, `reportError`,
 `reportUploadProgress(id, { progress?, status?, error?, phase? })` and `clearUpload`. React reaches no
@@ -89,8 +92,50 @@ const commands: FileManagerCustomCommand[] = [
 ];
 ```
 
-`placement` is `'menu'` (default), `'toolbar'` or `'both'`; `enabled(selection)` unset means always.
+`placement` is `'menu'` (default), `'toolbar'` or `'both'`; `enabled(selection, context)` unset means always.
+`context` is the open folder: `{ folderId, folder, allows(op) }`. `allows('upload')` resolves that folder's own
+flag against `allowOperations`, as the built-in commands do, so a read-only folder can disable your command
+too. It does not read `allowUpload`, which you turn off when your command replaces the built-in Upload:
+
+```ts
+{ key: 'upload-here', label: 'Upload here', placement: 'toolbar', enabled: (sel, context) => context.allows('upload') }
+```
+
 Your commands come first in the context menu, above a separator. Choosing one fires `command`.
+
+## Renaming
+
+In the list, F2 (or Rename) opens an editor in the row. Enter commits, Escape abandons, and focus returns
+to the row either way. A name that is already taken (`nameComparison`, `namesClash`) is refused on Enter: the
+editor stays, and a message under it, which the editor names in `aria-describedby` and `aria-errormessage`,
+says why. Screen readers speak it as the editor's description, so it is not announced as well. The
+message clears on the next keystroke. The icons view renames through the prompt (`dialogResolver`, intent
+`'rename'`), which asks again with `error` after a refusal, as New folder does.
+
+An edit can also end without Enter or Escape. `renameOnLeave` decides what happens then, and is asked for
+a valid name too. Its context is `{ node, name, refusal: 'name-taken' | null, cause }`:
+
+| `cause` | When | `'keep'` honoured |
+|-|-|-|
+| `'blur'` | focus moved elsewhere on the page | yes: the editor and its message stay |
+| `'window'` | the window or tab lost focus | yes |
+| `'navigate'` | another folder opened | no |
+| `'view'` | the icons view was chosen | no |
+| `'rename'` | another item's rename started | no |
+| `'scroll'` | the row scrolled out of the list's window | no |
+
+- **`'commit'`** renames, unless the name is refused: then it gives up.
+- **`'give-up'`** closes the editor. A refused name is reported as `errorReported` `kind: 'name-taken'` and
+  announced.
+- **Unset, or `'keep'` where the table says no:** a valid name commits, a refused one gives up.
+- **It must be synchronous and cheap.** It runs on scroll and navigation, and the editor can be gone before a
+  Promise settles. It is never asked when the component is destroyed.
+
+```ts
+// Keep a refused name open while the user only clicked away or switched windows.
+const renameOnLeave: FileManagerRenameOnLeave = ({ refusal, cause }) =>
+  refusal !== null && (cause === 'blur' || cause === 'window') ? 'keep' : 'commit';
+```
 
 ## Uploads
 
@@ -104,7 +149,7 @@ progress.
 ## Narrow layout
 
 Below **36rem of the component's own width** (a container query, not the viewport), the tree leaves the
-splitter and a **Folders** button in the breadcrumb opens it as a drawer (a native popover: light dismiss,
+splitter and a **Folders** button beside the breadcrumb opens it as a drawer (a native popover: light dismiss,
 Escape, focus back on the button). Choosing a folder closes it.
 
 **Give the file manager a width.** It is a size container (`container-type: inline-size`), and a size
@@ -114,7 +159,10 @@ container has no intrinsic inline size: in a shrink-to-fit context (an un-flexed
 ## Keyboard and pointer
 
 - The list is the datatable's keymap; the icon view roves with the arrows, Home and End.
-- Enter opens, F2 renames, Delete deletes, Ctrl+X / C / V cut, copy and paste, Ctrl+Shift+N makes a
+- Enter opens. Opening a folder moves focus into it: to its first row or card, or to the content pane (a
+  region named after the folder) when it is empty, so Ctrl+V pastes there at once. Alt+↑ goes up a folder
+  and focuses the folder it came out of.
+- F2 renames, Delete deletes, Ctrl+X / C / V cut, copy and paste, Ctrl+Shift+N makes a
   folder, Shift+F10 or the ContextMenu key opens the menu.
 - **Drag to move:** drag a row or card onto a folder row or card, a tree item or a crumb. Escape cancels.
   On touch, the drag starts after a 600 ms hold, which also opens the context menu if the finger stays

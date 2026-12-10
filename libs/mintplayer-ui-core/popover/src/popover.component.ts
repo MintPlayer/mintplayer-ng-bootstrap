@@ -15,7 +15,10 @@ export default {
   components: {
     'popover-panel': {
       core: 'popoverPanelCore',
-      doc: "Bootstrap's popover panel, as the popover directive renders it; not used on its own.",
+      doc: [
+        "Bootstrap's popover panel, as the popover directive renders it. The file manager renders one too, as a",
+        "refused rename's message (`dialog: false`, `tone: 'danger'`, #481 D5).",
+      ].join('\n'),
       inputs: {
         type: 'PopoverPanelInputs',
         fields: {
@@ -24,6 +27,8 @@ export default {
           phase: { default: "'closed'", kind: 'string', doc: 'The overlay phase: `.show` while shown, `hidden` while closed (#465).' },
           heading: { default: 'null', kind: 'string' },
           triggerId: { default: 'null', kind: 'string', doc: "The trigger's id, naming the dialog when there is no title." },
+          dialog: { default: 'true', kind: 'boolean', doc: '`false`: a message a control describes itself with, not a dialog (no role, tabindex or name).' },
+          tone: { default: 'null', kind: 'string', doc: "`'danger'`: Bootstrap's subtle danger colours." },
         },
       },
     },

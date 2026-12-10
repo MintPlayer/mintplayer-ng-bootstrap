@@ -3,7 +3,7 @@
 PRD: [file-manager-gaps-481.md](./file-manager-gaps-481.md)
 
 Status: **Accepted, 2026-12-10. S1–S5 run; M0 done (PRD §8, §9 T1–T4); M1 done (every new test red on
-master, on its defect); M2 next.** Branch
+master, on its defect); M2–M8 done; M9 next.** Branch
 `fix/481-file-manager-gaps`, from `master` 49dad2c7c.
 - The PRD comes from three read-only investigations of the source and five spikes in the browser (PRD §2.3).
 - One PR here. Mercator's adoption is part of MintPlayer.Spark#819, after the release (PRD §10).
@@ -248,6 +248,9 @@ one note in `docs/prd/spikes/issue-481/`, and its result is folded into the PRD.
 - The popover's README: the panel's `dialog` and `tone`.
 - The ng demo's keymap.
 - Release notes: the breadcrumb's DOM change, the new `intent`, and `renameOnLeave`.
+- **Done, with one change:** the splitter, the breadcrumb and the popover have no README of their own. Their
+  changes are in `CHANGELOG.md`, in the manifests' input docs, and in the breadcrumb sheet's comment. The demo
+  also got a D8 e2e: "Upload here" is enabled at Home and disabled in Shared.
 
 ### M9: one sweep, one push, the PR
 - **Build:** the five libraries; `compile-components-check`; `cem`.

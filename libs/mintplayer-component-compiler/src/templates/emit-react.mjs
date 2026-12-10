@@ -49,7 +49,7 @@ export function emitReact(src, { generator = GENERATOR, runtime, partials, compo
       '',
     );
   }
-  const machine = [...ctx.uses].filter((u) => u === 'BodyPortal' || u === 'reactProps' || u === 'reactFormProps' || u === 'reactOptionProps' || u === 'reactStyle').sort().join(', ');
+  const machine = [...ctx.uses].filter((u) => u === 'BodyPortal' || u === 'reactProps' || u === 'reactFormProps' || u === 'reactOptionProps' || u === 'reactStyle' || u === 'reactHtml').sort().join(', ');
 
   return [
     `// GENERATED from ${src.file.replace(/\\/g, '/')} by ${generator}. Do not edit.`,
@@ -217,9 +217,13 @@ function bare(ctx, el, depth) {
     const writes = nodeProps.map((p, i) => (p.sync ? `if (node.value !== String(p${i})) node.value = String(p${i});` : `node.${p.name} = p${i};`));
     attrs.push(`ref={((${nodeProps.map((_, i) => `p${i}`).join(', ')}) => (node: ${node} | null) => { if (node) { ${writes.join(' ')} } })(${nodeProps.map((p) => p.exp).join(', ')})}`);
   }
-  // v-html: core-produced markup, never consumer input.
+  // v-html: core-produced markup, never consumer input. One object per string (#481 D10): React 19
+  // rewrites innerHTML whenever the object differs, which rebuilt the nodes on every render.
   const html = directive(el, 'html');
-  if (html) attrs.push(`dangerouslySetInnerHTML={{ __html: ${x(ctx, html.exp.content)} }}`);
+  if (html) {
+    ctx.uses.add('reactHtml');
+    attrs.push(`dangerouslySetInnerHTML={reactHtml(${x(ctx, html.exp.content)})}`);
+  }
   if (el === ctx.attrsTarget || (ctx.attrsTarget === ctx.root && isRoot)) {
     attrs.push('{...attrs}');
     // A role in the core's bag is its ARIA contract: a consumer role never replaces it.

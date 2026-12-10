@@ -2,6 +2,7 @@ import type { CoreBag } from '@mintplayer/ui-core/component';
 import type { DatatableColumnDef, SortColumn } from '@mintplayer/ui-core/datatable';
 import type { TreeNode } from '@mintplayer/ui-core/tree';
 import type { IconResolver as TreeIconResolver } from '@mintplayer/ui-core/treeview';
+import { errorFeedback } from '@mintplayer/ui-core/forms';
 import { hydratedAttr } from '@mintplayer/ui-core/store';
 
 /**
@@ -72,14 +73,21 @@ export type FileManagerIconResolver = (iconKey: string, node?: FileSystemNode) =
 /** Loads a folder's children the first time it expands in the tree. */
 export type FileManagerChildrenLoader = (parentId: string) => Promise<FileSystemNode[]>;
 
+/**
+ * A prompt's `error` is unset on the first ask. When the core asks again after
+ * refusing a name, it says why (`messages.nameTaken`), and `defaultValue` is the
+ * refused name (#481 D4): show it beside the field, tied with `aria-describedby`.
+ */
 export type FileManagerDialogRequest =
   | { kind: 'confirm'; intent: 'delete'; message: string; nodeIds: string[] }
-  | { kind: 'prompt'; intent: 'new-folder'; label: string; defaultValue?: string };
+  | { kind: 'prompt'; intent: 'new-folder'; label: string; defaultValue?: string; error?: string }
+  /** Rename in the icons view, where a card has no room for an editor (#481 D6). */
+  | { kind: 'prompt'; intent: 'rename'; nodeId: string; label: string; defaultValue: string; error?: string };
 
 /**
  * Replaces `window.confirm` / `window.prompt`: resolve a boolean for
  * `'confirm'`, the entered text (or null when cancelled) for `'prompt'`.
- * Unset, the browser dialogs are used.
+ * Unset, the browser dialogs are used, a prompt's `error` above its label.
  */
 export type DialogResolver = (request: FileManagerDialogRequest) => Promise<string | boolean | null>;
 
@@ -179,7 +187,44 @@ export type OperationEventDetail =
 export type FileManagerErrorEventDetail =
   | { kind: 'operation'; message: string; nodeId?: string }
   /** A picked or dropped file that `accept` refuses. */
-  | { kind: 'rejected'; fileName: string; message: string };
+  | { kind: 'rejected'; fileName: string; message: string }
+  /** A rename ended without Enter or Escape on a name a sibling has, and was given up (#481 D5, `renameOnLeave`). */
+  | { kind: 'name-taken'; nodeId: string; name: string; message: string };
+
+/** How an edit ended without Enter or Escape (#481 D5). */
+export type FileManagerRenameLeaveCause =
+  /** Focus moved elsewhere on the page. */
+  | 'blur'
+  /** The window or tab lost focus. */
+  | 'window'
+  /** Another folder opened. */
+  | 'navigate'
+  /** The view switched to icons. */
+  | 'view'
+  /** F2 on another entry. */
+  | 'rename'
+  /** The row left the list's virtual window. */
+  | 'scroll';
+
+export interface FileManagerRenameLeaveContext {
+  readonly node: FileSystemNode;
+  /** The name typed so far, trimmed. */
+  readonly name: string;
+  /** Why the name would be refused; null when it would be accepted. */
+  readonly refusal: 'name-taken' | null;
+  readonly cause: FileManagerRenameLeaveCause;
+}
+
+/**
+ * What a rename that ends without Enter or Escape does (#481 D5). `'commit'`
+ * renames (on a refused name it gives up); `'keep'` leaves the editor and its
+ * message open, honoured on `'blur'` and `'window'` only (elsewhere the editor
+ * cannot stay, and the default decides); `'give-up'` drops the edit. A refused
+ * name that is given up is reported (`errorReported`, `kind: 'name-taken'`).
+ * Unset: a valid name commits, a refused one gives up. It runs on scroll and
+ * navigation too, so it must answer synchronously and cheaply.
+ */
+export type FileManagerRenameOnLeave = (context: FileManagerRenameLeaveContext) => 'commit' | 'keep' | 'give-up';
 
 export interface ChildrenLoadedEventDetail {
   parentId: string;
@@ -192,10 +237,33 @@ export interface FileManagerCustomCommand {
   label: string;
   /** Resolved through `iconResolver`. */
   iconKey?: string;
-  /** Unset: always enabled. */
-  enabled?: (selection: readonly FileSystemNode[]) => boolean;
+  /** Unset: always enabled. `context` is the open folder (#481 D8). */
+  enabled?: (selection: readonly FileSystemNode[], context: FileManagerCustomCommandContext) => boolean;
   /** Default `'menu'`. */
   placement?: 'menu' | 'toolbar' | 'both';
+}
+
+/** The open folder, as a custom command's `enabled` sees it (#481 D8). */
+export interface FileManagerCustomCommandContext {
+  readonly folderId: string | null;
+  /** Null at the root, or for a folder `nodes` does not hold. */
+  readonly folder: FileSystemNode | null;
+  /**
+   * Whether `op` is allowed in the open folder: `allowOperations`, narrowed by
+   * the folder's own flags, as the built-in commands decide. It does not read
+   * `allowUpload`, which turns off only the built-in Upload.
+   */
+  allows(op: keyof OperationFlags): boolean;
+}
+
+/** The context the toolbar, the menu and a run of a custom command all pass (#481 D8). */
+export function customCommandContext(
+  allow: boolean | OperationFlags,
+  nodes: readonly FileSystemNode[],
+  folderId: string | null,
+): FileManagerCustomCommandContext {
+  const folder = folderId === null ? null : (nodes.find((n) => n.id === folderId) ?? null);
+  return { folderId, folder, allows: (op) => opEnabled(allow, op) && opEnabled(allow, op, folder ?? undefined) };
 }
 
 /** A consumer command was chosen. */
@@ -785,12 +853,23 @@ export interface FileManagerAction {
   readonly label: string;
 }
 
+/** One step of the path, a `breadcrumb-item` of the composed breadcrumb (#481 D2). */
 export interface FileManagerCrumb {
   readonly key: string;
+  /** The crumb's button. The item, not the button, carries `aria-current`. */
   readonly bag: FileManagerBag;
   readonly label: string;
-  /** A separator goes in front of every crumb but Home. */
-  readonly separator: boolean;
+  /** The open folder: the breadcrumb item's `active`. */
+  readonly active: boolean;
+}
+
+/** A refused rename's message, a popover panel under the editor (#481 D5). */
+export interface FileManagerRenameMessage {
+  /** The editor's `aria-errormessage` and `aria-describedby`, and the panel's `overlayId`. */
+  readonly id: string;
+  readonly text: string;
+  /** Below the editor, or above it where it does not fit. */
+  readonly side: 'top' | 'bottom';
 }
 
 /** One entry of the current folder, for both views. */
@@ -887,6 +966,11 @@ export interface FileManagerOptions {
   readonly iconResolver: FileManagerIconResolver | null | undefined;
   readonly clipboard: { readonly mode: 'cut' | 'copy'; readonly ids: readonly string[] } | null;
   readonly renameTarget: string | null;
+  /** The name the editor refused, while its message shows (#481 D5). */
+  readonly renameRefused?: string | null;
+  /** The editor's text as typed, so a re-render writes back what the user typed; null starts from the node's name. */
+  readonly renameValue?: string | null;
+  readonly renameSide?: 'top' | 'bottom';
   readonly iconFocusId: string | null;
   readonly pending: Readonly<Record<string, OperationKind>>;
   readonly dropActive: boolean;
@@ -926,15 +1010,18 @@ export interface FileManagerView {
   readonly toggleIcon: FileManagerBag;
   readonly listIcon: string;
   readonly gridIcon: string;
+  /** The bar: the Folders button and the composed breadcrumb, which draws "›" between the crumbs (#481 D2). */
   readonly breadcrumb: FileManagerBag;
+  /** The breadcrumb's `<nav>` name. */
+  readonly breadcrumbLabel: string;
   /** The narrow layout's button that opens the tree as a drawer. */
   readonly foldersToggle: FileManagerBag;
   readonly foldersLabel: string;
   /** The resolver's `command:folders` SVG; null shows none. */
   readonly foldersIcon: string | null;
-  readonly crumbItem: FileManagerBag;
-  readonly crumbSeparator: FileManagerBag;
   readonly crumbs: readonly FileManagerCrumb[];
+  /** A refused rename's message; null while there is none (#481 D5). */
+  readonly renameMessage: FileManagerRenameMessage | null;
   readonly splitArea: FileManagerBag;
   /** In flow on a wide host, the Folders drawer (an auto popover) on a narrow one. */
   readonly treePane: FileManagerBag;
@@ -1063,6 +1150,9 @@ function customText(def: FileManagerColumnDef, node: FileSystemNode, locale: str
 export function connectFileManager(o: FileManagerOptions): FileManagerView {
   const m = o.messages;
   const live = o.hydrated;
+  const renameMessageId = `${o.id}-rename-error`;
+  // The message shows only while the editor it belongs to is open.
+  const refusal = o.renameTarget !== null && o.renameRefused ? m.nameTaken(o.renameRefused) : null;
   const locale = localeOf(o.locale);
   const disabled = (enabled: boolean) => (!live || !enabled ? true : null);
   const byId = new Map(o.nodes.map((n) => [n.id, n]));
@@ -1078,7 +1168,8 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
   const icons = o.viewMode === 'icons';
   const resolve = (key: string | undefined) => (key ? o.iconResolver?.(key) || null : null);
   const commands = o.commands ?? [];
-  const customEnabled = (c: FileManagerCustomCommand) => (c.enabled ? c.enabled(selectedNodes) : true);
+  const commandContext = customCommandContext(o.allowOperations, o.nodes, o.currentFolderId);
+  const customEnabled = (c: FileManagerCustomCommand) => (c.enabled ? c.enabled(selectedNodes, commandContext) : true);
   const count = o.itemCount ?? itemCounter(o.nodes);
   const columns = visibleColumns(o.columns ?? fileManagerColumns(m), m, !!o.searchingBelow);
 
@@ -1102,20 +1193,20 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
   ];
 
   const path = pathTo(o.nodes, o.currentFolderId);
-  const crumb = (id: string | null, label: string, current: boolean, separator: boolean): FileManagerCrumb => ({
+  // The breadcrumb item marks the current crumb (`active`, `aria-current` on its li), so the button does not (#481 D2).
+  const crumb = (id: string | null, label: string, current: boolean): FileManagerCrumb => ({
     key: id ?? '',
     label,
-    separator,
+    active: current,
     bag: {
       type: 'button',
       class: 'breadcrumb-segment',
       'data-fm-navigate': id ?? '',
       'data-current': current ? 'true' : 'false',
-      'aria-current': current ? 'page' : null,
       disabled: live ? null : true,
     },
   });
-  const crumbs = [crumb(null, m.home, path.length === 0, false), ...path.map((n, i) => crumb(n.id, n.name, i === path.length - 1, true))];
+  const crumbs = [crumb(null, m.home, path.length === 0), ...path.map((n, i) => crumb(n.id, n.name, i === path.length - 1))];
 
   // Roving tab stop of the icon view: the focused card, else the first selected, else the first.
   const stop =
@@ -1168,9 +1259,17 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
       texts: Object.fromEntries(columns.map((c) => [c.name, textOf(node, c)])),
       custom,
       cell: { class: 'row-cell', 'data-pending': pending },
+      // A refused name ties its message to the editor (#481 D5): `errorFeedback`'s control half, its node the popover panel.
       renameInput:
         o.renameTarget === node.id
-          ? { type: 'text', class: 'rename-input', value: node.name, 'aria-label': m.renameLabel(node.name), 'data-fm-rename': node.id }
+          ? {
+              type: 'text',
+              class: 'rename-input',
+              value: o.renameValue ?? node.name,
+              'aria-label': m.renameLabel(node.name),
+              'data-fm-rename': node.id,
+              ...errorFeedback(renameMessageId, refusal).control,
+            }
           : null,
       href,
       // tabindex -1: the row stays the grid's one tab stop. draggable false: a link's native drag would cancel a move.
@@ -1299,7 +1398,8 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
     toggleIcon: { class: 'toggle-icon', 'aria-hidden': 'true' },
     listIcon: resolve('view:list') ?? LIST_SVG,
     gridIcon: resolve('view:icons') ?? GRID_SVG,
-    breadcrumb: { class: 'breadcrumb-bar', 'aria-label': m.ariaBreadcrumb },
+    breadcrumb: { class: 'breadcrumb-bar' },
+    breadcrumbLabel: m.ariaBreadcrumb,
     foldersToggle: {
       type: 'button',
       class: 'folders-toggle',
@@ -1310,12 +1410,20 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
     },
     foldersLabel: m.folders,
     foldersIcon: resolve('command:folders'),
-    crumbItem: { class: 'breadcrumb-item' },
-    crumbSeparator: { class: 'breadcrumb-separator', 'aria-hidden': 'true' },
     crumbs,
+    renameMessage: refusal === null ? null : { id: renameMessageId, text: refusal, side: o.renameSide ?? 'bottom' },
     splitArea: { class: 'split-area' },
     treePane: { class: 'tree-pane', id: treePaneId, popover: 'auto', 'aria-label': m.folders },
-    contentPane: { class: 'content-pane', 'data-fm-content': '' },
+    // A region named by the open folder, focusable from script: an empty folder's focus target (#481 D1, Q7).
+    // `data-fm-folder` tells the core the front has rendered the folder it opened.
+    contentPane: {
+      class: 'content-pane',
+      'data-fm-content': '',
+      'data-fm-folder': o.currentFolderId ?? '',
+      role: 'region',
+      'aria-label': path.at(-1)?.name ?? m.home,
+      tabindex: -1,
+    },
     contentBody: { class: 'content-body' },
     list: !icons,
     listLabel: m.ariaFileList,

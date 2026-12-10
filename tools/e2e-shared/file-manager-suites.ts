@@ -378,5 +378,12 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
       await page.keyboard.press('ArrowRight');
       await expect(readout).not.toHaveText('Tree: 240 px');
     });
+
+    test("a consumer's command sees the open folder: Upload here is disabled in a read-only one (D8)", async ({ page }) => {
+      const fm = await open(page);
+      await expect(tool(fm, 'Upload here')).toBeEnabled();
+      await enter(fm, 'shared', 'Shared');
+      await expect(tool(fm, 'Upload here')).toBeDisabled();
+    });
   });
 }

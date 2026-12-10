@@ -7,6 +7,7 @@ import {
   type FileManagerHrefResolver,
   type FileManagerIconResolver,
   type FileManagerMessages,
+  type FileManagerRenameOnLeave,
   type FileSystemNode,
   type OperationEventDetail,
   type UploadEntry,
@@ -61,7 +62,16 @@ const files = (selection: readonly FileSystemNode[]) => selection.length > 0 && 
 export const LIBRARY_COMMANDS: readonly FileManagerCustomCommand[] = [
   { key: 'open-in-new-tab', label: 'Open in a new tab', placement: 'menu', enabled: (selection) => selection.length === 1 && files(selection) },
   { key: 'export-dxf', label: 'Export DXF', iconKey: 'export', placement: 'both', enabled: files },
+  // #481 D8: `enabled` also sees the open folder, so a read-only folder disables it like the built-in Upload.
+  { key: 'upload-here', label: 'Upload here', placement: 'toolbar', enabled: (_selection, context) => context.allows('upload') },
 ];
+
+/**
+ * #481 D5: an edit that ends on a refused name stays open, with its message, when the user only clicked
+ * elsewhere or left the window; anything else (navigating, switching the view) gives it up and reports it.
+ */
+export const libraryRenameOnLeave: FileManagerRenameOnLeave = ({ refusal, cause }) =>
+  refusal !== null && (cause === 'blur' || cause === 'window') ? 'keep' : 'commit';
 
 /** A drawing's name is its file name without the extension. */
 export const libraryUploadName: UploadNameResolver = (file) => file.name.replace(/\.[^.]+$/, '');
@@ -113,6 +123,11 @@ export const sortText = (sort: ReadonlyArray<{ property: string; direction: stri
 export const commandText = (detail: FileManagerCommandEventDetail) => `Last command: ${detail.key} on ${detail.nodes.map((n) => n.name).join(', ')}`;
 
 export const errorText = (detail: { message: string }) => `Last error: ${detail.message}`;
+
+/** #481 D7: the tree starts at this width, and the demo shows what a divider move reports back. */
+export const LIBRARY_TREE_SIZE = 240;
+
+export const treeSizeText = (size: number | string | null | undefined) => `Tree: ${size ?? LIBRARY_TREE_SIZE} px`;
 
 // ─── The "backend": every operation applies at once ─────────────────────────
 

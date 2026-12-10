@@ -144,11 +144,16 @@ function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement):
       el('input', b(view.search)),
       el('div', b(view.viewToggle), el('button', b(view.listToggle)), el('button', b(view.iconsToggle))),
     ),
+    // The composed breadcrumb (#481 D2): its nav, list and items stand in for mp-breadcrumb and mp-breadcrumb-item.
     el(
-      'nav',
+      'div',
       b(view.breadcrumb),
       el('button', b(view.foldersToggle), view.foldersLabel),
-      ...view.crumbs.map((c) => el('span', b(view.crumbItem), el('button', b(c.bag), c.label))),
+      el(
+        'nav',
+        b({ 'aria-label': view.breadcrumbLabel }),
+        el('ol', b({ class: 'breadcrumb' }), ...view.crumbs.map((c) => el('li', b({ class: 'breadcrumb-item', 'aria-current': c.active ? 'page' : null }), el('button', b(c.bag), c.label)))),
+      ),
     ),
     el('div', b(view.treePane), ...flat(view.tree.items).map((n) => el('div', b({ role: 'treeitem', 'data-node-id': n.id, tabindex: -1 }), n.label))),
     el('div', b(view.contentPane), el('div', b(view.contentBody), content), uploads, el('div', b(view.overlay), view.dropText)),

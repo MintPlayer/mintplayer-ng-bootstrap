@@ -67,6 +67,12 @@
   outline-offset: 1px;
 }
 
+// An empty folder's focus target (#481 D1): the ring sits inside, where the splitter pane cannot clip it.
+.content-pane:focus-visible {
+  outline: 2px solid var(--bs-primary, #0d6efd);
+  outline-offset: -2px;
+}
+
 .toolbar-glyph {
   display: inline-flex;
   align-items: center;
@@ -129,7 +135,10 @@
   flex: 1 1 auto;
 }
 
+// The Folders button and the composed breadcrumb (#481 D2). Bootstrap's own divider draws the "›" (the glyph
+// only: the breadcrumb's rule keeps every divider silent), so the file manager draws no separator of its own.
 .breadcrumb-bar {
+  --bs-breadcrumb-divider: "›";
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -141,10 +150,11 @@
   background-color: var(--mp-file-manager-pane-bg);
 }
 
-.breadcrumb-item {
-  display: inline-flex;
+// Bootstrap gives a breadcrumb a bottom margin; in the bar it would only make the bar taller.
+/*! @mps-global */
+.breadcrumb-bar[data-mps=file-manager] .breadcrumb {
+  margin-bottom: 0;
   align-items: center;
-  gap: 0.25rem;
 }
 
 .breadcrumb-segment {
@@ -167,10 +177,6 @@
   font-weight: 500;
 }
 
-.breadcrumb-separator {
-  color: var(--bs-secondary-color, #6c757d);
-  font-size: 0.85em;
-}
 
 // The narrow layout's drawer button (#479 D8): out of the layout and the accessibility tree on a wide host.
 .folders-toggle {

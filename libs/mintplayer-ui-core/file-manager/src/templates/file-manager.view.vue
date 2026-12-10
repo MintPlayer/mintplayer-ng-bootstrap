@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The file manager's markup, compiled into the Angular, React, Vue and Lit
-// fronts (PRD #437 D10, #479). `view` comes from fileManagerCore: the bags from
+// fronts (PRD #437 D10, #479, #481). `view` comes from fileManagerCore: the bags from
 // connectFileManager() plus the handlers and model bindings of the composed
-// splitter, treeview, datatable and progress bar. The datatable's `cell` slot
+// breadcrumb, splitter, treeview, datatable, progress bar and popover panel (a
+// refused rename's message, in a body host). The datatable's `cell` slot
 // reads the core's row by `rowIndex`: the core sorts the rows itself (autoSort
 // off), so the datatable's index is the index into `view.rows`. The consumer's
 // `cellTemplate` renders the cells of its own column objects (`row.custom`).
@@ -30,19 +31,20 @@ defineSlots<{ cellTemplate?: (props: { node: FileSystemNode; column: DatatableCo
         <button v-bind="view.iconsToggle"><span v-bind="view.toggleIcon" v-html="view.gridIcon"></span></button>
       </div>
     </div>
-    <nav v-bind="view.breadcrumb">
+    <div v-bind="view.breadcrumb">
       <button v-bind="view.foldersToggle">
         <span v-if="view.foldersIcon" v-bind="view.glyph" v-html="view.foldersIcon"></span>
         {{ view.foldersLabel }}
       </button>
-      <span v-for="c in view.crumbs" :key="c.key" v-bind="view.crumbItem">
-        <span v-if="c.separator" v-bind="view.crumbSeparator">›</span>
-        <button v-bind="c.bag">{{ c.label }}</button>
-      </span>
-    </nav>
+      <mp-breadcrumb :label="view.breadcrumbLabel">
+        <mp-breadcrumb-item v-for="c in view.crumbs" :key="c.key" :active="c.active">
+          <button v-bind="c.bag">{{ c.label }}</button>
+        </mp-breadcrumb-item>
+      </mp-breadcrumb>
+    </div>
     <div v-bind="view.splitArea">
-      <mp-splitter :orientation="'horizontal'" :minPanelSize="120" :touchMode="view.touchMode">
-        <mp-splitter-panel>
+      <mp-splitter :orientation="'horizontal'" :minPanelSize="120" :touchMode="view.touchMode" @resizeEnd="view.onSplitterResizeEnd">
+        <mp-splitter-panel :initialSize="view.treeSize">
           <div v-bind="view.treePane">
             <mp-treeview
               :items="view.tree.items"
@@ -145,5 +147,18 @@ defineSlots<{ cellTemplate?: (props: { node: FileSystemNode; column: DatatableCo
       </li>
     </ul>
     <div v-if="view.dragGhost" v-bind="view.dragGhost">{{ view.dragGhostText }}</div>
+    <template v-if="view.renameMessage">
+      <teleport to="body">
+        <mp-popover-panel
+          :overlayId="view.renameMessage.id"
+          :side="view.renameMessage.side"
+          :phase="'shown'"
+          :heading="null"
+          :triggerId="null"
+          :dialog="false"
+          :tone="'danger'"
+        >{{ view.renameMessage?.text }}</mp-popover-panel>
+      </teleport>
+    </template>
   </div>
 </template>

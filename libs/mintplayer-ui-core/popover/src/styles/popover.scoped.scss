@@ -29,6 +29,14 @@
   transform: translateY(-50%);
 }
 
+// The danger tone (#481 D5, the file manager's refused-rename message): Bootstrap's subtle danger pair, which
+// reads on a selected row in both themes. The arrow follows the border and the background.
+.popover[data-tone=danger] {
+  --bs-popover-bg: var(--bs-danger-bg-subtle);
+  --bs-popover-border-color: var(--bs-danger-border-subtle);
+  --bs-popover-body-color: var(--bs-danger-text-emphasis);
+}
+
 // A fading-out popover takes no clicks.
 .popover:not(.show) {
   pointer-events: none;

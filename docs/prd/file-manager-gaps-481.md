@@ -3,8 +3,8 @@
 Issue: [#481](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/481) · Plan:
 [file-manager-gaps-481-plan.md](./file-manager-gaps-481-plan.md) · Spikes: `docs/prd/spikes/issue-481/` ·
 Status: **Accepted, 2026-12-10. Spikes S1–S5 run (§2.3), S5's screen-reader check included (NVDA, D5); M0
-done (§8, the owner's answers in a grilling session); M1 done (every new test red on master, plan M1); M2
-next.**
+done (§8, the owner's answers in a grilling session); M1 done (every new test red on master, plan M1); M2–M8
+done (plan); M9 next.**
 - Three read-only investigations read `master` 49dad2c7c. Five spikes then measured it in Chromium, Firefox
   and WebKit, against the three demos. The notes and scripts are in `docs/prd/spikes/issue-481/`.
 - M0 settled Q1–Q10 and the test rules (§9). It also replaced Q3 with a policy input, `renameOnLeave` (D5).
@@ -318,9 +318,16 @@ PR, including the code snippet and the hierarchy chart.
   - **Never asked when the component is destroyed:** nothing is emitted then, and an open edit is lost, as
     today.
   - **Telling `'window'` from `'blur'`:** browsers fire `focusout` on the focused element when the window loses
-    focus. M5 measures in three engines which signal is reliable inside the handler: `document.hasFocus()`, or
-    the editor still being `document.activeElement` on the next task. Tests can only fire a synthetic
-    `focusout`; the real alt-tab is checked by hand.
+    focus. The core decides on the next task (`setTimeout(0)`), when focus has settled:
+    - the editor is still `document.activeElement` and the document has focus: nothing ended (a click on
+      the message, or focus that came straight back);
+    - `document.hasFocus()` is false: `'window'`;
+    - otherwise: `'blur'`.
+
+    Both signals are needed: on an alt-tab some engines leave the editor as `activeElement`, so
+    `activeElement` alone would read it as "still editing". Playwright emulates window focus in every engine,
+    so the e2e cannot alt-tab; the core spec drives `hasFocus` directly, and the real alt-tab is checked by
+    hand.
 - **Styles:** the file manager draws nothing for the message: the popover group's sheet and part do (D3).
 
 ### D6. Rename in the icons view (finding)

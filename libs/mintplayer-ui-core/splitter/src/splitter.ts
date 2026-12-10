@@ -78,6 +78,14 @@ export interface SplitterPanelInputs {
   minSize: number | null;
   /** The largest a divider can make this panel, in px. */
   maxSize: number | null;
+  /**
+   * The panel's size until a divider moves it (#481 D7): a number is px, a
+   * string any CSS length or percentage. Unlike `size` it locks nothing, and no
+   * limit reads it. The server HTML already has it, the first measurement adopts
+   * it, and a changed value is applied again. It never takes more than leaves the
+   * other panels their minimum.
+   */
+  initialSize?: number | string | null;
 }
 
 export interface SplitterPanelOptions {
@@ -88,6 +96,7 @@ export interface SplitterPanelOptions {
   readonly size?: SplitterPanelSize;
   readonly minSize?: number | null;
   readonly maxSize?: number | null;
+  readonly initialSize?: number | string | null;
 }
 
 export interface SplitterPanelView {
@@ -104,6 +113,16 @@ export const splitterPaneId = (id: string): string => `${id}-pane`;
 const pxValue = (value: number | null | undefined): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 
+/** A non-negative CSS length or percentage: what `initialSize` may be as a string. */
+const CSS_SIZE = /^(\d+(\.\d+)?|\.\d+)(px|%|r?em|ch|ex|vw|vh|vmin|vmax|svw|svh|lvw|lvh|dvw|dvh|cqw|cqh|cqi|cqb|cm|mm|in|pt|pc)$/;
+
+/** `initialSize` as CSS: a number is px; null for anything that is not a size. */
+export function splitterInitialSize(value: number | string | null | undefined): string | null {
+  if (typeof value === 'number') return pxValue(value) === null ? null : `${value}px`;
+  const text = typeof value === 'string' ? value.trim() : '';
+  return CSS_SIZE.test(text) ? text : null;
+}
+
 /**
  * One panel. Its divider is a separator across the splitter's axis. The
  * splitter makes it focusable once it is live and has seen both neighbours: a
@@ -118,6 +137,8 @@ export function connectSplitterPanel(options: SplitterPanelOptions): SplitterPan
   const fixed = pxValue(options.size === 'auto' ? null : options.size);
   const min = pxValue(options.minSize);
   const max = pxValue(options.maxSize);
+  // A fixed or auto size wins; the starting size is its own attribute, never one of the limits (#481 D7).
+  const initial = options.size === 'auto' || fixed !== null ? null : splitterInitialSize(options.initialSize);
   return {
     root: { class: 'splitter-panel' },
     divider: {
@@ -131,8 +152,10 @@ export function connectSplitterPanel(options: SplitterPanelOptions): SplitterPan
       'data-size': options.size === 'auto' ? 'auto' : fixed === null ? null : String(fixed),
       'data-min-size': min === null ? null : String(min),
       'data-max-size': max === null ? null : String(max),
+      'data-initial-size': initial,
     },
-    paneStyle: fixed === null ? {} : { '--mp-splitter-pane-size': `${fixed}px` },
+    paneStyle:
+      fixed !== null ? { '--mp-splitter-pane-size': `${fixed}px` } : initial !== null ? { '--mp-splitter-pane-initial-size': initial } : {},
   };
 }
 
