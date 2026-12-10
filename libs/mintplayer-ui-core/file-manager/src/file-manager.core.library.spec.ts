@@ -66,8 +66,9 @@ function glyph(view: FileManagerTemplateView, icon: string | null, text: string)
 /** file-manager.view.vue after #479, with plain rows and tree items standing in for the datatable and the treeview. */
 function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement): Node[] {
   applyBag(host, b(view.root));
+  // The href is bound on its own (`:href`), as the template does: the fronts' bag setters refuse URL attributes.
   const nameCell = (r: FileManagerTemplateView['rows'][number]) =>
-    r.renameInput ? el('input', b(r.renameInput)) : r.nameLink ? el('a', b(r.nameLink), r.name) : el('span', b(view.rowName), r.name);
+    r.renameInput ? el('input', b(r.renameInput)) : r.nameLink ? el('a', b({ ...r.nameLink, href: r.href }), r.name) : el('span', b(view.rowName), r.name);
   const content = view.list
     ? el(
         'table',
@@ -86,8 +87,9 @@ function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement):
           ),
         ),
       )
-    : el('div', b(view.grid), ...view.rows.map((r) => el(r.href ? 'a' : 'button', b(r.card), el('span', b(view.cardName), r.name))));
+    : el('div', b(view.grid), ...view.rows.map((r) => (r.href ? el('a', b({ ...r.card, href: r.href }), el('span', b(view.cardName), r.name)) : el('button', b(r.card), el('span', b(view.cardName), r.name)))));
   const panel = view.uploadsPanel;
+  // Folding the <details> hides the Dismiss finished button and the list with it.
   const uploads = panel
     ? el(
         'div',
@@ -95,21 +97,20 @@ function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement):
         el(
           'details',
           b(panel.details),
-          el('summary', null, panel.summaryText),
-          el('button', b(panel.dismissAll), panel.dismissAllLabel),
-        ),
-        el(
-          'ul',
-          b(panel.list),
-          ...panel.items.map((u) =>
-            el(
-              'li',
-              b(u.item),
-              el('span', null, u.name),
-              el('span', null, u.statusText),
-              u.phase ? el('span', null, u.phase) : null,
-              u.cancel ? el('button', b(u.cancel)) : null,
-              u.dismiss ? el('button', b(u.dismiss)) : null,
+          el('summary', b(panel.summary), panel.summaryText),
+          el('div', b(panel.actions), el('button', b(panel.dismissAll), panel.dismissAllLabel)),
+          el(
+            'ul',
+            b(panel.list),
+            ...panel.items.map((u) =>
+              el(
+                'li',
+                b(u.item),
+                el('span', null, u.name),
+                u.cancel ? el('button', b(u.cancel)) : null,
+                u.dismiss ? el('button', b(u.dismiss)) : null,
+                el('span', null, u.phase ?? u.statusText),
+              ),
             ),
           ),
         ),
@@ -496,13 +497,16 @@ describe('M4, D15: files as links', () => {
     const h = mount({ hrefFor });
     expect(h.row('antwerpen').href).toBe('/drawings/antwerpen');
     // draggable="false": a link's native drag would cancel the pointer drag of D12.
-    expect(h.row('antwerpen').card).toMatchObject({ href: '/drawings/antwerpen', role: 'option', class: 'icon-card', draggable: 'false' });
+    expect(h.row('antwerpen').card).toMatchObject({ role: 'option', class: 'icon-card', draggable: 'false' });
     expect(h.row('antwerpen').card['type']).toBeUndefined();
+    // The template binds the href on its own: the fronts' bag setters refuse URL attributes.
+    expect(h.row('antwerpen').card['href']).toBeUndefined();
     // tabindex -1 (S6): the row stays the grid's one tab stop.
-    expect(h.row('antwerpen').nameLink).toMatchObject({ href: '/drawings/antwerpen', draggable: 'false', tabindex: '-1' });
+    expect(h.row('antwerpen').nameLink).toMatchObject({ draggable: 'false', tabindex: '-1' });
     expect([h.row('projects').href, h.row('projects').nameLink]).toEqual([null, null]);
     expect(h.row('projects').card).toMatchObject({ type: 'button' });
     expect(h.card('antwerpen').tagName).toBe('A');
+    expect(h.card('antwerpen').getAttribute('href')).toBe('/drawings/antwerpen');
   });
 
   it('selects on a click without following the link, a ctrl click included', () => {
@@ -763,7 +767,7 @@ describe('M6, D8: the Folders drawer', () => {
     const toggle = new Event('toggle');
     Object.defineProperty(toggle, 'newState', { value: 'closed' });
     h.q('.tree-pane').dispatchEvent(toggle);
-    h.render();
+    // No re-render here: the mirror rebuilds every node, and a front keeps the button the core focused.
     expect(h.view().foldersToggle['aria-expanded']).toBe('false');
     // WebKit restores focus to nothing (a click does not focus a button there): the core does it.
     expect(document.activeElement).toBe(h.q('[data-fm-folders]'));

@@ -345,7 +345,8 @@ describe('datatableCore focus after a click inside a row (#479 S6)', () => {
   it('gives focus back to the row after a click on an element inside it that is no tab stop', () => {
     const h = mount();
     const link = el('a', b({ href: '#two', tabindex: -1 }), 'Two');
-    h.row('2').querySelector('td')!.append(link);
+    // A data cell: the checkbox cell's clicks only select.
+    h.row('2').querySelector('td[data-column]')!.append(link);
     link.focus();
     h.click(link);
     expect(document.activeElement).toBe(h.row('2'));
@@ -356,7 +357,7 @@ describe('datatableCore focus after a click inside a row (#479 S6)', () => {
   it('leaves focus on a control inside the row that is a tab stop', () => {
     const h = mount();
     const field = el('input', b({ type: 'text' }));
-    h.row('2').querySelector('td')!.append(field);
+    h.row('2').querySelector('td[data-column]')!.append(field);
     field.focus();
     h.click(field);
     expect(document.activeElement).toBe(field);

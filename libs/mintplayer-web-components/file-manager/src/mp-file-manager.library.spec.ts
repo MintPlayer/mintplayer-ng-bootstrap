@@ -127,14 +127,23 @@ describe('mp-file-manager #479: the uploads panel (D10)', () => {
     expect(panel()).toBeNull();
   });
 
-  it('shows each upload by name, with its phase and a progress bar named after it', async () => {
+  it('shows each upload by name, with a progress bar named after it', async () => {
+    await mount((el) => (el.allowUpload = true));
+    fm.uploads = [upload({ phase: null })];
+    await settle();
+    expect(panel()!.textContent).toContain('Leuven');
+    const bar = panel()!.querySelector('[role="progressbar"], progress')!;
+    expect(bar.getAttribute('aria-valuenow') ?? bar.getAttribute('value')).toBe('40');
+    expect(nameOf(bar)).toContain('Leuven');
+  });
+
+  it('shows the phase as the status, with a bar of unknown progress (S5)', async () => {
     await mount((el) => (el.allowUpload = true));
     fm.uploads = [upload()];
     await settle();
-    expect(panel()!.textContent).toContain('Leuven');
     expect(panel()!.textContent).toContain('Converting…');
-    const bar = panel()!.querySelector('[role="progressbar"], progress')!;
-    expect(bar.getAttribute('aria-valuenow') ?? bar.getAttribute('value')).toBe('40');
+    const bar = panel()!.querySelector('[role="progressbar"]')!;
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
     expect(nameOf(bar)).toContain('Leuven');
   });
 

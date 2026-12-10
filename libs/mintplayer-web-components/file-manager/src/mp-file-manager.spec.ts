@@ -313,7 +313,7 @@ describe('mp-file-manager: operations', () => {
     const operations = record<OperationEventDetail>('operation');
     click(command('newFolder')!);
     await settle();
-    expect(resolver).toHaveBeenCalledWith({ kind: 'prompt', label: 'Folder name', defaultValue: 'New folder' });
+    expect(resolver).toHaveBeenCalledWith({ kind: 'prompt', intent: 'new-folder', label: 'Folder name', defaultValue: 'New folder' });
     expect(operations).toEqual([{ kind: 'new-folder', parentId: 'docs', name: 'Invoices' }]);
   });
 
@@ -335,7 +335,7 @@ describe('mp-file-manager: operations', () => {
     const operations = record<OperationEventDetail>('operation');
     key(card('readme.txt'), 'Delete');
     await settle();
-    expect(resolver).toHaveBeenCalledWith({ kind: 'confirm', message: 'Delete 2 items?' });
+    expect(resolver).toHaveBeenCalledWith({ kind: 'confirm', intent: 'delete', message: 'Delete 2 items?', nodeIds: ['pics', 'readme'] });
     expect(operations).toEqual([{ kind: 'delete', nodeIds: ['pics', 'readme'] }]);
     expect(fm.selectedIds).toEqual([]);
   });
@@ -481,7 +481,8 @@ describe('mp-file-manager: the list view', () => {
     expect(table.data.map((n) => n.id)).toEqual(['docs', 'pics', 'readme']);
     fire('sortcolumnschange', [{ property: 'name', direction: 'descending' }]);
     await settle();
-    expect((datatable() as unknown as { data: FileSystemNode[] }).data.map((n) => n.id)).toEqual(['readme', 'pics', 'docs']);
+    // Folders stay first under every sort (#479 D3).
+    expect((datatable() as unknown as { data: FileSystemNode[] }).data.map((n) => n.id)).toEqual(['pics', 'docs', 'readme']);
   });
 });
 
@@ -526,21 +527,23 @@ describe('mp-file-manager: context menu', () => {
 });
 
 describe('mp-file-manager: touch and upload', () => {
-  const touch = (target: Element, type: string, count = 1) => {
-    const event = new Event(type, { bubbles: true, cancelable: true }) as TouchEvent;
-    const touches = Array.from({ length: count }, () => ({ clientX: 5, clientY: 5, target }));
-    Object.defineProperty(event, 'touches', { value: touches });
+  // #479 Q4: the long press rides the pointer gesture of the drag to move, not touch events.
+  const touch = (target: Element, type: string, o: { x?: number; pointerId?: number } = {}) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: o.x ?? 5, clientY: 5 });
+    Object.defineProperty(event, 'pointerId', { value: o.pointerId ?? 1 });
+    Object.defineProperty(event, 'pointerType', { value: 'touch' });
     target.dispatchEvent(event);
   };
 
   it('opens the menu after a 600 ms press on a node, and a move abandons it', async () => {
     await mount();
     vi.useFakeTimers();
-    touch(card('Pictures'), 'touchstart');
-    touch(card('Pictures'), 'touchmove');
+    touch(card('Pictures'), 'pointerdown');
+    touch(card('Pictures'), 'pointermove', { x: 40 });
+    touch(card('Pictures'), 'pointerup', { x: 40 });
     vi.advanceTimersByTime(700);
     expect(fm.selectedIds).toEqual([]);
-    touch(card('Pictures'), 'touchstart');
+    touch(card('Pictures'), 'pointerdown');
     vi.advanceTimersByTime(599);
     expect(fm.selectedIds).toEqual([]);
     vi.advanceTimersByTime(1);
@@ -548,12 +551,14 @@ describe('mp-file-manager: touch and upload', () => {
     await settle();
     expect(fm.selectedIds).toEqual(['pics']);
     expect(menu()).not.toBeNull();
+    touch(card('Pictures'), 'pointerup');
   });
 
   it('ignores a two-finger touch', async () => {
     await mount();
     vi.useFakeTimers();
-    touch(card('Pictures'), 'touchstart', 2);
+    touch(card('Pictures'), 'pointerdown');
+    touch(card('Pictures'), 'pointerdown', { pointerId: 2 });
     vi.advanceTimersByTime(700);
     vi.useRealTimers();
     await settle();
