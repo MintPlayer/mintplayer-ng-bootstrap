@@ -1,12 +1,13 @@
 /// <reference types="../../../../types" />
 
-import { ChangeDetectionStrategy, Component, computed, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { useBootstrap } from '@mintplayer/ng-bootstrap/machine';
 import { bootstrapFormsPage } from '@mintplayer/ui-core/bootstrap/forms';
 import { bootstrapAlertPage } from '@mintplayer/ui-core/bootstrap/alert';
-import { bootstrapProgressPage } from '@mintplayer/ui-core/bootstrap/progress';
+import { bootstrapBadgePage } from '@mintplayer/ui-core/bootstrap/badge';
 import { FormsModule } from '@angular/forms';
 import {
+  BsFileManagerCellTemplateDirective,
   BsFileManagerComponent,
   DEFAULT_FILE_MANAGER_MESSAGES,
   type ConflictResolver,
@@ -16,18 +17,39 @@ import {
   type FileManagerSelectionMode,
   type FileManagerViewMode,
   type OperationEventDetail,
+  type UploadCancelEventDetail,
   type UploadEntry,
   type UploadRequestEventDetail,
   type FileManagerIconResolver,
 } from '@mintplayer/ng-bootstrap/file-manager';
+import type { FileManagerInputs } from '@mintplayer/ui-core/file-manager';
 import { BsCheckboxComponent } from '@mintplayer/ng-bootstrap/checkbox';
 import { BsSelectComponent, BsSelectOption } from '@mintplayer/ng-bootstrap/select';
 import { BsGridComponent, BsGridRowDirective, BsGridColumnDirective } from '@mintplayer/ng-bootstrap/grid';
 import { BsCodeSnippetComponent } from '@mintplayer/ng-bootstrap/code-snippet';
 import { dedent } from 'ts-dedent';
 import { makeMockFileSystem } from './mock-data';
+import {
+  LIBRARY_COLUMNS,
+  LIBRARY_COMMANDS,
+  LIBRARY_INITIAL_SORT,
+  LIBRARY_NODES,
+  addUploadedDrawing,
+  applyOperation,
+  commandText,
+  createUploadSimulator,
+  errorText,
+  libraryHref,
+  libraryIcon,
+  libraryMessages,
+  libraryUploadName,
+  sortText,
+} from './drawing-library';
 
 type DemoLocale = 'en' | 'nl' | 'fr';
+
+/** The language switch's locale for dates and numbers. */
+const INTL_LOCALES: Record<DemoLocale, string> = { en: 'en', nl: 'nl-BE', fr: 'fr-BE' };
 
 @Component({
   selector: 'demo-file-manager',
@@ -36,6 +58,7 @@ type DemoLocale = 'en' | 'nl' | 'fr';
   imports: [
     FormsModule,
     BsFileManagerComponent,
+    BsFileManagerCellTemplateDirective,
     BsCheckboxComponent,
     BsSelectComponent,
     BsSelectOption,
@@ -63,6 +86,7 @@ export class FileManagerDemoComponent {
   readonly readOnlyDocs = signal<boolean>(false);
   readonly lazyMode = signal<boolean>(false);
   readonly locale = signal<DemoLocale>('en');
+  readonly intlLocale = computed(() => INTL_LOCALES[this.locale()]);
 
   // ─── i18n ────────────────────────────────────────────────────────────────
   /** Messages overrides per locale. Strings the consumer doesn't override
@@ -87,11 +111,15 @@ export class FileManagerDemoComponent {
           size: 'Grootte',
           modified: 'Gewijzigd',
           type: 'Type',
+          location: 'Locatie',
           folder: 'Map',
           file: 'Bestand',
-          deleteConfirm: (n) => `${n} item${n === 1 ? '' : 's'} verwijderen?`,
+          folders: 'Mappen',
+          itemCount: (n) => `${n} item${n === 1 ? '' : 's'}`,
+          deleteConfirm: (nodes) => (nodes.length === 1 ? `"${nodes[0].name}" verwijderen?` : `${nodes.length} items verwijderen?`),
           folderNamePrompt: 'Mapnaam',
           defaultNewFolderName: 'Nieuwe map',
+          nameTaken: (name) => `Er bestaat hier al een item met de naam ${name}.`,
         };
       case 'fr':
         return {
@@ -111,11 +139,15 @@ export class FileManagerDemoComponent {
           size: 'Taille',
           modified: 'Modifié',
           type: 'Type',
+          location: 'Emplacement',
           folder: 'Dossier',
           file: 'Fichier',
-          deleteConfirm: (n) => `Supprimer ${n} élément${n === 1 ? '' : 's'} ?`,
+          folders: 'Dossiers',
+          itemCount: (n) => `${n} élément${n === 1 ? '' : 's'}`,
+          deleteConfirm: (nodes) => (nodes.length === 1 ? `Supprimer « ${nodes[0].name} » ?` : `Supprimer ${nodes.length} éléments ?`),
           folderNamePrompt: 'Nom du dossier',
           defaultNewFolderName: 'Nouveau dossier',
+          nameTaken: (name) => `Un élément nommé ${name} existe déjà ici.`,
         };
       default:
         return DEFAULT_FILE_MANAGER_MESSAGES;
@@ -130,7 +162,7 @@ export class FileManagerDemoComponent {
     if (!this.readOnlyDocs()) return ns;
     return ns.map((n) =>
       n.id === 'docs' || this.isDescendantOf(n, 'docs', ns)
-        ? { ...n, allowOperations: { rename: false, delete: false, cut: false, newFolder: false, paste: false } }
+        ? { ...n, allowOperations: { rename: false, delete: false, cut: false, newFolder: false, paste: false, upload: false } }
         : n,
     );
   });
@@ -194,9 +226,41 @@ export class FileManagerDemoComponent {
 
   iconResolver: FileManagerIconResolver = (iconKey) => this.icons().get(iconKey);
 
+  // ─── Drawing library (#479) ─────────────────────────────────────────────
+  readonly libraryNodes = signal<FileSystemNode[]>([...LIBRARY_NODES]);
+  readonly librarySort = signal<FileManagerInputs['sortColumns']>(LIBRARY_INITIAL_SORT);
+  readonly libraryUploads = signal<FileManagerInputs['uploads']>([]);
+  readonly librarySortText = computed(() => sortText(this.librarySort() ?? []));
+  readonly libraryCommand = signal('Last command: none');
+  readonly libraryError = signal('Last error: none');
+  readonly libraryColumns = LIBRARY_COLUMNS;
+  readonly libraryCommands = LIBRARY_COMMANDS;
+  readonly libraryHref = libraryHref;
+  readonly libraryIcon = libraryIcon;
+  readonly libraryUploadName = libraryUploadName;
+  readonly libraryMessages = libraryMessages(() => this.libraryNodes());
+  readonly commandText = commandText;
+  readonly errorText = errorText;
+  readonly libraryUploader = createUploadSimulator(
+    (change) => this.libraryUploads.update((uploads) => change(uploads ?? [])),
+    (upload) => this.libraryNodes.update((nodes) => addUploadedDrawing(nodes, upload)),
+  );
+
+  onLibraryOperation(op: OperationEventDetail): void {
+    this.libraryNodes.update((nodes) => applyOperation(nodes, op));
+  }
+
+  /** Timers of the existing instance's simulated uploads, so a Cancel can stop one. */
+  private uploadTimers = new Map<string, ReturnType<typeof setInterval>>();
+
   constructor() {
     // Raw Bootstrap markup on this page: it installs the verbatim parts itself, never globally (#452).
-    useBootstrap(bootstrapFormsPage, bootstrapAlertPage, bootstrapProgressPage);
+    // The badge is the Drawing library's cell template.
+    useBootstrap(bootstrapFormsPage, bootstrapAlertPage, bootstrapBadgePage);
+    inject(DestroyRef).onDestroy(() => {
+      this.libraryUploader.dispose();
+      [...this.uploadTimers.values()].map((timer) => clearInterval(timer));
+    });
     this.preloadIcons([
       'folder', 'folder-fill', 'file', 'file-earmark',
       'file-text', 'file-pdf', 'file-word', 'file-excel',
@@ -333,21 +397,26 @@ export class FileManagerDemoComponent {
     }));
     this.nodes.set([...this.nodes(), ...newNodes]);
 
-    // Drive the WC's progress signals from the simulated pipeline.
-    req.uploads.forEach((entry) => this.simulateUpload(entry, fm));
+    // Drive the component's uploads panel from the simulated pipeline.
+    this.uploadTimers = new Map([...this.uploadTimers, ...req.uploads.map((entry) => [entry.id, this.simulateUpload(entry, fm)] as const)]);
   }
 
-  private simulateUpload(entry: UploadEntry, fm: BsFileManagerComponent): void {
-    fm.reportUploadProgress(entry.id, 0, 'uploading');
+  /** Cancel in the uploads panel: the entry is already marked cancelled, so stop its "request". */
+  onUploadCancel(detail: UploadCancelEventDetail): void {
+    clearInterval(this.uploadTimers.get(detail.id));
+    this.uploadTimers = new Map([...this.uploadTimers].filter(([id]) => id !== detail.id));
+    this.nodes.set(this.nodes().filter((n) => n.id !== detail.id));
+  }
+
+  private simulateUpload(entry: UploadEntry, fm: BsFileManagerComponent): ReturnType<typeof setInterval> {
+    fm.reportUploadProgress(entry.id, { progress: 0, status: 'uploading' });
     let progress = 0;
     const tick = setInterval(() => {
       progress = Math.min(100, progress + 12);
-      fm.reportUploadProgress(entry.id, progress, progress >= 100 ? 'done' : 'uploading');
-      if (progress >= 100) {
-        clearInterval(tick);
-        setTimeout(() => fm.clearUpload(entry.id), 800);
-      }
+      fm.reportUploadProgress(entry.id, { progress, status: progress >= 100 ? 'done' : 'uploading' });
+      if (progress >= 100) clearInterval(tick);
     }, 180);
+    return tick;
   }
 
   private resolveUploadName(originalName: string, req: UploadRequestEventDetail, idx: number): string {
@@ -413,22 +482,33 @@ export class FileManagerDemoComponent {
 
   readonly snippetUploadPipeline = dedent`
     // The (uploadRequest) event carries pre-registered UploadEntry IDs.
-    // Drive your real XHR / fetch upload, then push progress into the WC
-    // so it can render the in-flight bar wherever your app prefers.
+    // Drive your real XHR / fetch upload, then move each entry: the
+    // component's Uploads panel shows its bar, Cancel and Dismiss.
+    private requests = new Map<string, XMLHttpRequest>();
+
     onUpload(req: UploadRequestEventDetail, fm: BsFileManagerComponent) {
-      for (const entry of req.uploads) {
+      this.requests = new Map([...this.requests, ...req.uploads.map(entry => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', '/api/upload');
         xhr.upload.addEventListener('progress', e =>
-          fm.reportUploadProgress(entry.id, Math.round((e.loaded / e.total) * 100), 'uploading'));
+          fm.reportUploadProgress(entry.id, { progress: Math.round((e.loaded / e.total) * 100), status: 'uploading' }));
+        // The bytes are in; the server still converts the file.
+        xhr.upload.addEventListener('load', () =>
+          fm.reportUploadProgress(entry.id, { phase: 'Converting…' }));
         xhr.addEventListener('load', () =>
-          fm.reportUploadProgress(entry.id, 100, 'done'));
+          fm.reportUploadProgress(entry.id, { progress: 100, status: 'done', phase: null }));
         xhr.addEventListener('error', () =>
-          fm.reportUploadProgress(entry.id, 0, 'error', 'Network error'));
+          fm.reportUploadProgress(entry.id, { status: 'error', error: 'Network error', phase: null }));
         const fd = new FormData();
-        fd.append('file', entry.file);
+        fd.append('file', entry.file, entry.name);
         xhr.send(fd);
-      }
+        return [entry.id, xhr] as const;
+      })]);
+    }
+
+    // (uploadCancel): the entry is already marked cancelled; abort its request.
+    onUploadCancel({ id }: UploadCancelEventDetail) {
+      this.requests.get(id)?.abort();
     }`;
 
   readonly snippetDialogResolver = dedent`
@@ -474,7 +554,7 @@ export class FileManagerDemoComponent {
       home: this.t('fm.home'),
       newFolder: this.t('fm.new_folder'),
       delete: this.t('fm.delete'),
-      deleteConfirm: n => this.t('fm.delete_confirm', { count: n }),
+      deleteConfirm: nodes => this.t('fm.delete_confirm', { count: nodes.length, name: nodes[0]?.name }),
       // …all keys your locale needs
     }));`;
 
@@ -500,6 +580,74 @@ export class FileManagerDemoComponent {
 
     // template:
     // <bs-file-manager (errorReported)="onError($event)"></bs-file-manager>`;
+
+  readonly snippetLibrary = dedent`
+    <bs-file-manager
+      aria-label="Drawing library"
+      [nodes]="libraryNodes()"
+      [allowUpload]="true"
+      [columns]="libraryColumns"
+      [(sortColumns)]="librarySort"
+      [(uploads)]="libraryUploads"
+      [locale]="'nl-BE'"
+      [timeZone]="'Europe/Brussels'"
+      [nameComparison]="'case-insensitive'"
+      [uploadNameOf]="libraryUploadName"
+      [accept]="'.dwg,.dxf'"
+      [searchScope]="'all'"
+      [hrefFor]="libraryHref"
+      [commands]="libraryCommands"
+      [iconResolver]="libraryIcon"
+      [messages]="libraryMessages"
+      (operation)="onLibraryOperation($event)"
+      (uploadRequest)="libraryUploader.start($event.uploads)"
+      (uploadCancel)="libraryUploader.cancel($event.id)"
+      (command)="libraryCommand.set(commandText($event))"
+      (errorReported)="libraryError.set(errorText($event))">
+      <ng-template bsFileManagerCellTemplate let-node let-column="column" let-text="text">
+        @if (column.name === 'kind' && node.type === 'file') {
+          <span class="badge text-bg-secondary">{{ text }}</span>
+        } @else {
+          {{ text }}
+        }
+      </ng-template>
+    </bs-file-manager>`;
+
+  readonly snippetLibraryWiring = dedent`
+    // The drawing's own columns read node.meta; the built-ins keep their text and sort.
+    libraryColumns: FileManagerColumn[] = [
+      'name',
+      { name: 'kind', label: 'Kind' },
+      { name: 'crs', label: 'CRS' },
+      { name: 'entities', label: 'Entities' }, // a number: sorted numerically, printed in the locale
+      'size',                                  // a folder's size is its item count
+      'modifiedAt',
+    ];
+
+    librarySort = signal<SortColumn[]>([{ property: 'modifiedAt', direction: 'descending' }]);
+
+    libraryCommands: FileManagerCustomCommand[] = [
+      { key: 'open-in-new-tab', label: 'Open in a new tab', placement: 'menu',
+        enabled: sel => sel.length === 1 && sel[0].type === 'file' },
+      { key: 'export-dxf', label: 'Export DXF', iconKey: 'export', placement: 'both',
+        enabled: sel => sel.length > 0 && sel.every(n => n.type === 'file') },
+    ];
+
+    // A query-only href resolves against the page; folders get no link.
+    libraryHref: FileManagerHrefResolver = node => node.type === 'file' ? '?drawing=' + node.id : null;
+
+    // Uploads keep their name without the extension.
+    libraryUploadName: UploadNameResolver = file => file.name.replace(/\\.[^.]+$/, '');
+
+    // Command icons ask 'command:<key>', the view toggles 'view:list' / 'view:icons'.
+    libraryIcon: FileManagerIconResolver = key => this.glyphs[key];
+
+    // The delete confirmation receives the nodes themselves.
+    libraryMessages: Partial<FileManagerMessages> = {
+      deleteConfirm: nodes => nodes.length === 1 && nodes[0].type === 'folder'
+        ? 'Delete the folder ' + nodes[0].name + ' and the drawings in it?'
+        : DEFAULT_FILE_MANAGER_MESSAGES.deleteConfirm(nodes),
+    };`;
 }
 
 function duplicateBranches(
