@@ -103,7 +103,8 @@ test.describe('file manager regressions (#479)', () => {
     const fm = await open(page);
     await row(fm, 'Documents').dblclick();
     await expect(current(fm)).toHaveText('Documents');
-    const modified = fm.getByRole('columnheader', { name: 'Modified', exact: true });
+    // By its sort button: the header's own name includes the CSS sort arrows ("↑ Modified ↓").
+    const modified = fm.getByRole('columnheader').filter({ has: page.getByRole('button', { name: 'Modified', exact: true }) });
     await modified.getByRole('button').click();
     await expect(modified).toHaveAttribute('aria-sort', 'ascending');
     await modified.getByRole('button').click();

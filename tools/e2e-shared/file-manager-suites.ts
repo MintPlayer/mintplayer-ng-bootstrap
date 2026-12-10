@@ -40,6 +40,8 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
   }
 
   const row = (fm: Locator, id: string) => fm.locator(`tr[data-row-key="${id}"]`);
+  /** A column header, by its sort button: the header's own name includes the CSS sort arrows. Every demo column sorts. */
+  const header = (fm: Locator, name: string) => fm.getByRole('columnheader').filter({ has: fm.page().getByRole('button', { name, exact: true }) });
   const rowKeys = (fm: Locator) => fm.locator('tr[data-row-key]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-row-key')));
   const tool = (fm: Locator, name: string) => fm.getByRole('toolbar').getByRole('button', { name, exact: true });
   const current = (fm: Locator) => fm.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]');
@@ -55,7 +57,7 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
     test("shows the consumer's columns and kind badge, with numbers and dates in its locale (D4, D6, D18)", async ({ page }) => {
       const fm = await open(page);
       for (const name of ['Name', 'Kind', 'CRS', 'Entities', 'Size', 'Modified']) {
-        await expect(fm.getByRole('columnheader', { name, exact: true })).toBeVisible();
+        await expect(header(fm, name)).toBeVisible();
       }
       const antwerpen = row(fm, 'antwerpen');
       await expect(antwerpen.locator('.badge')).toHaveText('Drawing');
@@ -74,7 +76,7 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
       const sort = page.getByTestId('library-sort');
       await expect(sort).toHaveText('Sort: modifiedAt descending');
       await expect.poll(() => rowKeys(fm)).toEqual(['projects', 'imports', 'shared', 'antwerpen', 'brugge']);
-      await fm.getByRole('columnheader', { name: 'Modified', exact: true }).getByRole('button').click();
+      await header(fm, 'Modified').getByRole('button').click();
       await expect(sort).toHaveText('Sort: modifiedAt ascending');
       await expect.poll(() => rowKeys(fm)).toEqual(['shared', 'imports', 'projects', 'brugge', 'antwerpen']);
     });
@@ -151,7 +153,7 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
       await fm.getByRole('searchbox').fill('noord');
       await expect.poll(() => rowKeys(fm)).toEqual(['gent-noord']);
       await expect(row(fm, 'gent-noord')).toContainText('Projects › Gent');
-      await expect(fm.getByRole('columnheader', { name: 'Location', exact: true })).toBeVisible();
+      await expect(header(fm, 'Location')).toBeVisible();
     });
 
     test('lists an upload with its progress, cancels it, and refuses a file it does not accept (D9, D10)', async ({ page }) => {

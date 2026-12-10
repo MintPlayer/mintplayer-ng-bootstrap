@@ -104,8 +104,13 @@ against the running demo. None of it is committed as product code.
   - Some new tests already pass: they guard refusals (drag onto a file, a folder into itself, a
     touch drag) that hold today because the feature is absent. They start to mean something in their
     milestone.
-- Not yet run: `npx nx e2e ng-bootstrap-demo-e2e -- e2e/file-manager.spec.ts --project=chromium` (the
-  regressions; it serves the production demo build).
+- ng e2e, run from `apps/ng-bootstrap-demo-e2e` as `npx playwright test e2e/file-manager.spec.ts
+  --project=chromium` (about 3 minutes, most of it the production build): the three smoke tests pass, and
+  the three regressions fail on their own assertions. Paste stays enabled inside the cut folder, New
+  folder stays enabled in the read-only Documents, and under Modified descending `notes.txt` and
+  `resume.pdf` come before the folders.
+- Locator note for every e2e here: a datatable column header's accessible name includes its CSS sort
+  arrows ("↑ Modified ↓"), so the specs find a header by its sort button, not by an exact header name.
 - The shared suite cannot run before M9 (its demo section does not exist).
 - The ng demo's "Documents read-only" switch now also sets `paste: false` (the regression e2e needs it).
 
