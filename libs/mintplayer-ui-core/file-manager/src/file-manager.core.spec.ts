@@ -377,13 +377,14 @@ describe('fileManagerCore uploads', () => {
   });
 
   it('tracks upload progress, announcing outcomes only', () => {
-    const entry: UploadEntry = { id: 'u1', file: file('a.png'), targetFolderId: null, progress: 0, status: 'pending' };
+    const entry: UploadEntry = { id: 'u1', file: file('a.png'), name: 'a.png', targetFolderId: null, progress: 0, status: 'pending' };
     const h = mount({ uploads: [entry, { ...entry, id: 'u2' }] });
-    h.call('reportUploadProgress', 'u1', 50, 'uploading');
-    h.call('reportUploadProgress', 'u1', 60);
-    h.call('reportUploadProgress', 'u1', 100, 'done');
-    h.call('reportUploadProgress', 'u2', 10, 'error', 'Too big');
-    h.call('reportUploadProgress', 'nope', 10);
+    // #479 D10: one update object replaced the positional arguments.
+    h.call('reportUploadProgress', 'u1', { progress: 50, status: 'uploading' });
+    h.call('reportUploadProgress', 'u1', { progress: 60 });
+    h.call('reportUploadProgress', 'u1', { progress: 100, status: 'done' });
+    h.call('reportUploadProgress', 'u2', { progress: 10, status: 'error', error: 'Too big' });
+    h.call('reportUploadProgress', 'nope', { progress: 10 });
     expect(h.state().uploads.map((u) => [u.status, u.progress, u.error])).toEqual([['done', 100, undefined], ['error', 10, 'Too big']]);
     h.call('clearUpload', 'u1');
     h.call('clearUpload', 'nope');

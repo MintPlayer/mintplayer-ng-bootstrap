@@ -1,0 +1,857 @@
+/**
+ * #479 (docs/prd/file-manager-libraries-479.md): the file manager core for
+ * folder-organised libraries, driven through markup that mirrors
+ * file-manager.view.vue as #479 extends it: the Folders button, linked cards
+ * and name cells, tree items standing in for the treeview, the uploads panel
+ * and the consumer's commands. Written before the code (plan M1): red until
+ * the milestone named in each describe lands.
+ *
+ * The view's property names (`foldersToggle`, `uploadsPanel`, `nameLink`, …)
+ * are the PRD's proposal; an implementation that renames one renames it here.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TreeNode } from '@mintplayer/ui-core/tree';
+import { applyBag, el, hostCore } from '../../_conformance/host-core';
+import { DEFAULT_FILE_MANAGER_MESSAGES as M, type FileManagerColumn, type FileManagerCustomCommand, type FileSystemNode, type UploadEntry } from './file-manager';
+import { fileManagerCore, type FileManagerInputs, type FileManagerTemplateView } from './file-manager.core';
+
+const NODES: FileSystemNode[] = [
+  { id: 'projects', parentId: null, name: 'Projects', type: 'folder', modifiedAt: '2026-11-01T08:00:00Z' },
+  { id: 'gent', parentId: 'projects', name: 'Gent', type: 'folder', modifiedAt: '2026-12-08T14:05:00Z' },
+  { id: 'archive', parentId: 'gent', name: 'Archive', type: 'folder', modifiedAt: '2026-02-01T08:00:00Z' },
+  {
+    id: 'shared',
+    parentId: null,
+    name: 'Shared',
+    type: 'folder',
+    modifiedAt: '2026-01-15T10:00:00Z',
+    allowOperations: { rename: false, delete: false, cut: false, paste: false, newFolder: false, upload: false },
+  },
+  { id: 'imports', parentId: null, name: 'Imports', type: 'folder', modifiedAt: '2026-06-01T00:00:00Z' },
+  { id: 'antwerpen', parentId: null, name: 'Antwerpen', type: 'file', size: 2048, modifiedAt: '2026-12-01T09:30:00Z', meta: { kind: 'Drawing', entities: 1200 } },
+  { id: 'brugge', parentId: null, name: 'Brugge', type: 'file', size: 4096, modifiedAt: '2026-11-20T16:45:00Z', meta: { kind: 'Style drawing', entities: 80 } },
+  { id: 'centrum', parentId: 'gent', name: 'Gent centrum', type: 'file', modifiedAt: '2026-12-08T14:05:00Z', meta: { kind: 'Drawing', entities: 5400 } },
+  { id: 'starter', parentId: 'shared', name: 'Starter drawing', type: 'file', allowOperations: { rename: false, delete: false, cut: false } },
+];
+const node = (id: string) => NODES.find((n) => n.id === id)!;
+
+const base = (o: Record<string, unknown> = {}): FileManagerInputs =>
+  ({
+    nodes: NODES,
+    rootFolderId: null,
+    currentFolderId: null,
+    allowUpload: true,
+    allowOperations: true,
+    viewMode: 'icons',
+    selectionMode: 'multiple',
+    selectedIds: [],
+    searchPlaceholder: null,
+    uploads: [],
+    pending: {},
+    ...o,
+  }) as FileManagerInputs;
+
+type Bag = Parameters<typeof applyBag>[1];
+const b = (bag: unknown) => bag as Bag;
+const flat = (items: readonly TreeNode[]): TreeNode[] => items.flatMap((n) => [n, ...flat(n.children ?? [])]);
+
+/** A glyph span: the resolver's SVG, else the emoji. */
+function glyph(view: FileManagerTemplateView, icon: string | null, text: string): HTMLElement {
+  const span = el('span', b(view.glyph));
+  if (icon) span.innerHTML = icon;
+  else span.textContent = text;
+  return span;
+}
+
+/** file-manager.view.vue after #479, with plain rows and tree items standing in for the datatable and the treeview. */
+function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement): Node[] {
+  applyBag(host, b(view.root));
+  const nameCell = (r: FileManagerTemplateView['rows'][number]) =>
+    r.renameInput ? el('input', b(r.renameInput)) : r.nameLink ? el('a', b(r.nameLink), r.name) : el('span', b(view.rowName), r.name);
+  const content = view.list
+    ? el(
+        'table',
+        null,
+        el(
+          'tbody',
+          null,
+          ...view.rows.map((r) =>
+            el(
+              'tr',
+              b({ 'data-row-key': r.id, tabindex: 0 }),
+              ...view.columns.map((c) =>
+                el('td', b({ 'data-column': c.name }), c.name === 'name' ? el('span', b(r.cell), nameCell(r)) : el('span', b(view.cellText), r.texts[c.name] ?? '')),
+              ),
+            ),
+          ),
+        ),
+      )
+    : el('div', b(view.grid), ...view.rows.map((r) => el(r.href ? 'a' : 'button', b(r.card), el('span', b(view.cardName), r.name))));
+  const panel = view.uploadsPanel;
+  const uploads = panel
+    ? el(
+        'div',
+        b(panel.region),
+        el(
+          'ul',
+          b(panel.list),
+          ...panel.items.map((u) =>
+            el(
+              'li',
+              b(u.item),
+              el('span', null, u.name),
+              el('span', null, u.statusText),
+              u.phase ? el('span', null, u.phase) : null,
+              u.cancel ? el('button', b(u.cancel)) : null,
+              u.dismiss ? el('button', b(u.dismiss)) : null,
+            ),
+          ),
+        ),
+      )
+    : null;
+  return [
+    el('div', b(view.live), view.announcement),
+    el('div', b(view.alert), view.alertText),
+    el(
+      'div',
+      b(view.toolbar),
+      ...view.actions.map((a) => el('button', b(a.bag), glyph(view, a.icon, a.glyph), a.label)),
+      el('input', b(view.search)),
+      el('div', b(view.viewToggle), el('button', b(view.listToggle)), el('button', b(view.iconsToggle))),
+    ),
+    el(
+      'nav',
+      b(view.breadcrumb),
+      el('button', b(view.foldersToggle), view.foldersLabel),
+      ...view.crumbs.map((c) => el('span', b(view.crumbItem), el('button', b(c.bag), c.label))),
+    ),
+    el('div', b(view.treePane), ...flat(view.tree.items).map((n) => el('div', b({ role: 'treeitem', 'data-node-id': n.id }), n.label))),
+    el('div', b(view.contentPane), el('div', b(view.contentBody), content), uploads, el('div', b(view.overlay), view.dropText)),
+    view.menu
+      ? el('ul', b(view.menu.list), ...view.menu.items.map((i) => el('li', b(i.li), i.button ? el('button', b(i.button), i.label) : null)))
+      : null,
+  ].filter((n): n is HTMLElement => !!n);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function mount(o: Record<string, unknown> = {}) {
+  const h = hostCore(fileManagerCore, base(o), {
+    models: ['currentFolderId', 'selectedIds', 'viewMode', 'uploads', 'pending', 'sortColumns'],
+    id: 'fm',
+    markup,
+  });
+  h.attach();
+  const q = <T extends Element = HTMLElement>(selector: string) => h.host.querySelector<T>(selector)!;
+  const card = (id: string) => q(`.icon-card[data-node-id="${id}"]`);
+  const treeItem = (id: string) => q(`[role="treeitem"][data-node-id="${id}"]`);
+  const command = (name: string) => q<HTMLButtonElement>(`[role="toolbar"] [data-fm-command="${name}"]`);
+  const click = (target: Element, init: MouseEventInit = {}) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
+  const key = (target: Element, k: string, init: KeyboardEventInit = {}) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
+  const view = () => h.props().view;
+  const row = (id: string) => view().rows.find((r) => r.id === id)!;
+  const order = () => view().rows.map((r) => r.id);
+  /** Navigates like the consumer would, and renders. */
+  const open = (folderId: string | null) => {
+    h.setInputs({ currentFolderId: folderId });
+    h.render();
+  };
+  const search = (text: string) => {
+    const input = q<HTMLInputElement>('[data-fm-search]');
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  return { ...h, q, card, treeItem, command, click, key, view, row, order, open, search };
+}
+
+const ops = (h: { events(name: 'operation'): unknown[] }) => h.events('operation');
+const file = (name: string) => new File(['x'], name);
+
+/** An HTML5 drag event carrying files, as the OS sends it. */
+function drag(type: string, files: File[] = [], types = ['Files']): Event {
+  const ev = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'dataTransfer', { value: { types, files, dropEffect: 'none' } });
+  return ev;
+}
+
+const menuAt = (target: Element) => target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 6 }));
+
+describe('M2, D1: Paste never goes into a source', () => {
+  it('disables Paste in the cut folder and below it, and refuses Ctrl+V there with an announcement', async () => {
+    const h = mount({ selectedIds: ['projects'] });
+    h.key(h.card('projects'), 'x', { ctrlKey: true });
+    expect(h.state().clipboard).toEqual({ mode: 'cut', ids: ['projects'] });
+    for (const folder of ['projects', 'gent', 'archive']) {
+      h.open(folder);
+      expect(h.command('paste').disabled, folder).toBe(true);
+      h.key(h.q('[data-fm-content]'), 'v', { ctrlKey: true });
+      await settle();
+      expect(h.state().alert, folder).toBe(M.cannotPasteIntoSource);
+    }
+    expect(ops(h)).toEqual([]);
+    expect(h.state().clipboard).toEqual({ mode: 'cut', ids: ['projects'] });
+  });
+
+  it('refuses a copy into itself too, and pastes into a folder outside the sources', async () => {
+    const h = mount({ selectedIds: ['projects'] });
+    h.key(h.card('projects'), 'c', { ctrlKey: true });
+    h.open('gent');
+    expect(h.command('paste').disabled).toBe(true);
+    h.open('imports');
+    expect(h.command('paste').disabled).toBe(false);
+    h.click(h.command('paste'));
+    await settle();
+    expect(ops(h)).toEqual([{ kind: 'paste', mode: 'copy', sourceIds: ['projects'], targetFolderId: 'imports', conflicts: {} }]);
+  });
+
+  it("disables the context menu's Paste the same way", () => {
+    const h = mount({ selectedIds: ['projects'] });
+    h.key(h.card('projects'), 'x', { ctrlKey: true });
+    h.open('gent');
+    menuAt(h.card('centrum'));
+    h.render();
+    expect(h.q<HTMLButtonElement>('.context-menu [data-fm-command="paste"]').disabled).toBe(true);
+  });
+});
+
+describe("M2, D2: the open folder's own flags", () => {
+  it('disables Paste, New folder and Upload inside a folder that refuses them, and their keys do nothing', async () => {
+    const dialogResolver = vi.fn(async () => 'New');
+    const h = mount({ selectedIds: ['antwerpen'], dialogResolver });
+    h.key(h.card('antwerpen'), 'c', { ctrlKey: true });
+    h.open('shared');
+    expect([h.command('paste').disabled, h.command('newFolder').disabled, h.command('upload').disabled]).toEqual([true, true, true]);
+    h.key(h.q('[data-fm-content]'), 'v', { ctrlKey: true });
+    h.key(h.q('[data-fm-content]'), 'N', { ctrlKey: true, shiftKey: true });
+    await settle();
+    expect(dialogResolver).not.toHaveBeenCalled();
+    expect(ops(h)).toEqual([]);
+  });
+
+  it('opens no file picker there', () => {
+    const h = mount({ currentFolderId: 'shared' });
+    h.click(h.command('upload'));
+    expect(document.body.querySelector('input[type=file]')).toBeNull();
+  });
+
+  it('refuses an OS drop into that folder', async () => {
+    const h = mount({ currentFolderId: 'shared' });
+    const pane = h.q('[data-fm-content]');
+    const enter = drag('dragenter');
+    pane.dispatchEvent(enter);
+    const over = drag('dragover');
+    pane.dispatchEvent(over);
+    expect([enter.defaultPrevented, over.defaultPrevented, h.state().dropActive]).toEqual([false, false, false]);
+    pane.dispatchEvent(drag('drop', [file('Leuven.dwg')]));
+    await settle();
+    expect(h.events('uploadRequest')).toEqual([]);
+  });
+
+  it('keeps every command at the root and in a folder without flags', () => {
+    const h = mount({ selectedIds: ['antwerpen'] });
+    h.key(h.card('antwerpen'), 'c', { ctrlKey: true });
+    h.render();
+    const states = () => [h.command('paste').disabled, h.command('newFolder').disabled, h.command('upload').disabled];
+    expect(states()).toEqual([false, false, false]);
+    h.open('projects');
+    expect(states()).toEqual([false, false, false]);
+  });
+});
+
+describe('M2, D3: folders first', () => {
+  it('keeps the folders first when the list is sorted', () => {
+    const h = mount({ viewMode: 'list' });
+    h.view().sort.set([{ property: 'modifiedAt', direction: 'descending' }]);
+    expect(h.order()).toEqual(['projects', 'imports', 'shared', 'antwerpen', 'brugge']);
+    h.view().sort.set([{ property: 'modifiedAt', direction: 'ascending' }]);
+    expect(h.order()).toEqual(['shared', 'imports', 'projects', 'brugge', 'antwerpen']);
+  });
+});
+
+describe('M2, D4: the locale and the zone', () => {
+  it('formats the list in the locale and zone it is given', () => {
+    const h = mount({ viewMode: 'list', locale: 'nl-BE', timeZone: 'Europe/Brussels' });
+    const expected = new Intl.DateTimeFormat('nl-BE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Brussels' }).format(new Date('2026-12-01T09:30:00Z'));
+    expect(h.row('antwerpen').texts['modifiedAt']).toBe(expected);
+    expect(h.row('antwerpen').texts['size']).toBe('2,0 kB');
+    h.setInputs({ locale: 'en' });
+    expect(h.row('antwerpen').texts['size']).toBe('2.0 kB');
+  });
+});
+
+describe('M2, D5: name clashes', () => {
+  const stem = (f: File) => f.name.replace(/\.[^.]+$/, '');
+
+  it('finds an upload clash by the name the consumer derives from the file', async () => {
+    const conflictResolver = vi.fn(async () => ({ action: 'skip' as const }));
+    const h = mount({ conflictResolver, uploadNameOf: stem });
+    h.q('[data-fm-content]').dispatchEvent(drag('drop', [file('Antwerpen.dwg'), file('Leuven.dwg')]));
+    await settle();
+    expect(conflictResolver).toHaveBeenCalledTimes(1);
+    expect(conflictResolver).toHaveBeenCalledWith({ existingNode: node('antwerpen'), incomingName: 'Antwerpen', mode: 'upload' });
+    const [request] = h.events('uploadRequest');
+    expect(request.files.map((f) => f.name)).toEqual(['Leuven.dwg']);
+    expect(request.uploads.map((u) => u.name)).toEqual(['Leuven']);
+  });
+
+  it('compares without case on request, for pastes and uploads', async () => {
+    const conflictResolver = vi.fn(async () => ({ action: 'replace' as const }));
+    const nodes = [...NODES, { id: 'lower', parentId: 'imports', name: 'antwerpen', type: 'file' as const }];
+    const h = mount({ nodes, conflictResolver, nameComparison: 'case-insensitive', currentFolderId: 'imports', selectedIds: ['lower'] });
+    h.key(h.card('lower'), 'c', { ctrlKey: true });
+    h.open(null);
+    h.key(h.q('[data-fm-content]'), 'v', { ctrlKey: true });
+    await settle();
+    expect(conflictResolver).toHaveBeenCalledWith({ existingNode: node('antwerpen'), incomingName: 'antwerpen', mode: 'paste' });
+    expect(ops(h).at(-1)).toMatchObject({ conflicts: { lower: { action: 'replace' } } });
+    h.q('[data-fm-content]').dispatchEvent(drag('drop', [file('BRUGGE')]));
+    await settle();
+    expect(conflictResolver).toHaveBeenLastCalledWith({ existingNode: node('brugge'), incomingName: 'BRUGGE', mode: 'upload' });
+  });
+
+  it('compares exactly by default', async () => {
+    const conflictResolver = vi.fn(async () => ({ action: 'replace' as const }));
+    const nodes = [...NODES, { id: 'lower', parentId: 'imports', name: 'antwerpen', type: 'file' as const }];
+    const h = mount({ nodes, conflictResolver, currentFolderId: 'imports', selectedIds: ['lower'] });
+    h.key(h.card('lower'), 'c', { ctrlKey: true });
+    h.open(null);
+    h.key(h.q('[data-fm-content]'), 'v', { ctrlKey: true });
+    await settle();
+    expect(conflictResolver).not.toHaveBeenCalled();
+    expect(ops(h)).toEqual([{ kind: 'paste', mode: 'copy', sourceIds: ['lower'], targetFolderId: null, conflicts: {} }]);
+  });
+});
+
+describe('M3, D6: columns', () => {
+  const columns: FileManagerColumn[] = ['name', { name: 'kind', label: 'Kind' }, { name: 'entities', label: 'Entities' }, 'modifiedAt'];
+  const files = (h: ReturnType<typeof mount>) => h.order().filter((id) => node(id).type === 'file');
+
+  it('shows the given columns, column objects reading node.meta', () => {
+    const h = mount({ viewMode: 'list', columns });
+    expect(h.view().columns.map((c) => c.name)).toEqual(['name', 'kind', 'entities', 'modifiedAt']);
+    expect(h.row('antwerpen').texts['kind']).toBe('Drawing');
+    expect(h.row('antwerpen').texts['entities']).toBe('1,200');
+    expect(h.row('projects').texts['kind']).toBe('—');
+    expect(h.q('tr[data-row-key="brugge"] [data-column="kind"]').textContent).toBe('Style drawing');
+  });
+
+  it("sorts by a column object's value, numbers numerically", () => {
+    const h = mount({ viewMode: 'list', columns });
+    h.view().sort.set([{ property: 'entities', direction: 'ascending' }]);
+    expect(files(h)).toEqual(['brugge', 'antwerpen']);
+    h.view().sort.set([{ property: 'entities', direction: 'descending' }]);
+    expect(files(h)).toEqual(['antwerpen', 'brugge']);
+  });
+
+  it("uses a column's own value and format, with the locale", () => {
+    const length: FileManagerColumn = { name: 'length', label: 'Length', value: (n) => n.name.length, format: (n, locale) => `${n.name.length} (${locale})` };
+    const h = mount({ viewMode: 'list', columns: ['name', length], locale: 'nl' });
+    expect(h.row('brugge').texts['length']).toBe('6 (nl)');
+  });
+});
+
+describe('M3, D7: a two-way sort', () => {
+  const files = (h: ReturnType<typeof mount>) => h.order().filter((id) => node(id).type === 'file');
+
+  it("starts from the sortColumns input and writes the header's changes back", () => {
+    const start = [{ property: 'modifiedAt', direction: 'ascending' as const }];
+    const h = mount({ viewMode: 'list', sortColumns: start });
+    expect(h.view().sort.value).toEqual(start);
+    expect(files(h)).toEqual(['brugge', 'antwerpen']);
+    h.view().sort.set([{ property: 'name', direction: 'descending' }]);
+    expect(h.changes('sortColumns' as never)).toEqual([[{ property: 'name', direction: 'descending' }]]);
+    expect(files(h)).toEqual(['brugge', 'antwerpen']);
+    h.view().sort.set([{ property: 'name', direction: 'ascending' }]);
+    expect(files(h)).toEqual(['antwerpen', 'brugge']);
+  });
+
+  it('follows a new value from the consumer', () => {
+    const h = mount({ viewMode: 'list' });
+    h.setInputs({ sortColumns: [{ property: 'size', direction: 'descending' }] } as never);
+    expect(files(h)).toEqual(['brugge', 'antwerpen']);
+  });
+});
+
+describe('M4, D13: command icons', () => {
+  const svg = (key: string) => `<svg data-icon="${key}"></svg>`;
+  const iconResolver = (key: string) => (key.startsWith('command:') || key.startsWith('view:') ? svg(key) : undefined);
+
+  it('resolves the toolbar, menu and view-toggle glyphs through iconResolver', () => {
+    const h = mount({ iconResolver, selectedIds: ['antwerpen'] });
+    expect(h.view().actions.map((a) => a.icon)).toEqual(h.view().actions.map((a) => svg(`command:${a.key}`)));
+    expect(h.command('newFolder').querySelector('svg')?.getAttribute('data-icon')).toBe('command:newFolder');
+    menuAt(h.card('antwerpen'));
+    const items = h.view().menu!.items.filter((i) => i.button);
+    expect(items.map((i) => i.icon)).toEqual(items.map((i) => svg(`command:${i.key}`)));
+    expect([h.view().listIcon, h.view().gridIcon]).toEqual([svg('view:list'), svg('view:icons')]);
+  });
+
+  it('keeps the emoji when the resolver has no icon', () => {
+    const h = mount({ iconResolver: () => undefined });
+    const newFolder = h.view().actions.find((a) => a.key === 'newFolder')!;
+    expect([newFolder.icon, newFolder.glyph]).toEqual([null, '📁']);
+    expect(h.command('newFolder').textContent).toContain('📁');
+  });
+
+  it('asks for command keys without a node', () => {
+    const iconResolver = vi.fn((_key: string, _node?: FileSystemNode) => undefined);
+    mount({ iconResolver });
+    expect(iconResolver.mock.calls.some(([key, n]) => key === 'command:newFolder' && n === undefined)).toBe(true);
+  });
+});
+
+describe("M4, D14: the consumer's commands", () => {
+  const commands: FileManagerCustomCommand[] = [
+    { key: 'open-in-new-tab', label: 'Open in a new tab', enabled: (s) => s.length === 1 && s[0].type === 'file' },
+    { key: 'export-dxf', label: 'Export DXF', iconKey: 'export', placement: 'both', enabled: (s) => s.length > 0 && s.every((n) => n.type === 'file') },
+    { key: 'refresh', label: 'Refresh', placement: 'toolbar' },
+  ];
+  const toolbar = (h: ReturnType<typeof mount>, key: string) => h.host.querySelector<HTMLButtonElement>(`[role="toolbar"] [data-fm-custom="${key}"]`);
+  const inMenu = (h: ReturnType<typeof mount>, key: string) => h.host.querySelector<HTMLButtonElement>(`.context-menu [data-fm-custom="${key}"]`);
+
+  it('places each command on the toolbar, in the menu, or both', () => {
+    const h = mount({ commands, selectedIds: ['antwerpen'] });
+    expect([toolbar(h, 'open-in-new-tab'), !!toolbar(h, 'export-dxf'), !!toolbar(h, 'refresh')]).toEqual([null, true, true]);
+    menuAt(h.card('antwerpen'));
+    h.render();
+    expect([!!inMenu(h, 'open-in-new-tab'), !!inMenu(h, 'export-dxf'), inMenu(h, 'refresh')]).toEqual([true, true, null]);
+    expect(inMenu(h, 'open-in-new-tab')!.getAttribute('role')).toBe('menuitem');
+  });
+
+  it('enables a command from its selection test, always without one', () => {
+    const h = mount({ commands });
+    expect([toolbar(h, 'export-dxf')!.disabled, toolbar(h, 'refresh')!.disabled]).toEqual([true, false]);
+    h.click(h.card('projects'));
+    h.render();
+    expect(toolbar(h, 'export-dxf')!.disabled).toBe(true);
+    h.click(h.card('antwerpen'));
+    h.render();
+    expect(toolbar(h, 'export-dxf')!.disabled).toBe(false);
+  });
+
+  it('emits command with the selected nodes and the open folder, and closes the menu', () => {
+    const h = mount({ commands, selectedIds: ['antwerpen', 'brugge'] });
+    h.click(toolbar(h, 'export-dxf')!);
+    expect(h.events('command' as never)).toEqual([{ key: 'export-dxf', nodes: [node('antwerpen'), node('brugge')], folderId: null }]);
+    h.setInputs({ selectedIds: ['antwerpen'] });
+    menuAt(h.card('antwerpen'));
+    h.render();
+    h.click(inMenu(h, 'open-in-new-tab')!);
+    expect(h.events('command' as never).at(-1)).toEqual({ key: 'open-in-new-tab', nodes: [node('antwerpen')], folderId: null });
+    expect(h.state().contextMenu).toBeNull();
+  });
+
+  it("resolves a command's iconKey through iconResolver", () => {
+    const h = mount({ commands, iconResolver: (key: string) => (key === 'export' ? '<svg data-icon="export"></svg>' : undefined) });
+    expect(h.view().actions.find((a) => a.key === 'custom:export-dxf')!.icon).toBe('<svg data-icon="export"></svg>');
+    expect(h.view().actions.find((a) => a.key === 'custom:refresh')!.icon).toBeNull();
+  });
+});
+
+describe('M4, D15: files as links', () => {
+  const hrefFor = (n: FileSystemNode) => (n.type === 'file' ? `/drawings/${n.id}` : null);
+
+  it('gives a linked node an href on its card and in its name cell', () => {
+    const h = mount({ hrefFor });
+    expect(h.row('antwerpen').href).toBe('/drawings/antwerpen');
+    // draggable="false": a link's native drag would cancel the pointer drag of D12.
+    expect(h.row('antwerpen').card).toMatchObject({ href: '/drawings/antwerpen', role: 'option', class: 'icon-card', draggable: 'false' });
+    expect(h.row('antwerpen').card['type']).toBeUndefined();
+    expect(h.row('antwerpen').nameLink).toMatchObject({ href: '/drawings/antwerpen', draggable: 'false' });
+    expect([h.row('projects').href, h.row('projects').nameLink]).toEqual([null, null]);
+    expect(h.row('projects').card).toMatchObject({ type: 'button' });
+    expect(h.card('antwerpen').tagName).toBe('A');
+  });
+
+  it('selects on a click without following the link, a ctrl click included', () => {
+    const h = mount({ hrefFor });
+    const plain = new MouseEvent('click', { bubbles: true, cancelable: true });
+    h.card('antwerpen').dispatchEvent(plain);
+    const ctrl = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    h.card('brugge').dispatchEvent(ctrl);
+    expect([plain.defaultPrevented, ctrl.defaultPrevented]).toEqual([true, true]);
+    expect(h.state().selectedIds).toEqual(['antwerpen', 'brugge']);
+  });
+
+  it('leaves a middle click to the browser', () => {
+    const h = mount({ hrefFor });
+    const middle = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
+    h.card('antwerpen').dispatchEvent(middle);
+    expect(middle.defaultPrevented).toBe(false);
+  });
+
+  it('keeps a click on the name link in the list from navigating', () => {
+    const h = mount({ hrefFor, viewMode: 'list' });
+    const plain = new MouseEvent('click', { bubbles: true, cancelable: true });
+    h.q('tr[data-row-key="antwerpen"] a').dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(true);
+  });
+
+  it('opens a linked file on double click and Enter, as before', () => {
+    const h = mount({ hrefFor });
+    h.card('antwerpen').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    h.key(h.card('brugge'), 'Enter');
+    expect(h.events('nodeOpen')).toEqual([{ node: node('antwerpen') }, { node: node('brugge') }]);
+  });
+});
+
+describe('M4, D16: the nodes in the delete confirmation', () => {
+  it('hands deleteConfirm the nodes, and the dialog their ids and the intent', async () => {
+    const deleteConfirm = vi.fn((nodes: readonly FileSystemNode[]) => `Delete ${nodes.map((n) => n.name).join(', ')}?`);
+    const dialogResolver = vi.fn(async () => true);
+    const h = mount({ selectedIds: ['projects', 'antwerpen'], dialogResolver, messages: { deleteConfirm } });
+    h.key(h.card('projects'), 'Delete');
+    await settle();
+    expect(deleteConfirm).toHaveBeenCalledWith([node('projects'), node('antwerpen')]);
+    expect(dialogResolver).toHaveBeenCalledWith({ kind: 'confirm', intent: 'delete', message: 'Delete Projects, Antwerpen?', nodeIds: ['projects', 'antwerpen'] });
+    expect(ops(h)).toEqual([{ kind: 'delete', nodeIds: ['projects', 'antwerpen'] }]);
+  });
+
+  it('names a single node in the browser confirm', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const h = mount({ selectedIds: ['antwerpen'] });
+    h.key(h.card('antwerpen'), 'Delete');
+    await settle();
+    expect(confirm).toHaveBeenCalledWith('Delete "Antwerpen"?');
+  });
+
+  it("marks the new folder prompt with its intent", async () => {
+    const dialogResolver = vi.fn(async () => null);
+    const h = mount({ dialogResolver });
+    h.click(h.command('newFolder'));
+    await settle();
+    expect(dialogResolver).toHaveBeenCalledWith({ kind: 'prompt', intent: 'new-folder', label: M.folderNamePrompt, defaultValue: M.defaultNewFolderName });
+  });
+});
+
+describe('M5, D9: accept', () => {
+  it('uploads the accepted files of a drop and reports each refused one', async () => {
+    const h = mount({ accept: '.dwg,.dxf' });
+    h.q('[data-fm-content]').dispatchEvent(drag('drop', [file('Leuven.dwg'), file('notes.txt'), file('Mons.DXF')]));
+    await settle();
+    expect(h.events('uploadRequest').map((r) => r.files.map((f) => f.name))).toEqual([['Leuven.dwg', 'Mons.DXF']]);
+    expect(h.events('errorReported')).toEqual([{ kind: 'rejected', fileName: 'notes.txt', message: M.rejectedFile('notes.txt') }]);
+    expect(h.state().alert).toBe(M.rejectedFile('notes.txt'));
+  });
+
+  it('sends no request when every file is refused', async () => {
+    const h = mount({ accept: '.dwg' });
+    h.q('[data-fm-content]').dispatchEvent(drag('drop', [file('notes.txt')]));
+    await settle();
+    expect(h.events('uploadRequest')).toEqual([]);
+    expect(h.events('errorReported')).toHaveLength(1);
+  });
+
+  it('hands accept to the file picker', () => {
+    const h = mount({ accept: '.dwg,.dxf' });
+    h.click(h.command('upload'));
+    expect(document.body.querySelector<HTMLInputElement>('input[type=file]')!.accept).toBe('.dwg,.dxf');
+  });
+});
+
+describe('M5, D10: the uploads panel', () => {
+  const entry = (id: string, status: UploadEntry['status'], o: Partial<UploadEntry> = {}): UploadEntry => ({
+    id,
+    file: file(`${id}.dwg`),
+    name: id,
+    targetFolderId: null,
+    progress: 0,
+    status,
+    ...o,
+  });
+
+  it('renders no panel without uploads', () => {
+    expect(mount().view().uploadsPanel).toBeNull();
+  });
+
+  it('lists each upload by its name, with progress, status and phase', () => {
+    const h = mount({
+      uploads: [entry('Leuven', 'uploading', { progress: 40, phase: 'Converting…' }), entry('Mons', 'done', { progress: 100 }), entry('Gent', 'error', { error: 'Too big' })],
+    });
+    const panel = h.view().uploadsPanel!;
+    expect(panel.region).toMatchObject({ role: 'region', 'aria-label': M.uploads });
+    expect(panel.items.map((i) => [i.name, i.progress, i.statusText, i.phase])).toEqual([
+      ['Leuven', 40, M.uploadUploading, 'Converting…'],
+      ['Mons', 100, M.uploadDone, null],
+      ['Gent', 0, M.uploadFailed, null],
+    ]);
+    expect(panel.items.map((i) => [!!i.cancel, !!i.dismiss])).toEqual([
+      [true, false],
+      [false, true],
+      [false, true],
+    ]);
+    expect(panel.items[0].cancel).toMatchObject({ type: 'button', 'aria-label': M.cancelUpload('Leuven') });
+    expect(panel.items[1].dismiss).toMatchObject({ type: 'button', 'aria-label': M.dismissUpload('Mons') });
+  });
+
+  it('cancels an upload: emits uploadCancel, marks it cancelled, announces it and ignores later progress', () => {
+    const h = mount({ uploads: [entry('u1', 'uploading', { progress: 10 })] });
+    h.click(h.q('[data-fm-upload-cancel="u1"]'));
+    expect(h.events('uploadCancel' as never)).toEqual([{ id: 'u1', upload: expect.objectContaining({ id: 'u1' }) }]);
+    expect(h.changes('uploads').at(-1)![0].status).toBe('cancelled');
+    expect(h.state().announcement).toBe(M.announceUploadCancelled('u1'));
+    h.call('reportUploadProgress', 'u1', { progress: 50, status: 'uploading' });
+    expect(h.state().uploads[0]).toMatchObject({ status: 'cancelled', progress: 10 });
+    expect(h.view().uploadsPanel!.items[0]).toMatchObject({ statusText: M.uploadCancelled, cancel: null });
+  });
+
+  it('dismisses a finished upload', () => {
+    const h = mount({ uploads: [entry('u1', 'done', { progress: 100 }), entry('u2', 'pending')] });
+    h.click(h.q('[data-fm-upload-dismiss="u1"]'));
+    expect(h.changes('uploads').at(-1)!.map((u) => u.id)).toEqual(['u2']);
+  });
+
+  it('moves an upload with an update object, its phase included, and announces the outcome by name', () => {
+    const h = mount({ uploads: [entry('u1', 'pending')] });
+    h.call('reportUploadProgress', 'u1', { progress: 100, phase: 'Converting…' });
+    expect(h.state().uploads[0]).toMatchObject({ progress: 100, phase: 'Converting…', status: 'pending' });
+    h.call('reportUploadProgress', 'u1', { status: 'done' });
+    expect(h.state().uploads[0]).toMatchObject({ progress: 100, status: 'done' });
+    expect(h.state().announcement).toBe(M.announceUploadDone('u1'));
+  });
+});
+
+describe('M5, D11: drop onto a folder', () => {
+  const target = async (h: ReturnType<typeof mount>, onto: Element) => {
+    onto.dispatchEvent(drag('drop', [file('Leuven.dwg')]));
+    await settle();
+    return h.events('uploadRequest').map((r) => r.targetFolderId);
+  };
+
+  it('uploads into the folder card, tree item or folder row the files were dropped on', async () => {
+    const h = mount();
+    expect(await target(h, h.card('projects'))).toEqual(['projects']);
+    expect(await target(h, h.treeItem('gent'))).toEqual(['projects', 'gent']);
+    h.setInputs({ viewMode: 'list' });
+    h.render();
+    expect(await target(h, h.q('tr[data-row-key="imports"]'))).toEqual(['projects', 'gent', 'imports']);
+  });
+
+  it('uploads a drop on the empty content, or on a file, into the open folder', async () => {
+    const h = mount({ currentFolderId: 'projects' });
+    expect(await target(h, h.q('[data-fm-content]'))).toEqual(['projects']);
+    h.open(null);
+    expect(await target(h, h.card('antwerpen'))).toEqual(['projects', null]);
+  });
+
+  it('marks the folder under the files, a tree item included, until they leave', () => {
+    const h = mount();
+    h.card('projects').dispatchEvent(drag('dragenter'));
+    h.card('projects').dispatchEvent(drag('dragover'));
+    h.render();
+    expect([h.card('projects').dataset['dropTarget'], h.card('antwerpen').dataset['dropTarget']]).toEqual(['true', undefined]);
+    h.treeItem('gent').dispatchEvent(drag('dragover'));
+    expect(h.treeItem('gent').getAttribute('data-drop-target')).toBe('true');
+    h.treeItem('gent').dispatchEvent(drag('drop', [file('Leuven.dwg')]));
+    expect(h.treeItem('gent').hasAttribute('data-drop-target')).toBe(false);
+  });
+
+  it('refuses a drop on a folder that refuses uploads, as a card and as a tree item', async () => {
+    const h = mount();
+    const over = drag('dragover');
+    h.card('shared').dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(false);
+    expect(await target(h, h.card('shared'))).toEqual([]);
+    expect(await target(h, h.treeItem('shared'))).toEqual([]);
+  });
+});
+
+describe('M6, D8: the Folders drawer', () => {
+  it('renders a closed Folders button that controls the tree pane', () => {
+    const h = mount();
+    const button = h.q('[data-fm-folders]');
+    const pane = h.q('.tree-pane');
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(pane.id).not.toBe('');
+    expect(button.getAttribute('aria-controls')).toBe(pane.id);
+    expect(button.textContent).toBe(M.folders);
+  });
+
+  it('stays disabled until the component is live', () => {
+    const h = hostCore(fileManagerCore, base(), { id: 'fm' });
+    expect(h.props().view.foldersToggle['disabled']).toBe(true);
+  });
+
+  it('opens and closes on its button', () => {
+    const h = mount();
+    h.click(h.q('[data-fm-folders]'));
+    expect(h.view().foldersToggle['aria-expanded']).toBe('true');
+    h.render();
+    h.click(h.q('[data-fm-folders]'));
+    expect(h.view().foldersToggle['aria-expanded']).toBe('false');
+  });
+
+  it('closes when a folder is chosen in the tree, which opens that folder', () => {
+    const h = mount();
+    h.click(h.q('[data-fm-folders]'));
+    h.view().onTreeSelect({ node: { id: 'gent' } } as never);
+    expect(h.state().currentFolderId).toBe('gent');
+    expect(h.view().foldersToggle['aria-expanded']).toBe('false');
+  });
+});
+
+describe('M7, D12: drag to move', () => {
+  const pointer = (type: string, x: number, o: { pointerType?: string; button?: number } = {}) => {
+    const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: x, button: o.button ?? 0 });
+    Object.defineProperty(ev, 'pointerId', { value: 1 });
+    Object.defineProperty(ev, 'pointerType', { value: o.pointerType ?? 'mouse' });
+    return ev;
+  };
+
+  /** jsdom lays nothing out: the element under the pointer is whatever the spec says. */
+  let under: Element | null = null;
+  beforeEach(() => {
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => under });
+  });
+  afterEach(() => {
+    delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
+    under = null;
+  });
+
+  const dragTo = (from: Element, to: Element | null, o: { pointerType?: string; button?: number } = {}) => {
+    from.dispatchEvent(pointer('pointerdown', 10, o));
+    under = to;
+    from.dispatchEvent(pointer('pointermove', 30, o));
+    from.dispatchEvent(pointer('pointermove', 60, o));
+    from.dispatchEvent(pointer('pointerup', 60, o));
+  };
+
+  it('moves a dragged card onto a folder card with a cut paste, leaving the clipboard alone', async () => {
+    const h = mount();
+    dragTo(h.card('antwerpen'), h.card('projects'));
+    await settle();
+    expect(ops(h)).toEqual([{ kind: 'paste', mode: 'cut', sourceIds: ['antwerpen'], targetFolderId: 'projects', conflicts: {} }]);
+    expect(h.state().clipboard).toBeNull();
+  });
+
+  it('moves the whole selection when a selected node is dragged, and only the node when it is not', async () => {
+    const h = mount({ selectedIds: ['antwerpen', 'brugge'] });
+    dragTo(h.card('brugge'), h.treeItem('gent'));
+    await settle();
+    h.setInputs({ selectedIds: ['brugge'] });
+    h.render();
+    dragTo(h.card('antwerpen'), h.treeItem('imports'));
+    await settle();
+    expect(ops(h)).toEqual([
+      { kind: 'paste', mode: 'cut', sourceIds: ['antwerpen', 'brugge'], targetFolderId: 'gent', conflicts: {} },
+      { kind: 'paste', mode: 'cut', sourceIds: ['antwerpen'], targetFolderId: 'imports', conflicts: {} },
+    ]);
+  });
+
+  it('drops onto a breadcrumb crumb and onto a folder row', async () => {
+    const h = mount({ currentFolderId: 'gent', viewMode: 'list' });
+    dragTo(h.q('tr[data-row-key="centrum"]'), h.q('[data-fm-navigate=""]'));
+    await settle();
+    dragTo(h.q('tr[data-row-key="centrum"]'), h.q('tr[data-row-key="archive"]'));
+    await settle();
+    expect(ops(h).map((op) => (op as { targetFolderId: string | null }).targetFolderId)).toEqual([null, 'archive']);
+  });
+
+  it('refuses a folder into itself or below it, a folder that refuses paste, its own folder, a file and nothing', async () => {
+    const h = mount();
+    dragTo(h.card('projects'), h.card('projects'));
+    dragTo(h.card('projects'), h.treeItem('archive'));
+    dragTo(h.card('antwerpen'), h.card('shared'));
+    dragTo(h.card('antwerpen'), h.q('[data-fm-navigate=""]'));
+    dragTo(h.card('antwerpen'), h.card('brugge'));
+    dragTo(h.card('antwerpen'), null);
+    await settle();
+    expect(ops(h)).toEqual([]);
+  });
+
+  it('refuses a node that refuses cut', async () => {
+    const h = mount({ currentFolderId: 'shared' });
+    dragTo(h.card('starter'), h.treeItem('projects'));
+    await settle();
+    expect(ops(h)).toEqual([]);
+  });
+
+  it('does not start below the threshold, with a touch pointer, or with another button', async () => {
+    const h = mount();
+    h.card('antwerpen').dispatchEvent(pointer('pointerdown', 10));
+    under = h.card('projects');
+    h.card('antwerpen').dispatchEvent(pointer('pointermove', 11));
+    h.card('antwerpen').dispatchEvent(pointer('pointerup', 11));
+    dragTo(h.card('antwerpen'), h.card('projects'), { pointerType: 'touch' });
+    dragTo(h.card('antwerpen'), h.card('projects'), { button: 2 });
+    await settle();
+    expect(ops(h)).toEqual([]);
+  });
+
+  it('marks the folder under the pointer, and cancels on Escape', async () => {
+    const h = mount();
+    h.card('antwerpen').dispatchEvent(pointer('pointerdown', 10));
+    under = h.card('projects');
+    h.card('antwerpen').dispatchEvent(pointer('pointermove', 60));
+    h.render();
+    expect(h.card('projects').dataset['dropTarget']).toBe('true');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    h.render();
+    expect(h.card('projects').dataset['dropTarget']).toBeUndefined();
+    h.card('antwerpen').dispatchEvent(pointer('pointerup', 60));
+    await settle();
+    expect(ops(h)).toEqual([]);
+  });
+
+  it('asks about clashes as a paste does', async () => {
+    const conflictResolver = vi.fn(async () => ({ action: 'rename' as const, newName: 'Gent centrum (2)' }));
+    const nodes = [...NODES, { id: 'dup', parentId: null, name: 'Gent centrum', type: 'file' as const }];
+    const h = mount({ nodes, conflictResolver, currentFolderId: 'gent' });
+    dragTo(h.card('centrum'), h.q('[data-fm-navigate=""]'));
+    await settle();
+    expect(conflictResolver).toHaveBeenCalledWith({ existingNode: expect.objectContaining({ id: 'dup' }), incomingName: 'Gent centrum', mode: 'paste' });
+    expect(ops(h)).toEqual([
+      { kind: 'paste', mode: 'cut', sourceIds: ['centrum'], targetFolderId: null, conflicts: { centrum: { action: 'rename', newName: 'Gent centrum (2)' } } },
+    ]);
+  });
+});
+
+describe('M8, D17: search across folders', () => {
+  it('finds nodes in every folder, each with its location', () => {
+    const h = mount({ viewMode: 'list', searchScope: 'all' });
+    h.search('centrum');
+    expect(h.order()).toEqual(['centrum']);
+    expect(h.row('centrum').texts['location']).toBe('Projects › Gent');
+    expect(h.view().columns.map((c) => c.name)).toContain('location');
+  });
+
+  it('shows no Location column without a query, nor with the default scope', () => {
+    const all = mount({ viewMode: 'list', searchScope: 'all' });
+    expect(all.view().columns.map((c) => c.name)).not.toContain('location');
+    all.dispose();
+    const folder = mount({ viewMode: 'list' });
+    folder.search('centrum');
+    expect(folder.order()).toEqual([]);
+    expect(folder.view().columns.map((c) => c.name)).not.toContain('location');
+  });
+
+  it('opens a folder hit and clears the search', () => {
+    const h = mount({ viewMode: 'list', searchScope: 'all' });
+    h.search('archive');
+    h.view().onRowDblClick({ row: node('archive') } as never);
+    expect(h.state().currentFolderId).toBe('archive');
+    expect(h.state().searchQuery).toBe('');
+  });
+});
+
+describe("M8, D18: a folder's item count", () => {
+  it("shows a folder's children in the Size column", () => {
+    const h = mount({ viewMode: 'list' });
+    expect([h.row('projects').texts['size'], h.row('imports').texts['size']]).toEqual(['1 item', '0 items']);
+    h.open('projects');
+    expect(h.row('gent').texts['size']).toBe('2 items');
+  });
+
+  it('shows a dash for a lazy folder whose children are not loaded', () => {
+    const h = mount({ viewMode: 'list', nodes: NODES.filter((n) => n.parentId === null), loadChildren: async () => [] });
+    expect(h.row('projects').texts['size']).toBe('—');
+  });
+});

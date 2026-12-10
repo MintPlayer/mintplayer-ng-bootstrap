@@ -130,7 +130,7 @@ export class FileManagerDemoComponent {
     if (!this.readOnlyDocs()) return ns;
     return ns.map((n) =>
       n.id === 'docs' || this.isDescendantOf(n, 'docs', ns)
-        ? { ...n, allowOperations: { rename: false, delete: false, cut: false, newFolder: false } }
+        ? { ...n, allowOperations: { rename: false, delete: false, cut: false, newFolder: false, paste: false } }
         : n,
     );
   });

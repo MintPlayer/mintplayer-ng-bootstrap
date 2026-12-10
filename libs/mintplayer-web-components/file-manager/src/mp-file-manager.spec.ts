@@ -293,12 +293,13 @@ describe('mp-file-manager: accessibility', () => {
   it('announces a finished upload politely and a failed one assertively', async () => {
     await mount((el) => (el.allowUpload = true));
     const file = new File(['x'], 'a.txt');
-    fm.uploads = [{ id: 'u1', file, targetFolderId: null, progress: 0, status: 'uploading' }];
+    // #479 D10: uploads carry a name, and progress moves by an update object.
+    fm.uploads = [{ id: 'u1', file, name: 'a.txt', targetFolderId: null, progress: 0, status: 'uploading' }];
     await settle();
-    fm.reportUploadProgress('u1', 100, 'done');
+    fm.reportUploadProgress('u1', { progress: 100, status: 'done' });
     await settle();
     expect(fm.querySelector('[role="status"]')!.textContent).toBe('Upload of a.txt complete.');
-    fm.reportUploadProgress('u1', 100, 'error');
+    fm.reportUploadProgress('u1', { status: 'error' });
     await settle();
     expect(fm.querySelector('[role="alert"]')!.textContent).toBe('Upload of a.txt failed.');
   });

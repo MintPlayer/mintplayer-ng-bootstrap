@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 // Smoke-test the file-manager demo. The component renders in the light DOM
 // (#437), so the breadcrumb, tree and datatable are located by accessible name.
@@ -55,4 +55,62 @@ test('view mode toggle switches to icons grid', async ({ page }) => {
 
   // The icon-grid container should now render gridcells in place of rows.
   await expect(page.locator('.file-manager .icon-card').first()).toBeVisible();
+});
+
+/**
+ * #479 regressions (docs/prd/file-manager-libraries-479.md §2.1), on the existing interactive file
+ * manager of this page. Written before the fix (plan M1): red until M2.
+ */
+test.describe('file manager regressions (#479)', () => {
+  async function open(page: Page): Promise<Locator> {
+    await page.goto('/enterprise/file-manager');
+    const fm = page.getByRole('region', { name: 'File manager', exact: true });
+    await expect(fm).toHaveAttribute('data-mp-hydrated');
+    return fm;
+  }
+
+  const tool = (fm: Locator, name: string) => fm.getByRole('toolbar', { name: 'File manager toolbar' }).getByRole('button', { name, exact: true });
+  const row = (fm: Locator, name: string) => fm.getByRole('row', { name: new RegExp(`\\b${name}\\b`) });
+  const current = (fm: Locator) => fm.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]');
+
+  test('item 1: Paste is disabled inside the folder on the clipboard and below it', async ({ page }) => {
+    const fm = await open(page);
+    await row(fm, 'Documents').click();
+    await tool(fm, 'Cut').click();
+    await row(fm, 'Documents').dblclick();
+    await expect(current(fm)).toHaveText('Documents');
+    await expect(tool(fm, 'Paste')).toBeDisabled();
+    await row(fm, 'Reports').dblclick();
+    await expect(current(fm)).toHaveText('Reports');
+    await expect(tool(fm, 'Paste')).toBeDisabled();
+  });
+
+  test("item 2: a read-only folder's own flags refuse New folder and Paste in it", async ({ page }) => {
+    const fm = await open(page);
+    await page.getByRole('checkbox', { name: '"Documents" read-only' }).check();
+    await row(fm, 'Pictures').click();
+    await tool(fm, 'Copy').click();
+    await row(fm, 'Documents').dblclick();
+    await expect(current(fm)).toHaveText('Documents');
+    await expect(tool(fm, 'New folder')).toBeDisabled();
+    await expect(tool(fm, 'Paste')).toBeDisabled();
+    await fm.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(tool(fm, 'New folder')).toBeEnabled();
+    await expect(tool(fm, 'Paste')).toBeEnabled();
+  });
+
+  test('item 3: folders stay first when the list is sorted by Modified', async ({ page }) => {
+    const fm = await open(page);
+    await row(fm, 'Documents').dblclick();
+    await expect(current(fm)).toHaveText('Documents');
+    const modified = fm.getByRole('columnheader', { name: 'Modified', exact: true });
+    await modified.getByRole('button').click();
+    await expect(modified).toHaveAttribute('aria-sort', 'ascending');
+    await modified.getByRole('button').click();
+    await expect(modified).toHaveAttribute('aria-sort', 'descending');
+    // Newest first, folders first: Reports (1 May) and Invoices (28 Apr) before the files of 4 May.
+    await expect(fm.locator('tr[data-row-key]')).toHaveCount(4);
+    const keys = await fm.locator('tr[data-row-key]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-row-key')));
+    expect(keys.slice(0, 2)).toEqual(['docs-reports', 'docs-invoices']);
+  });
 });
