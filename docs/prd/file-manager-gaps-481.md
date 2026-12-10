@@ -2,9 +2,13 @@
 
 Issue: [#481](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/481) · Plan:
 [file-manager-gaps-481-plan.md](./file-manager-gaps-481-plan.md) · Spikes: `docs/prd/spikes/issue-481/` ·
-Status: **Draft, 2026-12-10. Spikes not run; M0 (the owner's answers) pending.**
-- Three read-only investigations read `master` 49dad2c7c. They ran nothing in a browser. Every claim
-  below that is marked "by reading" waits for a spike to confirm it.
+Status: **Draft, 2026-12-10. Spikes S1–S5 run (§2.3). S5's screen-reader check (NVDA, VoiceOver) and M0 (the
+owner's answers) are pending.**
+- Three read-only investigations read `master` 49dad2c7c. Five spikes then measured it in Chromium, Firefox
+  and WebKit, against the three demos. The notes and scripts are in `docs/prd/spikes/issue-481/`.
+- The owner's issue comment of 2026-12-10, written from Mercator's side, is folded in. It withdraws scoping by
+  value, accepts that the breadcrumb and the tree keep focus already, and asks for any focus target inside the
+  content pane of an empty folder and for any visible rename in the icons view.
 - The specs are written before the code (plan M1), as in #479.
 
 Found by spike S1 of MintPlayer.Spark#819: Mercator's drawing library (200 folders 6 deep, 100 files) on
@@ -22,7 +26,9 @@ The issue lists four gaps and one addition:
 
 The investigations found five more things (§2.2): rename does nothing in the icons view, two other
 components share the breadcrumb's class collision, an empty folder has nothing to focus, the validation
-helper's class belongs to a Bootstrap partial, and no key goes up a folder.
+helper's class belongs to a Bootstrap partial, and no key goes up a folder. The spikes found one more
+(§2.3): in the React front, a double click on an icon opens nothing, because React rewrites every `v-html`
+node on every render.
 
 ## 2. What the code does today
 
@@ -40,7 +46,7 @@ Paths are under `libs/mintplayer-ui-core/file-manager/src/` unless they say othe
 
 ### 2.2 Findings the issue did not have
 
-- **Rename does nothing in the icons view (by reading; S5 confirms).**
+- **Rename does nothing in the icons view** (confirmed by S5 and by the owner).
   - F2 and the Rename command are offered in both views (`fileManagerCommands`, `file-manager.ts:1018`), and
     `beginRename` sets `renameTarget` (`file-manager.core.ts:411-419`).
   - Only the list's name cell renders the editor (`templates/file-manager.view.vue:84`). The card has none
@@ -51,10 +57,10 @@ Paths are under `libs/mintplayer-ui-core/file-manager/src/` unless they say othe
     partial owns, for its own purpose, gets Bootstrap's rules as soon as any component on the page installs
     that part.
   - The code snippet renders its "Copied" notice as `.toast` (`code-snippet/src/code-snippet.ts:215`) and
-    lists no part. The toasts part's `.toast:where([data-mps]):not(.show) { display: none }` would hide it on
-    a page that also shows a toast. This is inferred; S3 measures it.
+    lists no part. The toasts part's `.toast:where([data-mps]):not(.show) { display: none }` hides it on a page
+    that also shows a toast: measured by S3 on the toast demo.
   - The hierarchy chart's breadcrumb uses `.breadcrumb` (`charts/hierarchy/src/hierarchy.ts:499`) without
-    the part. Its own sheet overrides most of Bootstrap's rule (S3).
+    the part. Its own sheet overrides every property that shows (S3).
   - Nothing checks a group's classes against its manifest. CLAUDE.md says "The Bootstrap partials a group's
     markup uses are listed in the manifest", but the compiler only checks that the listed parts exist
     (`mintplayer-component-compiler/src/components/model.mjs:53-56`).
@@ -62,8 +68,8 @@ Paths are under `libs/mintplayer-ui-core/file-manager/src/` unless they say othe
   - Nothing in it has a `tabindex`: not the table, not its empty-state cell, not the content pane
     (`datatable/src/datatable.ts:1030-1039`, `:1062`; `file-manager.ts:1318`).
   - The issue's own example (cut a file, open the target, press Ctrl+V) often lands in an empty folder.
-- **`whenRendered` polls for six animation frames** (`file-manager.core.ts:333-339`). Nobody has checked
-  that the virtual-scrolled datatable renders the new rows within six frames in every front (S1).
+- **`whenRendered` polls for six animation frames** (`file-manager.core.ts:333-339`). S1 measured that every
+  front renders the new rows within one frame.
 - **The validation helper's class is a forms class.**
   - `errorFeedback` writes `invalid-feedback d-block` (`forms/src/error-feedback.ts:4`, `:36`).
   - `invalid-feedback` is owned by the forms partial (`tools/scripts/lib/scope-bootstrap.mjs:65`).
@@ -75,6 +81,62 @@ Paths are under `libs/mintplayer-ui-core/file-manager/src/` unless they say othe
   Crumbs and tree rows are keyed by id, and the clicked one stays rendered (`file-manager.ts:1106`,
   `treeview/src/templates/treeview.view.vue:18`). Choosing in the narrow drawer returns focus to the Folders
   button (#479 D8).
+
+### 2.3 What the spikes measured
+
+The detail and the scripts are in `docs/prd/spikes/issue-481/` (`S1-…md` to `S5-…md`).
+
+- **S1, focus after opening:**
+  - Enter or a double click, in the list or the icons view, leaves focus on `<body>` in all nine engine ×
+    front pairs. The issue's paste into an empty folder fails in all nine.
+  - **When the new entries exist.** React and Vue render the new entries synchronously; Angular renders them
+    in the first frame and still shows the old rows right after the event. So D1 finds the entry by key,
+    and the six frames suffice.
+  - **D1, emulated in the page:** focus lands on the first entry within one frame, and Space and F2 work. An
+    empty folder's content pane, named by the folder, takes focus, and Ctrl+V pastes into it, in all nine.
+  - The pane's text still held "1 row selected" from the folder left behind (the datatable's selection
+    status). M2 clears it.
+- **Found on the way, React:** a double click on a card's or a row's icon opens nothing; on the name it
+  works.
+  - Cause: React 19 writes `innerHTML` whenever the `dangerouslySetInnerHTML` object is a new one, and the
+    compiler emits a new `{ __html }` per render (`mintplayer-component-compiler/src/templates/emit-react.mjs:222`).
+  - One row click replaced 22 SVGs, so the SVG under the pointer is gone between press and release, and no
+    `click` or `dblclick` fires (D10).
+- **S2, the breadcrumb:**
+  - The "/" plus "›" is reproduced in all nine pairs.
+  - **Composing `mp-breadcrumb` works with no compiler change.** All four fronts compile it, the three demos
+    server-render it, and every crumb after Home has one separator. `aria-current="page"` is on the current
+    item, and the Folders button is outside the `<nav>`. The narrow drawer and focus after a crumb click
+    behave as before.
+  - **Screen readers:** Bootstrap's divider is CSS generated content, and assistive technology reads it.
+    `--bs-breadcrumb-divider: "›" / ""` (CSS alternative text) keeps it visible and silent in all three engines.
+  - **RTL:** "›" (U+203A) is bidi-mirrored and shows as "‹" with no rule.
+  - **`bs-breadcrumb` itself** has its "/" read the same way (Q9).
+- **S3, owned classes:**
+  - A class-only audit of 69 manifests, against the part classes Bootstrap styles (`PART_CLASSES`), finds
+    three hits: the code snippet's `toast`, the hierarchy chart's `breadcrumb`, and the dropdown disclosure's
+    `nav-link`. The disclosure is rendered only inside a navbar, which lists `nav`.
+  - **Code snippet:** on the toast demo, "Copied!" computes `display: none`, 0 × 0 px.
+  - **Hierarchy chart:** after a visit to the breadcrumb demo, Bootstrap's rule matches its `<nav>`, but only
+    an inert `list-style` differs.
+- **S4, the tree's width:** a CSS flex basis set before hydration gives the tree its width at first paint in
+  three engines and three fronts.
+  - The splitter's first measurement adopts the width, so nothing jumps. The divider stays live, and the
+    narrow drawer still takes over.
+  - **On a window resize the splitter rescales the panes proportionally, px or %** (`rescaleSizes`). Q5's
+    first reason ("px keeps its width when the window changes") was wrong. px still wins for the restored
+    value (§8).
+  - `resizeEnd` fires only at the end of a drag or a key move, never on a rescale.
+- **S5, refused names (Angular, Chromium):**
+  - **New folder:** asked again with the refused name, and an assertive alert.
+  - **Rename, refused:** Enter keeps the editor with no `aria-invalid` or description; blur gives the rename
+    up; neither reaches `errorReported`.
+  - **Icons view:** F2 and the enabled Rename button do nothing.
+  - **The `errorFeedback` contract,** set on the editor by hand, gives it its description and `invalid` in
+    Chromium's tree.
+  - **Where the message can be drawn:** no place in the row works. In the name cell it crushes the input; as a
+    tooltip the cell clips it; growing the row breaks the virtual window's fixed `itemSize`.
+    `.invalid-feedback`'s colour on the selected row is about 1.8 : 1 (Q10).
 
 ## 3. Goals and non-goals
 
@@ -88,7 +150,7 @@ PR, including the code snippet and the hierarchy chart.
 - **Scoping a part by value** (`[data-mps="breadcrumb"]`), the issue's first suggested fix. Rejected: parts
   check only that `data-mps` is present, on purpose, because partials cross components (the navbar renders
   the dropdown's markup, the tree select the treeview's; CLAUDE.md C1a). Scoping by value would break every
-  composed use.
+  composed use. The owner withdrew the suggestion in the issue (2026-12-10).
 - **Changing what the splitter panel's `size` means.** A fixed size stays a locked panel.
 
 ## 4. Decisions (proposed; M0 confirms)
@@ -106,40 +168,52 @@ PR, including the code snippet and the hierarchy chart.
 - **How:** by key, never by position. The core finds the new folder's first entry
   (`tr[data-row-key="<id>"]`, `.icon-card[data-node-id="<id>"]`) and focuses it once it is rendered. The old
   rows can still be in the DOM in some fronts, so it never queries "the first row".
-- **The wait:** S1 decides how. `whenRendered`'s six frames might fall short for a virtual-scrolled first render
-  in some front. If so, the wait becomes a `MutationObserver` on the content, disconnected at the first match,
-  on a newer navigation or after a time limit.
+- **The wait:** `whenRendered`, as today. S1 measured every front done within one frame, well inside its six.
+  A newer navigation supersedes a pending wait, so a fast second open never focuses the first one's entry.
+- **The selection status:** opening a folder clears the selection, so the datatable's status must not keep
+  saying "1 row selected" (S1). M2 finds where the stale text comes from.
 - **With Q6:** Alt+↑ goes to the parent and focuses the folder it came out of, by key.
 
 ### D2. One breadcrumb separator (item 2)
-- **Recommended (Q1, S2): the file manager composes the breadcrumb group.** It renders `mp-breadcrumb` and
-  `mp-breadcrumb-item`, as it already composes the splitter, the treeview, the datatable and the progress bar.
-  - The separator is Bootstrap's own, set to "›" with `--bs-breadcrumb-divider` in the file manager's sheet.
+- **Recommended (Q1; S2 passed in every front): the file manager composes the breadcrumb group.** It renders
+  `mp-breadcrumb` and one keyed `mp-breadcrumb-item` per crumb, as it already composes the splitter, the
+  treeview, the datatable and the progress bar.
+  - The separator is Bootstrap's own: `--bs-breadcrumb-divider: "›" / ""` on the breadcrumb bar. The alternative
+    text (`/ ""`) keeps it silent, as today's `aria-hidden` span is (S2, three engines).
+  - The bar sets the breadcrumb's `margin-bottom` to 0, with a `@mps-global` rule anchored on the bar.
   - The breadcrumb group installs its own part, so `breadcrumb` leaves the file manager's manifest.
   - The file manager draws no separator of its own any more: `.breadcrumb-separator` is gone.
+  - The nav's name (`messages.ariaBreadcrumb`) moves to the breadcrumb's `label`.
 - **The crumbs:**
   - Each crumb stays a `<button>` with `data-fm-navigate`, since it navigates inside the component.
   - The current crumb is the `active` item, so `aria-current="page"` moves to its `<li>`. The button no longer
     carries its own (one owner).
 - **The Folders button** moves out of the `<nav>` into the breadcrumb bar beside it, since it is not a step of
   the path.
-- **Fallback, if S2 fails in a front:** the file manager renders `ol.breadcrumb > li.breadcrumb-item` in its
-  own template, keeps the part and drops its own separator.
-- **S2 also checks:**
-  - **RTL:** the part does not run Bootstrap's RTLCSS comment, so the "›" may point the wrong way.
-  - **Screen readers:** Chromium exposes CSS generated content to assistive technology, while today's
-    separator is `aria-hidden`. Does `content: "›" / ""` (alternative text) silence it in all three engines?
+- **RTL needs nothing:** "›" is bidi-mirrored (S2).
+- **The fallback** (the file manager's own `ol.breadcrumb`) is not needed.
+- **A compiler nit, fixed on the way:** the Lit output imports `@mintplayer/web-components/breadcrumb` twice
+  (two composed tags of one entry). It is harmless, but the emitter should dedupe it.
+- **With Q9:** `bs-breadcrumb`'s own default divider becomes `"/" / ""`, so its "/" stops being read too. A
+  consumer's own `--bs-breadcrumb-divider` still wins.
 
 ### D3. A partial's classes belong to that partial (finding)
-- **A new conformance spec in ui-core `_conformance`:** every class in a group's templates and core bags that a
-  partial owns (`OWNED_CLASSES`) requires that partial in the group's own `bootstrap` list. This enforces the
-  CLAUDE.md rule above. An allowlist entry needs a written reason.
-- **How it reads the classes:** S3 decides, either a static scan of template `class` attributes and of string
-  literals in the bag builders, or rendering each core's view.
+- **A new conformance spec in ui-core `_conformance`:** every class in a group's templates and core bags that
+  Bootstrap styles requires that partial in the group's own `bootstrap` list. This enforces the CLAUDE.md
+  rule above.
+- **How it reads the classes (S3):** only class values, so a `role: 'row'` or `scope: 'col'` beside a class
+  is not one.
+  - In templates: `class="…"` and the string literals of `:class`.
+  - In TypeScript: the strings inside a `class:` property's value, parsed with the TypeScript compiler.
+- **What counts:** a class that a part's `PART_CLASSES` `root` or `sub` matches (`tools/scripts/lib/scope-bootstrap.mjs`).
+  `OWNED_CLASSES` is too broad: it claims whole prefixes for scoping.
+- **Exemptions** name the group that installs the part, with the reason. Today there is one: the dropdown
+  disclosure's `nav-link`, rendered only inside a navbar, which lists `nav`.
 - **The fixes it calls for are in this PR:**
   - The code snippet's notice becomes `.copy-notice`, since it is not a Bootstrap toast.
-  - The hierarchy chart either composes `mp-breadcrumb` or renames its class (S3 decides).
-  - The file manager lists `forms` for the rename message (D5).
+  - The hierarchy chart renames its class (`.hierarchy-path`). It is not a Bootstrap breadcrumb: its items
+    are not `breadcrumb-item`s and it draws no divider.
+  - The rename message has a class of its own (D5), so the file manager does not need `forms`.
 
 ### D4. New folder: the prompt says why (item 3)
 - **The request:** `prompt` gains `error?: string`.
@@ -155,9 +229,19 @@ PR, including the code snippet and the hierarchy chart.
 ### D5. Rename: the editor says why (item 3)
 - **The editor's bag** spreads `errorFeedback('<row id>-rename-error', message)`, which adds `aria-invalid`,
   `aria-errormessage` and `aria-describedby`.
-- **The message** renders after the editor in the name cell, where a sighted user sees it.
+- **The message** is the `errorFeedback` node, with a class of its own (`.rename-error`) in place of
+  `invalid-feedback d-block`.
   - It is set by a refused Enter.
   - It clears on the next edit and when the editor closes.
+- **Where it is drawn (Q10, S5):** no place inside the row works. In the name cell it crushes the input; the
+  cell's `overflow: hidden` clips a tooltip; a taller row breaks the virtual window's fixed `itemSize`.
+  - **Recommended:** a `popover="manual"` in the top layer, placed under the editor by the core, as the drag
+    ghost already is (`file-manager.core.ts:1117`). It is never clipped and moves no row.
+  - It stays in the component's own DOM, so `aria-describedby` resolves.
+  - It follows the editor when the list scrolls, and hides when the editor leaves the visible area.
+- **Colours:** the danger "subtle" pair (`--bs-danger-bg-subtle`, `--bs-danger-text-emphasis`,
+  `--bs-danger-border-subtle`), which reads on a selected row. `.invalid-feedback`'s colour measured about
+  1.8 : 1 there (S5).
 - **Speech:** a refused Enter is no longer announced; the message becomes the focused editor's description.
   - S5 measures whether NVDA and VoiceOver speak a description and `aria-invalid` that change on the focused
     input.
@@ -167,10 +251,10 @@ PR, including the code snippet and the hierarchy chart.
 - **Leaving the editor with a refused name** (Q3): the rename is given up as today. No editor is left to show
   the message, so the core emits `errorReported { kind: 'operation', message, nodeId }` and announces it, and a
   consumer can show it.
-- **Styles:** `forms` joins the file manager's `bootstrap` list for `.invalid-feedback` (D3).
+- **Styles:** the message's own rules in the file manager's sheet; no `forms` part (D3).
 
 ### D6. Rename in the icons view (finding)
-- **The icons view renames through the prompt (Q4):**
+- **The icons view renames through the prompt (Q4; the owner asked for exactly this in the issue):**
   `{ kind: 'prompt', intent: 'rename', nodeId, label: messages.renameLabel(name), defaultValue: name, error? }`,
   with the same second ask as D4.
 - **Breaking:** the request union gains a member, so a consumer resolver that switches over every intent needs
@@ -181,14 +265,21 @@ PR, including the code snippet and the hierarchy chart.
   - A number is px; a string is any CSS length or percentage.
   - Unlike `size`, it locks nothing.
   - It renders as the pane's `flex-basis`, so the server HTML already has it and the page does not jump from
-    50/50. The engine's first measurement adopts it.
+    50/50. The engine's first measurement adopts it (S4: the same width before and after hydration, in three
+    engines and three fronts).
   - A changed value is applied again. A value the consumer writes back from `resizeEnd` is equal, so it
     changes nothing.
+  - **It is not a limit.** `rescale()` switches from `rescaleSizes` to `fitSizes` as soon as a pane has
+    `data-size`, `data-min-size` or `data-max-size`. So `initialSize` gets its own attribute
+    (`data-initial-size`) and custom property, and the limits code never reads it.
+  - **A window resize** rescales the panes proportionally, as today, whatever the unit (S4).
 - **The file manager gains a `treeSize: number | string | null` model** (default `null`: today's even split).
   - It is passed to the tree panel's `initialSize`.
   - A drag or a divider key writes back the tree pane's px, as a number, on the splitter's `resizeEnd` (Q5).
+    A window resize writes nothing back (`resizeEnd` does not fire on a rescale), so the model holds the
+    width the user chose last.
 - **Narrow layout:** below `36rem` its `!important` overrides still win, so a stored width cannot fight the
-  drawer (S4).
+  drawer (S4: tree out of the split, drawer 320 px, with a 240 px or 25 % basis).
 - **Limits:** the splitter's `minPanelSize` of 120 still bounds the tree.
 
 ### D8. A custom command sees the open folder (addition)
@@ -209,6 +300,19 @@ PR, including the code snippet and the hierarchy chart.
   leaving the editor).
 - **Keyboard parity:** every new state has a keyboard path. Dividers keep their keys; with Q6, Alt+↑ goes up.
 
+### D10. React keeps its `v-html` nodes (found by S1)
+- **The defect:** the React emitter writes `dangerouslySetInnerHTML={{ __html: … }}`, a new object on every
+  render (`mintplayer-component-compiler/src/templates/emit-react.mjs:222`). React 19 rewrites `innerHTML`
+  whenever that object changes, so every icon in the file manager is rebuilt on every render. A double click
+  on an icon then never fires, because the node pressed is gone before the release.
+- **The fix:** the emitter passes the markup through a React runtime helper that returns one frozen
+  `{ __html }` object per string, from a small cache. React then compares the same object and leaves the node
+  alone. A string the cache has dropped only costs one rewrite.
+- **Scope:** every `v-html` of every React front gets it, since they share the emitter line. Angular (a pure
+  pipe), Vue and Lit (`unsafeHTML`) already compare by value.
+- **Tests:** the compiler's `templates.spec.ts` (`:146`) expects the helper. A React e2e: a double click on a
+  folder card's icon opens the folder.
+
 ## 5. API summary
 
 | | Added | Changed |
@@ -219,7 +323,9 @@ PR, including the code snippet and the hierarchy chart.
 | `bs-splitter-panel` | `initialSize` | |
 | `errorReported` | emitted when leaving the editor with a refused name | |
 | code snippet | | its notice's class `.toast` → `.copy-notice` |
-| hierarchy chart | | its breadcrumb (S3) |
+| hierarchy chart | | its path's class `.breadcrumb` → `.hierarchy-path` |
+| `bs-breadcrumb` (Q9) | | its default divider is CSS alternative text, `"/" / ""`, so screen readers skip it |
+| React fronts | | `v-html` nodes survive a render (D10) |
 
 ## 6. No-JS
 
@@ -241,14 +347,16 @@ PR, including the code snippet and the hierarchy chart.
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | How should the breadcrumb get a single separator: compose `bs-breadcrumb`, render the file manager's own `ol.breadcrumb`, or rename the classes and drop the part? | **Compose**, if S2 passes in all fronts |
+| Q1 | How should the breadcrumb get a single separator: compose `bs-breadcrumb`, render the file manager's own `ol.breadcrumb`, or rename the classes and drop the part? | **Compose**: S2 passed in all four fronts and three engines |
 | Q2 | Should this PR add the owned-class conformance spec and fix the code snippet and the hierarchy chart? | **Yes**: it is the same defect, and the spec stops a fourth case |
 | Q3 | Leaving the rename editor with a refused name: give the rename up and report it (`errorReported` and the announcement), or keep the editor open? | **Give up and report**: keeping it open would leave an editor without focus |
-| Q4 | Rename in the icons view: through the prompt (`intent: 'rename'`), or an editor laid over the card? | **The prompt**: a card cannot hold an input |
-| Q5 | What does a resize write back to `treeSize`: px (a number) or a percentage? | **px**: the tree keeps its width when the window changes, as in Explorer |
+| Q4 | Rename in the icons view: through the prompt (`intent: 'rename'`), or an editor laid over the card? | **The prompt**: a card cannot hold an input, and the owner's issue comment asks for this |
+| Q5 | What does a resize write back to `treeSize`: px (a number) or a percentage? | **px**: it restores exactly the width the user left on the same screen. A window resize rescales proportionally either way (S4), so the unit matters only for the restored value |
 | Q6 | Add Alt+↑ to go up a folder, focusing the folder you came from? | **Yes**: it is D1's other half, and small. Not Backspace, which is "back" in Explorer, and the file manager has no history |
-| Q7 | What gets focus in an empty folder: the content pane as a named region, or the list itself? | **The pane**: the same in both views, and nothing changes in the datatable (S1) |
+| Q7 | What gets focus in an empty folder: the content pane as a named region, or the list itself? | **The pane**: the same in both views, nothing changes in the datatable, it works in all nine pairs (S1), and the owner's comment accepts any target inside the pane |
 | Q8 | Hiding columns by priority in a narrow list: a separate issue, part of this PR, or not at all? | **A separate issue** |
+| Q9 | Should `bs-breadcrumb`'s own "/" become silent too (`"/" / ""`), in this PR? | **Yes**: S2 found the same exposure there, and it is one declaration in its sheet |
+| Q10 | Where is a refused rename's message drawn: a manual popover under the editor, a message line outside the list, or a row that grows? | **The popover**: S5 found no place inside the row that works, and the drag ghost already uses one |
 
 ## 9. Tests (written first, plan M1)
 
@@ -279,12 +387,17 @@ PR, including the code snippet and the hierarchy chart.
     - `allows('upload')` follows the folder's flags with `allowUpload` off.
 - **Conformance** (D3): the owned-class spec, red today for the code snippet and the hierarchy chart.
   `properties-attributes` covers the new inputs of the Lit fronts.
+- **Compiler** (D10): `templates.spec.ts` expects the React `v-html` helper; the Lit emitter imports a composed
+  entry once.
 - **e2e** (`tools/e2e-shared/file-manager-suites.ts`, all three demos; Chromium, Firefox and WebKit):
   - **The issue's repro:** cut a file, press Enter on a folder, press Ctrl+V, and the file is pasted. After
     Enter and after a double click, focus is not on `<body>`. An empty folder has focus too.
   - **One separator:** every crumb after the first has exactly one, read with
-    `getComputedStyle(el, '::before').content`, and no `.breadcrumb-separator` exists.
-  - **A refused Enter rename** shows a visible message, tied to the editor with `aria-describedby`.
+    `getComputedStyle(el, '::before').content`, which carries the alternative text (`"›" / ""`). No
+    `.breadcrumb-separator` exists, and the nav's accessibility snapshot holds no "›".
+  - **A refused Enter rename** shows a visible message, tied to the editor with `aria-describedby`. The
+    message is not clipped, and the row keeps its height.
+  - **React (D10):** a double click on a folder card's icon opens the folder.
   - **`treeSize`:** the tree pane has the given width on first paint (server HTML), and a divider key changes
     the readout.
   - **A code snippet beside a toast:** "Copied" still shows (S3's page, made permanent).
