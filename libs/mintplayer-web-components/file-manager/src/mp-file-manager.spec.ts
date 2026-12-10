@@ -117,7 +117,9 @@ describe('mp-file-manager: what it shows', () => {
     await open('Documents');
     await open('Work');
     expect(crumbs().map((c) => c.textContent!.trim())).toEqual(['Home', 'Documents', 'Work']);
-    expect(crumbs().map((c) => c.getAttribute('aria-current'))).toEqual([null, null, 'page']);
+    // #481 D2: the current item, as the breadcrumb pattern has it, not its button.
+    expect(crumbs().map((c) => c.closest('.breadcrumb-item')!.getAttribute('aria-current'))).toEqual([null, null, 'page']);
+    expect(crumbs().map((c) => c.getAttribute('aria-current'))).toEqual([null, null, null]);
     click(crumbs()[0]);
     await settle();
     expect(cardNames()).toEqual(['Documents', 'Pictures', 'readme.txt']);
@@ -259,7 +261,7 @@ describe('mp-file-manager: accessibility', () => {
     expect(fm.querySelector('.toolbar')!.getAttribute('aria-label')).toBe('File manager toolbar');
     expect(fm.querySelector('.view-toggle')!.getAttribute('aria-label')).toBe('View mode');
     expect(search().getAttribute('aria-label')).toBe('Search…');
-    expect(fm.querySelector('nav.breadcrumb-bar')!.getAttribute('aria-label')).toBe('Breadcrumb');
+    expect(fm.querySelector('.breadcrumb-bar nav')!.getAttribute('aria-label')).toBe('Breadcrumb');
   });
 
   it('moves aria-pressed between the view buttons', async () => {
@@ -434,7 +436,8 @@ describe('mp-file-manager: rename (list view)', () => {
     expect(resolver).not.toHaveBeenCalled();
     const operations = record<OperationEventDetail>('operation');
     input.value = 'notes.txt';
-    input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    // Focus moving elsewhere (#481 D5 decides on the next task, when focus has settled).
+    search().focus();
     await settle();
     expect(operations).toEqual([{ kind: 'rename', nodeId: 'readme', previousName: 'readme.txt', newName: 'notes.txt' }]);
   });

@@ -127,7 +127,8 @@ export function connectPopoverPanel(inputs: PopoverPanelInputs): PopoverPanelVie
       tabindex: dialog ? -1 : null,
       id: inputs.overlayId || null,
       'aria-labelledby': dialog ? (inputs.heading ? titleId : inputs.triggerId) : null,
-      'data-tone': inputs.tone === 'danger' ? 'danger' : null,
+      // Only when set: [bsPopover]'s bag stays exactly what it was (#481 D5).
+      ...(inputs.tone === 'danger' ? { 'data-tone': 'danger' } : {}),
     },
     arrow: { class: 'popover-arrow' },
     header: inputs.heading ? { class: 'popover-header', id: titleId } : null,

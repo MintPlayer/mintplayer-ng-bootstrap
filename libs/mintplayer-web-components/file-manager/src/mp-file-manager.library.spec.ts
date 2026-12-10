@@ -86,9 +86,11 @@ describe('mp-file-manager #479: files as links (D15)', () => {
 });
 
 describe('mp-file-manager #479: the Folders button (D8)', () => {
-  it('renders in the breadcrumb, closed, controlling the tree pane', async () => {
+  it('renders beside the breadcrumb, closed, controlling the tree pane', async () => {
     await mount();
-    const button = fm.querySelector<HTMLButtonElement>('nav [data-fm-folders]')!;
+    // #481 D2: beside the breadcrumb's nav, not in it.
+    const button = fm.querySelector<HTMLButtonElement>('.breadcrumb-bar > [data-fm-folders]')!;
+    expect(button.closest('nav')).toBeNull();
     expect(button.getAttribute('aria-expanded')).toBe('false');
     expect(button.disabled).toBe(false);
     expect(button.textContent!.trim()).toBe('Folders');
@@ -99,7 +101,7 @@ describe('mp-file-manager #479: the Folders button (D8)', () => {
 
   it('opens and closes the drawer', async () => {
     await mount();
-    const button = () => fm.querySelector<HTMLButtonElement>('nav [data-fm-folders]')!;
+    const button = () => fm.querySelector<HTMLButtonElement>('.breadcrumb-bar > [data-fm-folders]')!;
     click(button());
     await settle();
     expect(button().getAttribute('aria-expanded')).toBe('true');

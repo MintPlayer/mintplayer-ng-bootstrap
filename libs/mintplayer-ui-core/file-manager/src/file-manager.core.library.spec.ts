@@ -425,7 +425,9 @@ describe('M2, D5: name clashes', () => {
       h.click(h.command('newFolder'));
       await settle();
       expect(ops(h)).toHaveLength(1);
-      expect(h.state().alert).toBe(M.nameTaken('Imports'));
+      // #481 D4: the prompt asks again with the reason, and nothing is announced.
+      expect(dialogResolver).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'prompt', intent: 'new-folder', error: M.nameTaken('Imports') }));
+      expect(h.state().alert).toBe('');
     });
 
     it('asks no conflict question for an upload or a paste named like a file', async () => {
@@ -1172,7 +1174,9 @@ describe('#481 M2, D1: focus after opening a folder', () => {
     const pane = h.q('[data-fm-content]');
     expect(document.activeElement).toBe(pane);
     expect([pane.getAttribute('role'), pane.getAttribute('aria-label'), pane.getAttribute('tabindex')]).toEqual(['region', 'Imports', '-1']);
-    h.open(null);
+    // Home through its crumb: the harness reports no written-back model as an input, so open(null) would change nothing.
+    h.click(h.q('[data-fm-navigate=""]'));
+    h.render();
     expect(h.q('[data-fm-content]').getAttribute('aria-label')).toBe(M.home);
   });
 

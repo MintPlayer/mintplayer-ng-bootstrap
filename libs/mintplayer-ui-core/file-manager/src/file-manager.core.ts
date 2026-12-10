@@ -605,7 +605,10 @@ function attachFileManager(api: Api): () => void {
     editorSeen = false;
     api.setState({ renameTarget: id, renameRefused: null, renameValue: null });
     watchEditor(id);
+    const edit = edits;
+    // Once: a frame-late retry must not pull focus back into an editor the user already left.
     whenRendered(`.rename-input[data-fm-rename="${cssString(id)}"]`, (input) => {
+      if (edit !== edits || editorSeen || state().renameTarget !== id) return;
       input.focus();
       (input as HTMLInputElement).select();
     });
