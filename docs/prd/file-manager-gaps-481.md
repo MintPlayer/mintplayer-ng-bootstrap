@@ -3,7 +3,8 @@
 Issue: [#481](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/481) · Plan:
 [file-manager-gaps-481-plan.md](./file-manager-gaps-481-plan.md) · Spikes: `docs/prd/spikes/issue-481/` ·
 Status: **Accepted, 2026-12-10. Spikes S1–S5 run (§2.3), S5's screen-reader check included (NVDA, D5); M0
-done (§8, the owner's answers in a grilling session); M1 next.**
+done (§8, the owner's answers in a grilling session); M1 done (every new test red on master, plan M1); M2
+next.**
 - Three read-only investigations read `master` 49dad2c7c. Five spikes then measured it in Chromium, Firefox
   and WebKit, against the three demos. The notes and scripts are in `docs/prd/spikes/issue-481/`.
 - M0 settled Q1–Q10 and the test rules (§9). It also replaced Q3 with a policy input, `renameOnLeave` (D5).
@@ -266,7 +267,8 @@ PR, including the code snippet and the hierarchy chart.
   - It is placed below the editor with `placeBeside` and kept there with `trackBeside`, as the popover
     directive places its own panel (`popover.core.ts:152-166`). It flips above the editor at the bottom of the
     list, and its arrow points at the editor.
-  - It swallows `pointerdown`, so a click on it does not blur the editor and end the edit.
+  - It cancels `mousedown`, so a click on it does not blur the editor and end the edit. Focus moves with
+    `mousedown`'s default action; cancelling `pointerdown` does not keep it in Chromium.
   - **Not the popover directive:** a template cannot use a directive (compiler README). And `[bsPopover]`
     toggles on every click into its trigger, moves focus into the panel, and writes `aria-haspopup="dialog"`
     on the editor.
@@ -274,9 +276,10 @@ PR, including the code snippet and the hierarchy chart.
   group's aria spec proves it.
   - `dialog: boolean`, default `true`. `false` drops the root's `role="dialog"`, `tabindex` and
     `aria-labelledby`: a message reached through `aria-describedby` is not a dialog.
-  - `tone: 'danger' | null`, default `null`. `'danger'` sets Bootstrap's `--bs-popover-bg`,
-    `--bs-popover-border-color` and `--bs-popover-body-color` to the danger "subtle" pair in the popover's own
-    sheet. That pair reads on a selected row, where `.invalid-feedback`'s colour measured about 1.8 : 1 (S5).
+  - `tone: 'danger' | null`, default `null`. `'danger'` writes `data-tone="danger"` on the root, and the
+    popover's own sheet sets Bootstrap's `--bs-popover-bg`, `--bs-popover-border-color` and
+    `--bs-popover-body-color` there to the danger "subtle" pair (`--bs-danger-bg-subtle`,
+    `--bs-danger-border-subtle`, `--bs-danger-text-emphasis`). That pair reads on a selected row, where `.invalid-feedback`'s colour measured about 1.8 : 1 (S5).
     The arrow follows the border colour.
   - The panel's doc changes from "not used on its own" to naming the file manager as its second user.
 - **Coupling, accepted:** a later visual change to `bs-popover` changes the rename message too.
@@ -304,6 +307,9 @@ PR, including the code snippet and the hierarchy chart.
     Escape or another cause. For the other causes the editor cannot stay, so `'keep'` falls back to the
     default.
   - **`'commit'` on a refused name** becomes `'give-up'`, and the report says it was refused.
+  - **Found in M1:** today, opening another folder or switching to the icons view drops a valid name that was
+    being typed, unsaved (`navigateTo` and `setViewMode` clear `renameTarget` without a commit). The default
+    below commits it.
   - **The default** (input unset, or the fallback): a valid name commits. A refused one gives up, emits
     `errorReported { kind: 'name-taken', nodeId, name, message }` and announces it assertively, like a refused
     upload (#479 D9).
@@ -468,7 +474,7 @@ jsdom:
   - A refused Enter sets `aria-invalid`, `aria-errormessage` and `aria-describedby`, and shows the panel with
     that id.
   - The next edit clears them.
-  - The panel's `pointerdown` does not blur the editor.
+  - A `mousedown` on the panel is cancelled, so it does not blur the editor.
   - `renameOnLeave` is asked with the right `cause` on each of the six paths.
   - `'keep'` is honoured for `'blur'` and `'window'` and falls back on the four others; `'commit'` on a
     refused name gives up and reports.
@@ -483,10 +489,12 @@ jsdom:
   - A refused name asks again with `error`.
   - An accepted name emits the `rename` operation.
 - **D7:**
-  - `initialSize` sets the pane's basis (clamped) and its own `data-initial-size`, and the dividers stay live.
-  - It never switches `rescale()` to `fitSizes`.
-  - The first measurement adopts it.
-  - `treeSize` writes back on `resizeEnd`, not on a rescale.
+  - `initialSize` renders the pane's own `data-initial-size` and `--mp-splitter-pane-initial-size`, a number
+    as px and a string as given. The splitter's sheet clamps the basis.
+  - It sets no `data-size`, `data-min-size` or `data-max-size`, so it never switches `rescale()` to
+    `fitSizes`.
+  - The first measurement adopts it: jsdom has no layout, so the e2e checks it (the pane's width).
+  - `treeSize` writes back on `resizeEnd`, as a whole number of px, not on a rescale.
 - **D8:**
   - The three call sites pass the same context.
   - `allows('upload')` follows the folder's flags with `allowUpload` off.

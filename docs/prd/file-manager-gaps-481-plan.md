@@ -2,7 +2,8 @@
 
 PRD: [file-manager-gaps-481.md](./file-manager-gaps-481.md)
 
-Status: **Accepted, 2026-12-10. S1–S5 run; M0 done (PRD §8, §9 T1–T4); M1 next.** Branch
+Status: **Accepted, 2026-12-10. S1–S5 run; M0 done (PRD §8, §9 T1–T4); M1 done (every new test red on
+master, on its defect); M2 next.** Branch
 `fix/481-file-manager-gaps`, from `master` 49dad2c7c.
 - The PRD comes from three read-only investigations of the source and five spikes in the browser (PRD §2.3).
 - One PR here. Mercator's adoption is part of MintPlayer.Spark#819, after the release (PRD §10).
@@ -17,7 +18,7 @@ Status: **Accepted, 2026-12-10. S1–S5 run; M0 done (PRD §8, §9 T1–T4); M1 
 |---|---|
 | S1–S5 | Spikes (below) |
 | M0 | Done: the owner answered Q1–Q10 and set the test rules T1–T4 (PRD §8, §9) |
-| M1 | Specs written, each recorded red on master for its recorded reason (T1) |
+| M1 | Done: specs written, each recorded red on master for its recorded reason (T1) |
 | M2 | Focus after opening a folder and Alt+↑ (D1); React keeps its `v-html` nodes (D10) |
 | M3 | One breadcrumb separator (D2), and every breadcrumb divider silent (Q9) |
 | M4 | Owned classes: the conformance spec, the code snippet, the hierarchy chart (D3) |
@@ -140,6 +141,41 @@ one note in `docs/prd/spikes/issue-481/`, and its result is folded into the PRD.
   not count.
 - Record them red with one targeted run each: from the lib folder,
   `npx vitest run --config vite.config.mts <file>`; the e2e with `--grep` on the new tests, in Chromium.
+
+**Done 2026-12-10: every new test fails on master, on its defect.**
+- **The file manager core:** 27 red.
+  - D1: focus lands on `<body>` after Enter and after a double click, in the list and the icons view, and on a
+    search hit. An empty folder's pane is not a named region. Alt+↑ does nothing.
+  - D2: the crumbs have no `active`, and the current one's button carries `aria-current`.
+  - D4: the second ask has no `error`; the browser prompt shows no reason.
+  - D5: a refused Enter shows no message, ties none to the editor, and is announced instead. `renameOnLeave`
+    is never asked. A refused name that leaves the editor is not reported. **Found:** opening another folder
+    or switching to the icons view drops a valid rename that was being typed, unsaved (the default now
+    commits it).
+  - D6: F2, the toolbar and the menu open an editor in the icons view, and no prompt.
+  - D7: no `treeSize`. D8: `enabled` gets no folder.
+  - Four guards pass on master, as they should: no focus move from the tree, a crumb or the consumer; a
+    superseded wait; Alt+↑ at the root and in the editor; nothing on destroy.
+  - Two #479 tests asserted the assertive announcement of a refused name. They now assert the message.
+- **The splitter, the popover panel, the breadcrumb:** 7 red (`initialSize`, the sheet's clamp, `dialog`,
+  `tone` and its sheet, the silent divider). The directive's panel is unchanged, green.
+- **Owned classes:** red for exactly S3's two findings: the code snippet's `toast` and the hierarchy chart's
+  `breadcrumb`. The dropdown's `nav-link` is the one exemption.
+- **The compiler:** the React `v-html` helper (`reactHtml`) is missing; Lit imports a composed entry twice.
+- **React behaviour (T4):** all four `v-html` components (the code snippet, the file manager, the phone
+  input, the treeview) render a new, equal node after an unrelated render.
+- **e2e, Chromium:** 11 red in each of the three demos (33):
+  - focus on `BODY` after an open;
+  - `::before` = `"/"` on the file manager's crumbs, and "/" in the accessibility snapshot of
+    `bs-breadcrumb`;
+  - "Copied!" hidden on the toast page;
+  - an empty accessible description on the refused editor;
+  - no prompt in the icons view;
+  - the tree at its even split (499 px in React and Vue), not 240.
+  - In React the double click on a folder icon does not open the folder at all (D10).
+- **The view names the specs use** (the PRD's proposal; an implementation that renames one renames it in the
+  spec): `view.renameMessage` (`id`, `text`), `view.treeSize`, `view.onSplitterResizeEnd`, a crumb's
+  `active`, the popover panel's `data-tone`, and `--mp-splitter-pane-initial-size`.
 
 ### M2: focus after opening (D1)
 - `file-manager.core.ts`: `activate` from the content asks for focus by key, through `whenRendered`; a newer
