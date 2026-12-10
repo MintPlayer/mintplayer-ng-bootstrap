@@ -743,6 +743,13 @@ describe('M6, D8: the Folders drawer', () => {
     expect(h.view().foldersToggle['aria-expanded']).toBe('false');
   });
 
+  it('moves focus into the tree when it opens, so closing it can bring focus back (WebKit)', () => {
+    const h = mount();
+    h.click(h.q('[data-fm-folders]'));
+    expect(document.activeElement?.closest('.tree-pane')).toBe(h.q('.tree-pane'));
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+  });
+
   it('closes when a folder is chosen in the tree, which opens that folder', () => {
     const h = mount();
     h.click(h.q('[data-fm-folders]'));

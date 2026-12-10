@@ -629,7 +629,13 @@ function attachFileManager(api: Api): () => void {
   const openFolders = () => {
     if (state().foldersOpen) return;
     api.setState({ foldersOpen: true });
-    whenRendered('.tree-pane', (pane) => popover(pane, true));
+    whenRendered('.tree-pane', (pane) => {
+      popover(pane, true);
+      // Focus goes into the drawer, on the tree's tab stop, so every way of closing it brings focus back to the
+      // button. Left where it was, it would be nowhere in WebKit, which does not focus a clicked button.
+      const item = pane.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ?? pane.querySelector<HTMLElement>('[role="treeitem"]');
+      item?.focus();
+    });
   };
 
   const closeFolders = () => {

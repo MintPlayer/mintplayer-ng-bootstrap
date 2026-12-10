@@ -45,8 +45,8 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
   const rowKeys = (fm: Locator) => fm.locator('tr[data-row-key]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-row-key')));
   const tool = (fm: Locator, name: string) => fm.getByRole('toolbar').getByRole('button', { name, exact: true });
   const current = (fm: Locator) => fm.getByRole('navigation', { name: 'Breadcrumb' }).locator('[aria-current="page"]');
-  /** A cell of the row that is neither its name link nor a selection checkbox. */
-  const plainCell = (fm: Locator, id: string) => row(fm, id).getByRole('cell').last();
+  /** A cell of the row that is neither its name link nor a selection checkbox. The list is a grid: its cells are gridcells. */
+  const plainCell = (fm: Locator, id: string) => row(fm, id).getByRole('gridcell').last();
   const select = (fm: Locator, id: string) => plainCell(fm, id).click();
   const enter = async (fm: Locator, id: string, name: string) => {
     await plainCell(fm, id).dblclick();
