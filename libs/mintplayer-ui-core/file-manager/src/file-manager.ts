@@ -1022,6 +1022,12 @@ export interface FileManagerView {
   readonly crumbs: readonly FileManagerCrumb[];
   /** A refused rename's message; null while there is none (#481 D5). */
   readonly renameMessage: FileManagerRenameMessage | null;
+  /**
+   * Its text, never null ('' without one): the panel's body reads this, as Lit
+   * renders a body in a closure where `renameMessage` is no longer narrowed, and
+   * Angular warns about an optional chain it has narrowed (NG8107).
+   */
+  readonly renameMessageText: string;
   readonly splitArea: FileManagerBag;
   /** In flow on a wide host, the Folders drawer (an auto popover) on a narrow one. */
   readonly treePane: FileManagerBag;
@@ -1412,6 +1418,7 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
     foldersIcon: resolve('command:folders'),
     crumbs,
     renameMessage: refusal === null ? null : { id: renameMessageId, text: refusal, side: o.renameSide ?? 'bottom' },
+    renameMessageText: refusal ?? '',
     splitArea: { class: 'split-area' },
     treePane: { class: 'tree-pane', id: treePaneId, popover: 'auto', 'aria-label': m.folders },
     // A region named by the open folder, focusable from script: an empty folder's focus target (#481 D1, Q7).

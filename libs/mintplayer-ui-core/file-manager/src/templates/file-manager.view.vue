@@ -157,7 +157,7 @@ defineSlots<{ cellTemplate?: (props: { node: FileSystemNode; column: DatatableCo
           :triggerId="null"
           :dialog="false"
           :tone="'danger'"
-        >{{ view.renameMessage?.text }}</mp-popover-panel>
+        >{{ view.renameMessageText }}</mp-popover-panel>
       </teleport>
     </template>
   </div>
