@@ -104,8 +104,11 @@
   newest first, dates and numbers in <code>nl-BE</code> and <code>Europe/Brussels</code>, name clashes
   that ignore case and apply to folders only (two drawings may share a name; <code>namesClash</code>),
   <code>.dwg</code> / <code>.dxf</code> uploads named without their extension, a
-  search across every folder, a link to each drawing, and two commands of its own.
-  <em>Shared</em> is read-only.
+  search across every folder, a link to each drawing, and three commands of its own.
+  <em>Shared</em> is read-only, so its <em>Upload here</em> command is disabled too: a command's
+  <code>enabled</code> also receives the open folder. The tree starts 240 px wide, and a divider move writes
+  the new width back through <code>[(treeSize)]</code>. A name that is already taken stays in the rename
+  editor, with its message, when you click elsewhere or leave the window (<code>renameOnLeave</code>).
 </p>
 <div class="drawing-library border rounded">
   <bs-file-manager
@@ -115,6 +118,7 @@
     [columns]="libraryColumns"
     [(sortColumns)]="librarySort"
     [(uploads)]="libraryUploads"
+    [(treeSize)]="libraryTreeSize"
     [locale]="'nl-BE'"
     [timeZone]="'Europe/Brussels'"
     [nameComparison]="'case-insensitive'"
@@ -126,6 +130,7 @@
     [commands]="libraryCommands"
     [iconResolver]="libraryIcon"
     [messages]="libraryMessages"
+    [renameOnLeave]="libraryRenameOnLeave"
     (operation)="onLibraryOperation($event)"
     (uploadRequest)="libraryUploader.start($event.uploads)"
     (uploadCancel)="libraryUploader.cancel($event.id)"
@@ -143,7 +148,11 @@
 <div class="small text-body-secondary mt-2">
   <p class="mb-0" data-testid="library-sort">{{ librarySortText() }}</p>
   <p class="mb-0" data-testid="library-command">{{ libraryCommand() }}</p>
-  <p data-testid="library-error">{{ libraryError() }}</p>
+  <p class="mb-0" data-testid="library-error">{{ libraryError() }}</p>
+  <p>
+    <span data-testid="library-tree-size">{{ libraryTreeSizeText() }}</span>
+    <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" (click)="libraryTreeSize.set(libraryTreeSizeDefault)">Reset the tree's width</button>
+  </p>
 </div>
 <bs-code-snippet [language]="'html'" [code]="snippetLibrary"></bs-code-snippet>
 
@@ -157,9 +166,10 @@
       “previous”. In <strong>details</strong> view row focus is the datatable's own
       <kbd>↑</kbd> / <kbd>↓</kbd> handling, not the file manager's.
     </li>
-    <li><kbd>Enter</kbd> — same as double-click: navigate into a folder, or emit <code>(nodeOpen)</code> for a file</li>
+    <li><kbd>Enter</kbd> — same as double-click: navigate into a folder, or emit <code>(nodeOpen)</code> for a file. Focus moves into the folder: to its first row or card, or to the list pane itself when the folder is empty, so <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes there at once</li>
+    <li><kbd>Alt</kbd>+<kbd>↑</kbd> — go up one folder; focus lands on the folder you came out of</li>
     <li><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+click — toggle one item, and <kbd>Shift</kbd>+click — extend from the last-selected item. Both need <strong>Selection</strong> set to <code>multiple</code>; <kbd>Shift</kbd>+click only ever adds to the selection, it never trims it.</li>
-    <li><kbd>F2</kbd> — rename, but only with <em>exactly one</em> item selected</li>
+    <li><kbd>F2</kbd> — rename, but only with <em>exactly one</em> item selected. The details view edits the name in its row; the icons view asks through the prompt</li>
     <li><kbd>Del</kbd> — delete the selection after a confirmation dialog; does nothing on an empty selection</li>
     <li><kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> — cut / copy / paste (<kbd>⌘</kbd> also works). Cut and copy need a selection, paste needs a filled clipboard, and each needs its operation to be enabled.</li>
     <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> — new folder in the current location</li>
@@ -169,7 +179,8 @@
     <li><strong>Folders</strong> button (narrow layout) — opens the folder tree as a drawer; choosing a folder or <kbd>Esc</kbd> closes it and returns focus to the button</li>
     <li>Uploads panel — every upload has a <em>Cancel</em> button while it runs and a <em>Dismiss</em> button once it ends; <em>Dismiss finished</em> clears them all</li>
     <li>In the context menu: focus moves into it on open, <kbd>↑</kbd> / <kbd>↓</kbd> / <kbd>Home</kbd> / <kbd>End</kbd> rove between the items, <kbd>Esc</kbd> closes it</li>
-    <li>While the rename editor is open it owns every key — <kbd>Enter</kbd> commits, <kbd>Esc</kbd> abandons the edit, and none of the shortcuts above fire</li>
+    <li>While the rename editor is open it owns every key — <kbd>Enter</kbd> commits, <kbd>Esc</kbd> abandons the edit, and none of the shortcuts above fire. Either way focus returns to the row. A name that is already taken is refused, and the message under the editor says why</li>
+    <li>Splitter divider — <kbd>←</kbd> / <kbd>→</kbd> resize the tree (<kbd>Shift</kbd> for finer steps), <kbd>Home</kbd> / <kbd>End</kbd> to its smallest or largest; the new width is written back to <code>[(treeSize)]</code></li>
   </ul>
 </details>
 

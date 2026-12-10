@@ -234,4 +234,162 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
       await expect(fm.getByRole('button', { name: 'Folders', exact: true })).toBeHidden();
     });
   });
+
+  /** Whether focus is inside `target` (a datatable row may focus itself or one of its cells). */
+  const holdsFocus = (target: Locator) => target.evaluate((el) => el.contains(document.activeElement));
+  const card = (fm: Locator, id: string) => fm.locator(`.icon-card[data-node-id="${id}"]`);
+  const home = (fm: Locator) => fm.getByRole('button', { name: 'Home', exact: true }).click();
+
+  /** The WCAG contrast of an element's text on the nearest opaque background behind it (#481 T3). */
+  const contrastOf = (target: Locator) =>
+    target.evaluate((el) => {
+      const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? []).map(Number);
+      const backdrop = (node: Element | null): number[] => {
+        for (let n = node; n; n = n.parentElement) {
+          const [r, g, b, a = 1] = channels(getComputedStyle(n).backgroundColor);
+          if (a >= 1) return [r, g, b];
+        }
+        return [255, 255, 255];
+      };
+      const linear = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+      const luminance = ([r, g, b]: number[]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+      const text = luminance(channels(getComputedStyle(el).color));
+      const back = luminance(backdrop(el));
+      return (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05);
+    });
+
+  /**
+   * #481 (docs/prd/file-manager-gaps-481.md §9): written before the code (plan M1). Each test repeats the
+   * gesture of the report (T1): the icon itself is double-clicked, Enter is pressed on a row, and a test
+   * that needs focus to stay after a click uses the keyboard instead (WebKit does not focus a clicked
+   * button, T2).
+   */
+  test.describe('file manager: the gaps of #481', () => {
+    test("the issue's scenario: cut a drawing, press Enter on an empty folder, then Ctrl+V pastes there (D1)", async ({ page }) => {
+      const fm = await open(page);
+      await select(fm, 'antwerpen');
+      await tool(fm, 'Cut').click();
+      await select(fm, 'imports');
+      await page.keyboard.press('Enter');
+      await expect(current(fm)).toHaveText('Imports');
+      await expect.poll(() => page.evaluate(() => document.activeElement?.tagName), { message: 'focus fell to <body> after opening the folder' }).not.toBe('BODY');
+      await page.keyboard.press('ControlOrMeta+v');
+      await expect(row(fm, 'antwerpen')).toBeVisible();
+    });
+
+    test('Enter on a folder row focuses its first row, and an empty folder focuses the list pane (D1)', async ({ page }) => {
+      const fm = await open(page);
+      await select(fm, 'projects');
+      await page.keyboard.press('Enter');
+      await expect(current(fm)).toHaveText('Projects');
+      await expect.poll(() => holdsFocus(row(fm, 'gent')), { message: "focus is on Projects' first row" }).toBe(true);
+      await home(fm);
+      await select(fm, 'imports');
+      await page.keyboard.press('Enter');
+      await expect(current(fm)).toHaveText('Imports');
+      await expect.poll(() => holdsFocus(fm.locator('[data-fm-content]')), { message: 'focus is in the empty folder' }).toBe(true);
+    });
+
+    test('a double click on a folder icon opens it and focuses its first entry, in the list and the icons view (D1, D10)', async ({ page }) => {
+      const fm = await open(page);
+      await row(fm, 'projects').locator('.row-icon').dblclick();
+      await expect(current(fm)).toHaveText('Projects');
+      await expect.poll(() => holdsFocus(row(fm, 'gent')), { message: "focus is on Projects' first row" }).toBe(true);
+      await home(fm);
+      await tool(fm, 'Icons view').click();
+      await card(fm, 'projects').locator('.file-icon').dblclick();
+      await expect(current(fm)).toHaveText('Projects');
+      await expect(card(fm, 'gent')).toBeFocused();
+    });
+
+    test('Alt+↑ goes up a folder and focuses the folder it came out of (D1)', async ({ page }) => {
+      const fm = await open(page);
+      await enter(fm, 'projects', 'Projects');
+      await select(fm, 'gent');
+      await page.keyboard.press('Alt+ArrowUp');
+      await expect(current(fm)).toHaveText('Home');
+      await expect.poll(() => holdsFocus(row(fm, 'projects')), { message: 'focus is on the folder it came out of' }).toBe(true);
+    });
+
+    test('draws one separator between crumbs, and a screen reader reads none (D2)', async ({ page }) => {
+      const fm = await open(page);
+      await enter(fm, 'projects', 'Projects');
+      await enter(fm, 'gent', 'Gent');
+      const nav = fm.getByRole('navigation', { name: 'Breadcrumb' });
+      const crumbs = nav.locator('.breadcrumb-item');
+      await expect(crumbs).toHaveCount(3);
+      const dividers = await crumbs.evaluateAll((items) => items.map((item) => getComputedStyle(item, '::before').content));
+      // Bootstrap's own divider, set to the glyph, with empty alternative text: no "/" beside it.
+      expect(dividers.slice(1)).toEqual([expect.stringMatching(/^"›"/), expect.stringMatching(/^"›"/)]);
+      await expect(nav.locator('.breadcrumb-separator')).toHaveCount(0);
+      expect(await nav.ariaSnapshot()).not.toMatch(/[›/]/);
+    });
+
+    for (const theme of ['light', 'dark'] as const) {
+      test(`a refused rename says why beside the editor, readable on a selected row (${theme}; D5, T3)`, async ({ page }) => {
+        const fm = await open(page);
+        // The body host copies the theme when it is created; set both, before the message exists.
+        await page.evaluate((t) => {
+          document.documentElement.setAttribute('data-bs-theme', t);
+          document.querySelectorAll('[data-mp-overlay]').forEach((h) => h.setAttribute('data-bs-theme', t));
+        }, theme);
+        await select(fm, 'imports');
+        const height = (await row(fm, 'imports').boundingBox())!.height;
+        await tool(fm, 'Rename').click();
+        const editor = row(fm, 'imports').getByRole('textbox');
+        await expect(editor).toBeFocused();
+        await editor.fill('Projects');
+        await editor.press('Enter');
+        await expect(editor).toHaveAccessibleDescription('An item named Projects already exists here.');
+        const id = (await editor.getAttribute('aria-describedby'))!;
+        const message = page.locator(`[id="${id}"]`);
+        await expect(message).toBeVisible();
+        // Not clipped: what is drawn at its centre is the message itself.
+        const box = (await message.boundingBox())!;
+        const atCentre = await page.evaluate(
+          ([x, y, i]) => !!document.getElementById(i as string)?.contains(document.elementFromPoint(x as number, y as number)),
+          [box.x + box.width / 2, box.y + box.height / 2, id] as const,
+        );
+        expect(atCentre).toBe(true);
+        expect(Math.round((await row(fm, 'imports').boundingBox())!.height), 'the row keeps its height').toBe(Math.round(height));
+        expect(await contrastOf(message.getByText('An item named Projects already exists here.'))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+
+    test('renames in the icons view through the prompt, from the toolbar (D6)', async ({ page }) => {
+      const fm = await open(page);
+      await tool(fm, 'Icons view').click();
+      await card(fm, 'antwerpen').click();
+      // window.prompt blocks the click until the dialog closes, so the listener dismisses it (as D16 does);
+      // awaiting the dialog after the click deadlocks.
+      const prompt = new Promise<string[]>((resolve) =>
+        page.once('dialog', async (dialog) => {
+          resolve([dialog.type(), dialog.message(), dialog.defaultValue()]);
+          await dialog.dismiss();
+        }),
+      );
+      await tool(fm, 'Rename').click();
+      expect(await prompt).toEqual(['prompt', 'New name for Antwerpen', 'Antwerpen']);
+      await expect(card(fm, 'antwerpen')).toContainText('Antwerpen');
+    });
+
+    test("starts the tree at the consumer's width, and reports a divider move back (D7)", async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const fm = await open(page);
+      const treePane = fm.locator('.splitter-pane').filter({ has: page.locator('.tree-pane') });
+      expect(Math.round((await treePane.boundingBox())!.width), "the tree pane's width").toBe(240);
+      const readout = page.getByTestId('library-tree-size');
+      await expect(readout).toHaveText('Tree: 240 px');
+      await fm.getByRole('separator', { name: 'Resize between panel 1 and panel 2' }).focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(readout).not.toHaveText('Tree: 240 px');
+    });
+
+    test("a consumer's command sees the open folder: Upload here is disabled in a read-only one (D8)", async ({ page }) => {
+      const fm = await open(page);
+      await expect(tool(fm, 'Upload here')).toBeEnabled();
+      await enter(fm, 'shared', 'Shared');
+      await expect(tool(fm, 'Upload here')).toBeDisabled();
+    });
+  });
 }

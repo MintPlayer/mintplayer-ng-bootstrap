@@ -88,7 +88,7 @@ describe('connectCodeSnippet', () => {
   it('writes theme and wrap on the root, and announces a copy', () => {
     const view = connectCodeSnippet(options({ theme: 'dark', wrap: true, copied: true }));
     expect(view.root).toMatchObject({ class: 'code-snippet', 'data-theme': 'dark', 'data-wrap': '' });
-    expect(view.toast['class']).toBe('toast visible');
+    expect(view.toast['class']).toBe('copy-notice visible');
     expect(view.liveText).toBe('Copied to clipboard');
     expect(connectCodeSnippet(options()).root['data-theme']).toBeNull();
   });

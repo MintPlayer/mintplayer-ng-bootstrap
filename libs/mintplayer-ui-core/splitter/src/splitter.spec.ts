@@ -10,6 +10,7 @@ import {
   rescaleSizes,
   type SplitterPanelLimit,
 } from './splitter';
+import { splitterScopedStyles } from './styles/splitter.scoped.styles';
 
 const flex = (min = 50, max = Infinity): SplitterPanelLimit => ({ locked: false, min, max });
 const locked: SplitterPanelLimit = { locked: true, min: 0, max: Infinity };
@@ -53,6 +54,37 @@ describe('per-panel limits', () => {
     expect(keySizes([300, 300], 0, 'End', { ...options, limits: [flex(50, 350), flex()] })).toEqual([350, 250]);
     expect(keySizes([300, 300], 0, 'Home', { ...options, limits: [flex(), flex(50, 400)] })).toEqual([200, 400]);
     expect(keySizes([300, 300], 0, 'ArrowRight', { ...options, limits: [flex(), locked] })).toBeNull();
+  });
+});
+
+/** #481 D7: a panel's starting size, which a divider then moves like any other. */
+describe('initialSize', () => {
+  const none = { size: null, minSize: null, maxSize: null };
+
+  it('renders a px or any CSS length as the starting basis, so the server HTML has it', () => {
+    const px = connectSplitterPanel({ id: 'p', orientation: 'horizontal', hydrated: false, ...none, initialSize: 240 });
+    expect(px.pane['data-initial-size']).toBe('240px');
+    expect(px.paneStyle['--mp-splitter-pane-initial-size']).toBe('240px');
+    const percent = connectSplitterPanel({ id: 'p', orientation: 'horizontal', hydrated: false, ...none, initialSize: '25%' });
+    expect(percent.paneStyle['--mp-splitter-pane-initial-size']).toBe('25%');
+  });
+
+  it('locks nothing and is never read as a limit, so rescaling stays proportional', () => {
+    const view = connectSplitterPanel({ id: 'p', orientation: 'horizontal', hydrated: true, ...none, initialSize: 240 });
+    expect(view.pane).toMatchObject({ 'data-size': null, 'data-min-size': null, 'data-max-size': null });
+  });
+
+  it('never lets a stored size crowd the other panes: the sheet clamps the basis', () => {
+    // A width kept from a wide screen must not take the whole of a narrow one: min(<initialSize>, 100% - <the others' minimum>).
+    expect(splitterScopedStyles.replace(/\s+/g, ' ')).toMatch(/min\(var\(--mp-splitter-pane-initial-size\), 100% - [^;]+\)/);
+  });
+
+  it('renders nothing new without one, or with a value that is not a size', () => {
+    for (const initialSize of [null, -10, Number.NaN, '']) {
+      const view = connectSplitterPanel({ id: 'p', orientation: 'horizontal', hydrated: true, ...none, initialSize });
+      expect(view.pane['data-initial-size'] ?? null, String(initialSize)).toBeNull();
+      expect(view.paneStyle, String(initialSize)).toEqual({});
+    }
   });
 });
 

@@ -37,7 +37,8 @@
   overflow: hidden;
 }
 
-.breadcrumb {
+// The path to the current root. Not a Bootstrap breadcrumb (no breadcrumb-item, no divider): its own class (#481 D3).
+.hierarchy-path {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

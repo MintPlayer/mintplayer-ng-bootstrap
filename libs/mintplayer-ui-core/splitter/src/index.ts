@@ -11,6 +11,7 @@ export {
   keySizes,
   parseSplitterOrientation,
   rescaleSizes,
+  splitterInitialSize,
   splitterLabel,
   splitterPaneId,
 } from './splitter';

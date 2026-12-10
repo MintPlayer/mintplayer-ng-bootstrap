@@ -228,6 +228,25 @@ export const splitterCore = defineCore<
         Object.entries(values ?? {}).forEach(([name, value]) => setIfChanged(divider, name, String(value)));
       });
       observeAutoPanes(list);
+      // What a panel's starting size leaves the others (#481 D7): their minimum and the dividers.
+      const dividerTotal = dividers().reduce((sum, divider) => sum + (divider?.getBoundingClientRect()[dim()] ?? 0), 0);
+      const reserve = `${Math.max(0, list.length - 1) * min + dividerTotal}px`;
+      if (root.style.getPropertyValue('--mp-splitter-reserve') !== reserve) root.style.setProperty('--mp-splitter-reserve', reserve);
+    };
+
+    /**
+     * A panel's `initialSize` changed (#481 D7): measured afresh from the sheet's
+     * bases, unless the pane already has that size, as when the consumer writes
+     * back what `resizeEnd` reported.
+     */
+    const reapplyInitial = (pane: HTMLElement) => {
+      const value = pane.getAttribute('data-initial-size');
+      if (value === null || drag) return;
+      const px = /px$/.test(value) ? parseFloat(value) : Number.NaN;
+      if (Number.isFinite(px) && Math.abs(pane.getBoundingClientRect()[dim()] - px) < 1) return;
+      sizes = [];
+      clearApplied();
+      schedule();
     };
 
     /** An auto pane's content can grow or shrink at any time: the flexible panes give or take the difference. */
@@ -413,9 +432,12 @@ export const splitterCore = defineCore<
               record.type === 'attributes'
                 ? (record.target as Node).parentNode?.parentNode === root
                 : record.target === root || (record.target as Node).parentNode === root;
-            if (records.some(ours)) schedule();
+            const mine = records.filter(ours);
+            const initial = mine.filter((record) => record.attributeName === 'data-initial-size');
+            [...new Set(initial.map((record) => record.target as HTMLElement))].forEach(reapplyInitial);
+            if (mine.length > initial.length) schedule();
           });
-    mutations?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: LIMIT_ATTRIBUTES });
+    mutations?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: [...LIMIT_ATTRIBUTES, 'data-initial-size'] });
 
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => rescale());
     resize?.observe(root);
@@ -476,6 +498,7 @@ export const splitterPanelCore = defineCore<SplitterPanelInputs, object, { view:
       size: inputs.size,
       minSize: inputs.minSize,
       maxSize: inputs.maxSize,
+      initialSize: inputs.initialSize,
     }),
   }),
 });

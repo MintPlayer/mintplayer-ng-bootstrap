@@ -41,21 +41,21 @@ describe('breadcrumb', () => {
 
   it('absent by default; opt-in via show-breadcrumb', async () => {
     const plain = await mount();
-    expect(plain.querySelector('nav.breadcrumb')).toBeNull();
+    expect(plain.querySelector('nav.hierarchy-path')).toBeNull();
     const el = await mount('show-breadcrumb');
-    expect(el.querySelector('nav.breadcrumb')).not.toBeNull();
+    expect(el.querySelector('nav.hierarchy-path')).not.toBeNull();
   });
 
   it('lives OUTSIDE the role=tree container and is named (localizable)', async () => {
     const el = await mount('show-breadcrumb breadcrumb-label="Pad in de grafiek"');
-    const nav = el.querySelector('nav.breadcrumb')!;
+    const nav = el.querySelector('nav.hierarchy-path')!;
     expect(nav.getAttribute('aria-label')).toBe('Pad in de grafiek');
     expect(nav.closest('[role="tree"]')).toBeNull();
   });
 
   it('ancestors are buttons, the focus is static text with aria-current', async () => {
     const el = await mount('show-breadcrumb root-id="src/app"');
-    const nav = el.querySelector('nav.breadcrumb')!;
+    const nav = el.querySelector('nav.hierarchy-path')!;
     const buttons = Array.from(nav.querySelectorAll('button.crumb'));
     expect(buttons.map((b) => b.textContent)).toEqual(['repo', 'src']);
     const current = nav.querySelector('.crumb-current')!;
@@ -69,12 +69,12 @@ describe('breadcrumb', () => {
     const zooms: string[] = [];
     el.addEventListener('zoom', (e) =>
       zooms.push((e as CustomEvent<{ node: HierarchyNode }>).detail.node.id));
-    const nav = el.querySelector('nav.breadcrumb')!;
+    const nav = el.querySelector('nav.hierarchy-path')!;
     (Array.from(nav.querySelectorAll('button.crumb'))
       .find((b) => b.textContent === 'src') as HTMLElement).click();
     await flush(el);
     expect(el.rootId).toBe('src');
-    (el.querySelector('nav.breadcrumb button.crumb') as HTMLElement).click();
+    (el.querySelector('nav.hierarchy-path button.crumb') as HTMLElement).click();
     await flush(el);
     expect(el.rootId).toBeNull();
     expect(zooms).toEqual(['src', 'repo']);
@@ -82,7 +82,7 @@ describe('breadcrumb', () => {
 
   it('at the tree root there is nothing to click — a single current crumb', async () => {
     const el = await mount('show-breadcrumb');
-    const nav = el.querySelector('nav.breadcrumb')!;
+    const nav = el.querySelector('nav.hierarchy-path')!;
     expect(nav.querySelectorAll('button.crumb').length).toBe(0);
     expect(nav.querySelector('.crumb-current')!.textContent).toBe('repo');
   });

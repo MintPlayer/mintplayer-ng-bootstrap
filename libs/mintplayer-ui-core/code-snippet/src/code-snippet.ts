@@ -29,7 +29,7 @@ export interface CodeSnippetLabels {
   line: string;
   /** The code region's name when the `label` input is empty. */
   region: string;
-  /** The toast after a copy. */
+  /** The "Copied!" notice after a copy: not a Bootstrap toast (#481 D3). */
   copied: string;
   /** What a screen reader hears after a copy. */
   copiedAnnouncement: string;
@@ -212,7 +212,7 @@ export function connectCodeSnippet(options: CodeSnippetOptions): CodeSnippetView
     rows,
     keymap: links ? { id: keymapId, class: 'sr-only' } : null,
     keymapText: labels.keymapHint,
-    toast: { class: `toast${options.copied ? ' visible' : ''}`, 'aria-hidden': options.copied ? 'false' : 'true' },
+    toast: { class: `copy-notice${options.copied ? ' visible' : ''}`, 'aria-hidden': options.copied ? 'false' : 'true' },
     toastText: labels.copied,
     live: { class: 'sr-only', role: 'status', 'aria-live': 'polite' },
     liveText: options.copied ? labels.copiedAnnouncement : '',

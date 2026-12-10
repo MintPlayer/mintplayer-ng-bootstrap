@@ -50,7 +50,9 @@ export function emitLit(src, { generator = GENERATOR, runtime, partials, compone
     ...directives,
     ...src.imports,
     // A composed element registers itself on import; its class types the render callbacks.
-    ...[...ctx.composed.values()].flatMap((c) => [`import '${c.module.lit}';`, `import type { ${c.names.lit} } from '${c.module.lit}';`]),
+    // Once per entry: two elements of one entry (the breadcrumb and its item, #481 D2) share it.
+    ...[...new Set([...ctx.composed.values()].map((c) => c.module.lit))].map((module) => `import '${module}';`),
+    ...[...ctx.composed.values()].map((c) => `import type { ${c.names.lit} } from '${c.module.lit}';`),
     ...[...ctx.imports].map((p) => `import { ${templateFunction(p)} } from './${src.partialImports.get(p.name).replace(/\.vue$/, '')}.generated';`),
     '',
     // A scoped slot's arguments, for the element's `<slot>Renderer` property.

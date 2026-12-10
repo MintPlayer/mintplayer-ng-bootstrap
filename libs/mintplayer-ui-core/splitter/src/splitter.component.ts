@@ -45,6 +45,7 @@ export default {
       doc: [
         'One panel of a splitter. Its content fills the panel. `size` makes it its content\'s size (`auto`) or',
         'fixed px, so the dividers beside it do not move; `minSize` and `maxSize` bound what a divider can do.',
+        '`initialSize` (px, or any CSS length or percentage) is its size until a divider moves it.',
       ].join('\n'),
       inputs: {
         type: 'SplitterPanelInputs',
@@ -52,6 +53,7 @@ export default {
           size: { default: 'null', kind: false },
           minSize: { default: 'null', kind: 'number' },
           maxSize: { default: 'null', kind: 'number' },
+          initialSize: { default: 'null', kind: false },
         },
       },
     },

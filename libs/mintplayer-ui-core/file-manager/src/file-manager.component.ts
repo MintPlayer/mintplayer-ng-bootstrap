@@ -1,15 +1,16 @@
 import type { ComponentGroup } from '@mintplayer/ui-core/component';
 
 /**
- * The file manager's manifest (PRD #437 D10, #479): `@mintplayer/nx-component-compiler`
+ * The file manager's manifest (PRD #437 D10, #479, #481): `@mintplayer/nx-component-compiler`
  * generates `bs-file-manager` (Angular), `BsFileManager` (React, Vue) and
  * `mp-file-manager` (Lit) from it, the core in `file-manager.core.ts` and the
- * template in `templates/`. It composes the splitter, the treeview, the
- * datatable and the progress bar (which installs its own Bootstrap part).
+ * template in `templates/`. It composes the breadcrumb, the splitter, the
+ * treeview, the datatable, the progress bar and the popover panel, which install
+ * their own Bootstrap parts: its own markup uses none (#481 D2, D3).
  */
 export default {
   group: 'file-manager',
-  style: { scope: 'file-manager', bootstrap: ['breadcrumb'] },
+  style: { scope: 'file-manager' },
   components: {
     'file-manager': {
       core: 'fileManagerCore',
@@ -17,9 +18,11 @@ export default {
         'A file browser (#437, #479): a folder tree and the open folder as a list or as icon cards, with a breadcrumb,',
         'a toolbar, search, a context menu, inline rename, file drop, drag to move and an uploads panel. It renders',
         'intents (`operation`, `uploadRequest`, `nodeOpen`, `command`); the consumer owns `nodes` and the backend.',
-        'Two-way: `currentFolderId`, `selectedIds`, `viewMode`, `sortColumns`, `uploads`, `pending`. Strings come',
-        'from `messages`, dates and numbers from `locale` and `timeZone`. The `cellTemplate` slot renders the cells',
-        'of the column objects in `columns`. Below 36rem of its own width the tree becomes a Folders drawer.',
+        'Two-way: `currentFolderId`, `selectedIds`, `viewMode`, `sortColumns`, `uploads`, `pending`, `treeSize`. Strings',
+        'come from `messages`, dates and numbers from `locale` and `timeZone`. The `cellTemplate` slot renders the cells',
+        'of the column objects in `columns`. Below 36rem of its own width the tree becomes a Folders drawer. Opening a',
+        'folder from the content focuses its first entry; Alt+↑ goes up. `renameOnLeave` decides a rename left',
+        'without Enter or Escape.',
       ].join('\n'),
       inputs: {
         type: 'FileManagerInputs',
@@ -51,6 +54,8 @@ export default {
           commands: { default: '[]', kind: false },
           hrefFor: { default: 'null', kind: false },
           searchScope: { default: "'folder'", kind: 'string' },
+          renameOnLeave: { default: 'null', kind: false },
+          treeSize: { default: 'null', kind: false, model: true },
         },
       },
       outputs: {
@@ -61,7 +66,10 @@ export default {
         uploadCancel: { type: 'UploadCancelEventDetail', doc: 'The user cancelled an upload: abort its request.' },
         operation: { type: 'OperationEventDetail', doc: 'Rename, delete, new folder or paste (a drag to move is a cut paste): the consumer applies it.' },
         command: { type: 'FileManagerCommandEventDetail', doc: 'One of `commands` was chosen, with the selected nodes and the open folder.' },
-        errorReported: { type: 'FileManagerErrorEventDetail', doc: '`reportError()` was called, or `accept` refused a file.' },
+        errorReported: {
+          type: 'FileManagerErrorEventDetail',
+          doc: '`reportError()` was called, `accept` refused a file, or a rename left on a refused name was given up.',
+        },
         childrenLoaded: { type: 'ChildrenLoadedEventDetail', doc: "A lazy folder's children arrived." },
       },
       methods: {

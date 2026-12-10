@@ -8,3 +8,12 @@
 .breadcrumb-item {
   display: block;
 }
+
+// Every divider is decoration (#481 Q9): Bootstrap's rule again, with empty alternative text, so a screen reader
+// reads the crumbs and not the "/" (or a consumer's glyph) between them. `--bs-breadcrumb-divider` therefore
+// takes the glyph only: alternative text inside it as well would make the value invalid and hide the divider.
+// The variable is never set here, so a value a consumer sets on an ancestor still reaches the items.
+// (unquote keeps the spaces around the slash, which Sass would otherwise drop.)
+.breadcrumb-item + .breadcrumb-item::before {
+  content: unquote('var(--bs-breadcrumb-divider, "/") / ""');
+}

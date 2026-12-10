@@ -58,7 +58,7 @@ describe('mp-code-snippet', () => {
     await Promise.resolve();
     await host.updateComplete;
     expect(writeText).toHaveBeenCalledWith(SOURCE);
-    expect(host.querySelector('.toast')?.classList.contains('visible')).toBe(true);
+    expect(host.querySelector('.copy-notice')?.classList.contains('visible')).toBe(true);
     expect(host.querySelector('[role=status]')?.textContent?.trim()).toBe('Copied to clipboard');
   });
 

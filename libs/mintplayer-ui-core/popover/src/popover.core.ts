@@ -62,6 +62,14 @@ export interface PopoverPanelInputs {
   heading: string | null;
   /** The trigger's id, naming the dialog when there is no title. */
   triggerId: string | null;
+  /**
+   * Default `true`: a non-modal dialog. `false` drops `role="dialog"`, `tabindex`
+   * and `aria-labelledby`, for a message a control names with
+   * `aria-describedby` (the file manager's refused rename, #481 D5).
+   */
+  dialog?: boolean;
+  /** `'danger'`: Bootstrap's subtle danger colours, for an error message. Default `null`. */
+  tone?: 'danger' | null;
 }
 
 export interface PopoverProps {
@@ -110,14 +118,17 @@ export function connectPopoverPanel(inputs: PopoverPanelInputs): PopoverPanelVie
   const side = anchorSide(inputs.side, 'bottom');
   const titleId = `${inputs.overlayId}-title`;
   const phase = inputs.phase ?? 'closed';
+  const dialog = inputs.dialog ?? true;
   return {
     root: {
       ...phaseBag(phase),
       class: `popover bs-popover-${side} fade${isShown(phase) ? ' show' : ''}`,
-      role: 'dialog',
-      tabindex: -1,
+      role: dialog ? 'dialog' : null,
+      tabindex: dialog ? -1 : null,
       id: inputs.overlayId || null,
-      'aria-labelledby': inputs.heading ? titleId : inputs.triggerId,
+      'aria-labelledby': dialog ? (inputs.heading ? titleId : inputs.triggerId) : null,
+      // Only when set: [bsPopover]'s bag stays exactly what it was (#481 D5).
+      ...(inputs.tone === 'danger' ? { 'data-tone': 'danger' } : {}),
     },
     arrow: { class: 'popover-arrow' },
     header: inputs.heading ? { class: 'popover-header', id: titleId } : null,

@@ -135,7 +135,8 @@ export function chartsSuite(test: Test, expect: Expect, options: ChartsSuiteOpti
       await page.getByRole('button', { name: 'icicle' }).click();
       await chart.locator('div[role="treeitem"][aria-expanded="true"]:not(.focus-cell)').first().click();
       // Ancestors become crumb buttons once re-rooted; at the tree root there are none.
-      const crumbs = chart.locator('nav.breadcrumb button.crumb');
+      // Its own class since #481 D3: not Bootstrap's .breadcrumb.
+      const crumbs = chart.locator('nav.hierarchy-path button.crumb');
       await expect(crumbs).not.toHaveCount(0);
       await crumbs.first().click(); // the tree root
       await expect(crumbs).toHaveCount(0);

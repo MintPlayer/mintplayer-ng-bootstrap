@@ -66,6 +66,13 @@
   flex: 0 0 var(--mp-splitter-pane-size);
 }
 
+// #481 D7: a panel's starting size, until a divider moves it. It never takes more than leaves the other panels
+// their minimum: the engine writes that reserve (their `minPanelSize` and the dividers) on the splitter, and the
+// fallback holds until it runs, so a width stored on a wide screen cannot crowd a narrow one.
+.splitter > .splitter-panel > .splitter-pane[data-initial-size] {
+  flex: 0 1 min(var(--mp-splitter-pane-initial-size), 100% - var(--mp-splitter-reserve, 8rem));
+}
+
 .splitter > .splitter-panel:first-child > .splitter-divider {
   display: none;
 }

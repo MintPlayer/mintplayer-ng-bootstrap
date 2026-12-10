@@ -496,7 +496,7 @@ export function connectHierarchyChart(o: HierarchyChartOptions): HierarchyChartV
     if (!o.showBreadcrumb || !index || !focus) return null;
     const path = pathTo(index, focus);
     return {
-      nav: { class: 'breadcrumb', 'aria-label': o.breadcrumbLabel },
+      nav: { class: 'hierarchy-path', 'aria-label': o.breadcrumbLabel },
       items: path.map((node, i) => {
         const last = i === path.length - 1;
         return {

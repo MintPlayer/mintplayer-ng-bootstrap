@@ -19,6 +19,7 @@ import {
   LIBRARY_COMMANDS,
   LIBRARY_INITIAL_SORT,
   LIBRARY_NODES,
+  LIBRARY_TREE_SIZE,
   addUploadedDrawing,
   applyOperation,
   commandText,
@@ -28,8 +29,10 @@ import {
   libraryIcon,
   libraryMessages,
   libraryNamesClash,
+  libraryRenameOnLeave,
   libraryUploadName,
   sortText,
+  treeSizeText,
 } from './drawing-library';
 
 // The kind badge is raw Bootstrap markup on this page: it installs the verbatim part itself (#452).
@@ -54,6 +57,9 @@ const libraryUploads = shallowRef<readonly UploadEntry[]>([]);
 const libraryCommand = ref('Last command: none');
 const libraryError = ref('Last error: none');
 const librarySortText = computed(() => sortText(librarySort.value ?? []));
+// #481 D7: the tree's width, written back when a divider moves.
+const libraryTreeSize = shallowRef<FileManagerInputs['treeSize']>(LIBRARY_TREE_SIZE);
+const libraryTreeSizeText = computed(() => treeSizeText(libraryTreeSize.value));
 const messages = libraryMessages(() => libraryNodes.value);
 const uploader = createUploadSimulator(
   (change) => (libraryUploads.value = change(libraryUploads.value)),
@@ -74,6 +80,7 @@ const LIBRARY_SOURCE = `<BsFileManager
   :columns="LIBRARY_COLUMNS"
   v-model:sort-columns="librarySort"
   v-model:uploads="libraryUploads"
+  v-model:tree-size="libraryTreeSize"
   locale="nl-BE"
   time-zone="Europe/Brussels"
   name-comparison="case-insensitive"
@@ -85,6 +92,7 @@ const LIBRARY_SOURCE = `<BsFileManager
   :commands="LIBRARY_COMMANDS"
   :icon-resolver="libraryIcon"
   :messages="messages"
+  :rename-on-leave="libraryRenameOnLeave"
   @operation="onOperation"
   @upload-request="onUploadRequest"
   @upload-cancel="onUploadCancel"
@@ -126,8 +134,12 @@ const LIBRARY_SOURCE = `<BsFileManager
         newest first, dates and numbers in <code>nl-BE</code> and <code>Europe/Brussels</code>, name
         clashes that ignore case and apply to folders only (two drawings may share a name;
         <code>namesClash</code>), <code>.dwg</code> / <code>.dxf</code> uploads named without their
-        extension, a search across every folder, a link to each drawing, and two commands of its own.
-        <em>Shared</em> is read-only. Drag a drawing onto a folder to move it.
+        extension, a search across every folder, a link to each drawing, and three commands of its own.
+        <em>Shared</em> is read-only, so its <em>Upload here</em> command is disabled too: a command's
+        <code>enabled</code> also receives the open folder. Drag a drawing onto a folder to move it. The tree
+        starts 240 px wide, and a divider move writes the new width back through <code>v-model:tree-size</code>.
+        A name that is already taken stays in the rename editor, with its message, when you click elsewhere or
+        leave the window (<code>renameOnLeave</code>).
       </p>
       <div class="drawing-library border rounded">
         <BsFileManager
@@ -137,6 +149,7 @@ const LIBRARY_SOURCE = `<BsFileManager
           :columns="LIBRARY_COLUMNS"
           v-model:sort-columns="librarySort"
           v-model:uploads="libraryUploads"
+          v-model:tree-size="libraryTreeSize"
           locale="nl-BE"
           time-zone="Europe/Brussels"
           name-comparison="case-insensitive"
@@ -148,6 +161,7 @@ const LIBRARY_SOURCE = `<BsFileManager
           :commands="LIBRARY_COMMANDS"
           :icon-resolver="libraryIcon"
           :messages="messages"
+          :rename-on-leave="libraryRenameOnLeave"
           @operation="onOperation"
           @upload-request="onUploadRequest"
           @upload-cancel="onUploadCancel"
@@ -163,7 +177,11 @@ const LIBRARY_SOURCE = `<BsFileManager
       <div class="small text-body-secondary mt-2">
         <p class="mb-0" data-testid="library-sort">{{ librarySortText }}</p>
         <p class="mb-0" data-testid="library-command">{{ libraryCommand }}</p>
-        <p data-testid="library-error">{{ libraryError }}</p>
+        <p class="mb-0" data-testid="library-error">{{ libraryError }}</p>
+        <p>
+          <span data-testid="library-tree-size">{{ libraryTreeSizeText }}</span>
+          <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" @click="libraryTreeSize = LIBRARY_TREE_SIZE">Reset the tree's width</button>
+        </p>
       </div>
       <BsCodeSnippet :code="LIBRARY_SOURCE" language="html" />
     </section>

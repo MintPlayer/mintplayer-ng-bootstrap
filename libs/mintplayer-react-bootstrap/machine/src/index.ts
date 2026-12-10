@@ -1,5 +1,6 @@
 export * from './useMachine';
 export * from './react-props';
+export * from './react-html';
 export * from './core';
 export * from './content';
 export * from './transfer-state';

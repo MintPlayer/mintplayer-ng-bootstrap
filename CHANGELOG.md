@@ -20,6 +20,26 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Breaking
 
+- **File manager: refused names say why, the icons view renames through the prompt, and the breadcrumb
+  is `bs-breadcrumb` (issue #481).**
+  - **`FileManagerDialogRequest` gains a member:** `{ kind: 'prompt', intent: 'rename', nodeId, label,
+    defaultValue, error? }`. The icons view renames through the prompt (it had an editor laid over no
+    field). A resolver that switches over every intent needs the new case. A prompt asked again after a
+    refused name (New folder or rename) carries `error`, the reason, to show beside the field.
+  - **A refused New folder or Enter rename is no longer announced:** the reason is in the prompt, or is
+    the rename editor's description. A refused name that an edit gives up is reported as
+    `errorReported` `{ kind: 'name-taken', nodeId, name, message }` and announced.
+  - **The breadcrumb's DOM:** a composed breadcrumb (`nav > ol.breadcrumb > li.breadcrumb-item`, the
+    current item `aria-current="page"`) inside `.breadcrumb-bar`; the Folders button sits beside the
+    `nav`, not in it; `.breadcrumb-separator` is gone. One divider is drawn between crumbs, and screen
+    readers read none.
+- **Breadcrumb: every divider is silent (issue #481).** The breadcrumb's own rule writes
+  `content: var(--bs-breadcrumb-divider, "/") / ""`, so `--bs-breadcrumb-divider` takes the glyph only
+  (`"›"`, not `"›" / ""`).
+- **A partial's classes belong to that partial (issue #481).** The code snippet's "Copied!" notice is
+  `.copy-notice` (was `.toast`, which Bootstrap's toasts part hides when another component installs it),
+  and the hierarchy chart's path is `.hierarchy-path` (was `.breadcrumb`). Restyle them under the new
+  names.
 - **Dock: pane options, toolbars in trays, tool windows, edge guides and open/close by name (issue #474).**
   - **`layout.titles` is removed.** Titles move to the new `panes` input (`DockPanesOptions`), which is
     set by code and never stored in the layout: `{ title, kind, closable, movable, floatable, chrome,
@@ -1111,6 +1131,27 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Added
 
+- **File manager: the tree's width, focus after opening a folder, and the open folder for commands
+  (issue #481).**
+  - **`treeSize`** (two-way): the folder tree's width, a number in px or any CSS length. The server HTML
+    already has it; a divider move writes the tree's px back. It never takes more than leaves the list
+    its minimum.
+  - **Opening a folder moves focus into it:** its first row or card, or the content pane (a region named
+    after the folder) when it is empty, so Ctrl+V pastes at once. **Alt+↑** goes up a folder and focuses
+    the folder it came out of.
+  - **`renameOnLeave`**: `(context) => 'commit' | 'keep' | 'give-up'` decides what happens to a rename
+    that ends without Enter or Escape (`cause`: `blur`, `window`, `navigate`, `view`, `rename`,
+    `scroll`). By default a valid name commits (opening another folder or switching to the icons view
+    used to drop it, unsaved) and a refused one gives up.
+  - **A refused rename says why:** a message under the editor (the popover panel), named by the editor's
+    `aria-describedby` and `aria-errormessage`.
+  - **A custom command's `enabled(selection, context)`** receives the open folder: `{ folderId, folder,
+    allows(op) }`.
+- **Splitter panel `initialSize` (issue #481):** a panel's size until a divider moves it, in px or any CSS
+  length or percentage. Unlike `size` it locks nothing. A changed value is applied again.
+- **Popover panel `dialog` and `tone` (issue #481):** `dialog: false` drops the dialog role for a panel
+  that is a field's description; `tone: 'danger'` gives it Bootstrap's danger colours. `[bsPopover]` is
+  unchanged.
 - **Nav component (issue #452).** `bs-nav` / `bs-nav-item` (Angular), `BsNav` / `BsNavItem` (React,
   Vue) and `mp-nav` / `mp-nav-item` (Lit), from one source in `@mintplayer/ui-core/nav`. Inputs
   `variant` (`tabs`, `pills`, `underline`), `fill`, `justified` and `cardHeader`. It ships Bootstrap's
@@ -1237,6 +1278,11 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Fixed
 
+- **React: `v-html` nodes survive a render (issue #481).** Every generated React front rebuilt each
+  `v-html` node (the file manager's icons, the code snippet's lines, …) on every render, so a double
+  click on a file manager icon never opened the folder. The markup now passes through one cached
+  `{ __html }` object per string.
+- **Lit: a component composed twice in one template is imported once (issue #481).**
 - **Query builder: chips and same-group drag work again (issue #458).** In every front, Enter in a chip
   editor (an `in`/`not-in` value on a field without options) added no chip, and typing there overwrote
   the list with a single value: the input carried the plain value command instead of its own. A row

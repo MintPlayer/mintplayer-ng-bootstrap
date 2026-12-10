@@ -34,6 +34,7 @@ import {
   LIBRARY_COMMANDS,
   LIBRARY_INITIAL_SORT,
   LIBRARY_NODES,
+  LIBRARY_TREE_SIZE,
   addUploadedDrawing,
   applyOperation,
   commandText,
@@ -43,8 +44,10 @@ import {
   libraryIcon,
   libraryMessages,
   libraryNamesClash,
+  libraryRenameOnLeave,
   libraryUploadName,
   sortText,
+  treeSizeText,
 } from './drawing-library';
 
 type DemoLocale = 'en' | 'nl' | 'fr';
@@ -241,6 +244,11 @@ export class FileManagerDemoComponent {
   readonly libraryUploadName = libraryUploadName;
   readonly libraryNamesClash = libraryNamesClash;
   readonly libraryMessages = libraryMessages(() => this.libraryNodes());
+  readonly libraryRenameOnLeave = libraryRenameOnLeave;
+  // #481 D7: the tree's width, written back when a divider moves.
+  readonly libraryTreeSize = signal<FileManagerInputs['treeSize']>(LIBRARY_TREE_SIZE);
+  readonly libraryTreeSizeText = computed(() => treeSizeText(this.libraryTreeSize()));
+  readonly libraryTreeSizeDefault = LIBRARY_TREE_SIZE;
   readonly commandText = commandText;
   readonly errorText = errorText;
   readonly libraryUploader = createUploadSimulator(
@@ -591,6 +599,7 @@ export class FileManagerDemoComponent {
       [columns]="libraryColumns"
       [(sortColumns)]="librarySort"
       [(uploads)]="libraryUploads"
+      [(treeSize)]="libraryTreeSize"
       [locale]="'nl-BE'"
       [timeZone]="'Europe/Brussels'"
       [nameComparison]="'case-insensitive'"
@@ -602,6 +611,7 @@ export class FileManagerDemoComponent {
       [commands]="libraryCommands"
       [iconResolver]="libraryIcon"
       [messages]="libraryMessages"
+      [renameOnLeave]="libraryRenameOnLeave"
       (operation)="onLibraryOperation($event)"
       (uploadRequest)="libraryUploader.start($event.uploads)"
       (uploadCancel)="libraryUploader.cancel($event.id)"
@@ -634,7 +644,17 @@ export class FileManagerDemoComponent {
         enabled: sel => sel.length === 1 && sel[0].type === 'file' },
       { key: 'export-dxf', label: 'Export DXF', iconKey: 'export', placement: 'both',
         enabled: sel => sel.length > 0 && sel.every(n => n.type === 'file') },
+      // The second argument is the open folder: a read-only one disables this, as it does the built-in Upload.
+      { key: 'upload-here', label: 'Upload here', placement: 'toolbar',
+        enabled: (sel, context) => context.allows('upload') },
     ];
+
+    // The tree starts at 240 px; a divider move writes the new px back.
+    libraryTreeSize = signal<number | string | null>(240);
+
+    // A refused name stays in its editor when the user only clicks away or leaves the window.
+    libraryRenameOnLeave: FileManagerRenameOnLeave = ({ refusal, cause }) =>
+      refusal !== null && (cause === 'blur' || cause === 'window') ? 'keep' : 'commit';
 
     // A query-only href resolves against the page; folders get no link.
     libraryHref: FileManagerHrefResolver = node => node.type === 'file' ? '?drawing=' + node.id : null;

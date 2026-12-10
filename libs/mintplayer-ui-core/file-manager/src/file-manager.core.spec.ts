@@ -61,7 +61,11 @@ function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement):
       el('input', b(view.search)),
       el('div', b(view.viewToggle), el('button', b(view.listToggle)), el('button', b(view.iconsToggle))),
     ),
-    el('nav', b(view.breadcrumb), ...view.crumbs.map((c) => el('span', b(view.crumbItem), el('button', b(c.bag), c.label)))),
+    el(
+      'div',
+      b(view.breadcrumb),
+      el('nav', b({ 'aria-label': view.breadcrumbLabel }), el('ol', b({ class: 'breadcrumb' }), ...view.crumbs.map((c) => el('li', b({ class: 'breadcrumb-item' }), el('button', b(c.bag), c.label))))),
+    ),
     el('div', b(view.contentPane), el('div', b(view.contentBody), content), el('div', b(view.overlay), view.dropText)),
     view.menu ? el('ul', b(view.menu.list), ...view.menu.items.map((i) => el('li', b(i.li), i.button ? el('button', b(i.button), i.label) : null))) : null,
   ].filter((n): n is HTMLElement => !!n);
@@ -298,8 +302,10 @@ describe('fileManagerCore context menu', () => {
     expect(h.state().contextMenu).toBeNull();
     h.key(h.card('a'), 'ContextMenu');
     h.render();
+    // The icons view renames through the prompt (#481 D6).
     h.click(h.q('.context-menu [data-fm-command="rename"]'));
-    expect(h.state().renameTarget).toBe('a');
+    expect(h.state().renameTarget).toBeNull();
+    expect(dialogResolver).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'prompt', intent: 'rename', nodeId: 'a' }));
     h.key(h.card('a'), 'ContextMenu');
     document.body.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     expect(h.state().contextMenu).toBeNull();

@@ -2,12 +2,15 @@ import { Announcer } from '@mintplayer/ui-core/announce';
 import { defineCore, type CoreApi, type ModelBinding } from '@mintplayer/ui-core/component';
 import type { RowEventDetail, SortColumn } from '@mintplayer/ui-core/datatable';
 import { DragGesture, type Point } from '@mintplayer/ui-core/drag';
+import { placeBeside, trackBeside } from '@mintplayer/ui-core/overlay';
 import { rovingTarget } from '@mintplayer/ui-core/roving';
+import type { SplitterResizeEventDetail } from '@mintplayer/ui-core/splitter';
 import type { TreeNode } from '@mintplayer/ui-core/tree';
 import type { TreeChildrenLoader, TreeNodeSelectEventDetail } from '@mintplayer/ui-core/treeview';
 import {
   acceptsFile,
   connectFileManager,
+  customCommandContext,
   fileManagerColumns,
   folderEntries,
   folderTree,
@@ -40,6 +43,8 @@ import {
   type FileManagerIncomingName,
   type FileManagerMessages,
   type FileManagerNameComparison,
+  type FileManagerRenameLeaveCause,
+  type FileManagerRenameOnLeave,
   type FileManagerSearchScope,
   type FileManagerSelectionEventDetail,
   type FileManagerSelectionMode,
@@ -123,6 +128,13 @@ export interface FileManagerInputs {
   hrefFor?: FileManagerHrefResolver | null;
   /** `'all'` searches the open folder and everything below it. Default `'folder'`. */
   searchScope?: FileManagerSearchScope;
+  /** What a rename that ends without Enter or Escape does (#481 D5). Unset: a valid name commits, a refused one gives up. */
+  renameOnLeave?: FileManagerRenameOnLeave | null;
+  /**
+   * The tree's width: a number is px, a string any CSS length or percentage; null splits evenly (#481 D7).
+   * Two-way: a divider moved by drag or keys writes back the tree's px.
+   */
+  treeSize?: number | string | null;
 }
 
 export interface FileManagerState {
@@ -137,6 +149,13 @@ export interface FileManagerState {
   sortColumns: readonly SortColumn[];
   iconFocusId: string | null;
   renameTarget: string | null;
+  /** The name the editor refused, while its message shows (#481 D5). */
+  renameRefused: string | null;
+  /** The editor's text, so a re-render writes back what was typed. */
+  renameValue: string | null;
+  /** The side of the editor the message landed on. */
+  renameSide: 'top' | 'bottom';
+  treeSize: number | string | null;
   dropActive: boolean;
   contextMenu: { readonly x: number; readonly y: number; readonly targetId: string } | null;
   touchMode: boolean;
@@ -193,6 +212,10 @@ export interface FileManagerTemplateView extends FileManagerView {
   readonly onTreeSelect: (detail: TreeNodeSelectEventDetail) => void;
   readonly onRowDblClick: (detail: RowEventDetail) => void;
   readonly onRowContextMenu: (detail: RowEventDetail) => void;
+  /** The tree panel's `initialSize` (#481 D7). */
+  readonly treeSize: number | string | null;
+  /** The splitter's `resizeEnd`: writes the tree's px back to `treeSize`. */
+  readonly onSplitterResizeEnd: (detail: SplitterResizeEventDetail) => void;
 }
 
 type Api = CoreApi<FileManagerInputs, FileManagerState, FileManagerEvents>;
@@ -207,6 +230,7 @@ interface Engine {
   contextMenuAt(nodeId: string, x: number, y: number): void;
   closeFolders(): void;
   announce(text: string, assertive?: boolean): void;
+  endRename(cause: FileManagerRenameLeaveCause): void;
 }
 
 const engines = new WeakMap<HTMLElement, Engine>();
@@ -272,6 +296,8 @@ const TOUCH_HOLD_MS = 600;
 const DRAG_THRESHOLD = 4;
 const AUTO_SCROLL_EDGE = 32;
 const SEARCH_ANNOUNCE_MS = 500;
+/** Between the rename editor and its message: Bootstrap's popover arrow height. */
+const MESSAGE_GAP = 8;
 /** A row or card a drag to move starts from. */
 const PRESSABLE = '.icon-card[data-node-id], tbody tr[data-row-key]';
 /** What a move can drop on: a folder row, tree item or card, or a crumb (S3). */
@@ -345,6 +371,9 @@ function attachFileManager(api: Api): () => void {
 
   const setExpanded = (ids: readonly string[]) => api.setState({ expandedTreeIds: ids });
 
+  /** Counts navigations: a focus wait belongs to the one that started it (#481 D1). */
+  let navigations = 0;
+
   // The search query survives a navigation (#479 Q7): with the scope 'all' it then searches below the new folder.
   const navigateTo = (folderId: string | null) => {
     if (folderId !== null) {
@@ -356,8 +385,10 @@ function attachFileManager(api: Api): () => void {
       setExpanded([...expanded, ...path.filter((id) => !expanded.includes(id))]);
     }
     if (state().currentFolderId === folderId) return;
+    navigations++;
+    endRename('navigate');
     const hadSelection = state().selectedIds.length > 0;
-    api.setState({ currentFolderId: folderId, selectedIds: [], renameTarget: null, iconFocusId: null });
+    api.setState({ currentFolderId: folderId, selectedIds: [], renameTarget: null, renameRefused: null, iconFocusId: null });
     api.emit('navigate', { folderId });
     // Selection is per folder: report the implicit clear like any other change.
     if (hadSelection) {
@@ -365,9 +396,46 @@ function attachFileManager(api: Api): () => void {
     }
   };
 
+  /**
+   * Focus into a folder opened from the content (#481 D1): the entry `entryId`
+   * (by default its first), by key, once the front has rendered that folder
+   * (`data-fm-folder` on the pane), so a row of the old folder is never taken.
+   * An empty folder, or an entry the virtual window has not rendered, focuses
+   * the pane. A newer navigation, or a folder the consumer opens, ends the wait.
+   */
+  const focusInto = (folderId: string | null, entryId?: string) => {
+    const ticket = navigations;
+    const pane = `[data-fm-content][data-fm-folder="${cssString(folderId ?? '')}"]`;
+    const attempt = (left: number): void => {
+      if (disposed || ticket !== navigations || state().currentFolderId !== folderId) return;
+      const id = entryId ?? entries()[0]?.id;
+      const paneEl = host.querySelector<HTMLElement>(pane);
+      const entry =
+        id === undefined || !paneEl
+          ? null
+          : paneEl.querySelector<HTMLElement>(state().viewMode === 'list' ? `tr[data-row-key="${cssString(id)}"]` : `.icon-card[data-node-id="${cssString(id)}"]`);
+      const target = entry ?? (paneEl && (id === undefined || left === 0) ? paneEl : null);
+      if (target) target.focus();
+      else if (left > 0 && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => attempt(left - 1));
+    };
+    attempt(6);
+  };
+
+  /** Opens a node from the content: a folder takes focus with it (#481 D1), a file is the consumer's. */
   const activate = (node: FileSystemNode) => {
-    if (node.type === 'folder') navigateTo(node.id);
-    else api.emit('nodeOpen', { node });
+    if (node.type !== 'folder') return api.emit('nodeOpen', { node });
+    navigateTo(node.id);
+    focusInto(node.id);
+  };
+
+  /** Alt+↑ (#481 D1, Q6): the parent folder, as its crumb opens it, with focus on the folder it came out of. */
+  const goUp = (): boolean => {
+    const current = state().currentFolderId;
+    const folder = current === null ? undefined : nodeById(current);
+    if (!folder) return false;
+    navigateTo(folder.parentId);
+    focusInto(folder.parentId, folder.id);
+    return true;
   };
 
   const loadTree = async (parentId: string): Promise<TreeNode[]> => {
@@ -384,59 +452,179 @@ function attachFileManager(api: Api): () => void {
 
   const announce = (text: string, loud = false) => (loud ? assertive : polite).announce(text);
 
+  // The browser prompt shows a refusal's reason above its label (#481 D4).
   const dialog = (request: Parameters<DialogResolver>[0]): Promise<string | boolean | null> => {
     const resolver = inputs().dialogResolver;
     if (resolver) return resolver(request);
-    return Promise.resolve(request.kind === 'confirm' ? !!win?.confirm(request.message) : (win?.prompt(request.label, request.defaultValue ?? '') ?? null));
+    if (request.kind === 'confirm') return Promise.resolve(!!win?.confirm(request.message));
+    const text = request.error ? `${request.error}\n\n${request.label}` : request.label;
+    return Promise.resolve(win?.prompt(text, request.defaultValue ?? '') ?? null);
   };
+
+  /** Whether `name` is refused for `node`: a sibling has it (#479 Q3). The node's own name in another case is a rename. */
+  const refusedName = (node: FileSystemNode, name: string) =>
+    !!name && name !== node.name && childrenOf(node.parentId).some((n) => n.id !== node.id && clash({ name, type: node.type }, n));
 
   // ─── Commands ─────────────────────────────────────────────────────────────
 
-  /** A name a sibling has is refused (#479 Q3), announced, and asked again with that name. */
-  const promptNewFolder = async (defaultValue?: string): Promise<void> => {
+  /** A name a sibling has is refused (#479 Q3) and asked again with that name and the reason (#481 D4). */
+  const promptNewFolder = async (defaultValue?: string, error?: string): Promise<void> => {
     const parentId = state().currentFolderId;
     if (!opEnabledIn(allow(), 'newFolder', nodeById(parentId))) return;
     const m = messages();
-    const answer = await dialog({ kind: 'prompt', intent: 'new-folder', label: m.folderNamePrompt, defaultValue: defaultValue ?? m.defaultNewFolderName });
+    const answer = await dialog({ kind: 'prompt', intent: 'new-folder', label: m.folderNamePrompt, defaultValue: defaultValue ?? m.defaultNewFolderName, ...(error ? { error } : {}) });
     const name = typeof answer === 'string' ? answer.trim() : '';
     if (!name || disposed) return;
-    if (childrenOf(parentId).some((n) => clash({ name, type: 'folder' }, n))) {
-      announce(m.nameTaken(name), true);
-      return promptNewFolder(name);
-    }
+    if (childrenOf(parentId).some((n) => clash({ name, type: 'folder' }, n))) return promptNewFolder(name, m.nameTaken(name));
     announce(m.announceNewFolder(name));
     api.emit('operation', { kind: 'new-folder', parentId, name });
+  };
+
+  /** Rename in the icons view, where a card has no room for an editor: through the prompt (#481 D6). */
+  const promptRename = async (id: string, defaultValue?: string, error?: string): Promise<void> => {
+    const node = nodeById(id);
+    if (!node) return;
+    const m = messages();
+    const answer = await dialog({ kind: 'prompt', intent: 'rename', nodeId: id, label: m.renameLabel(node.name), defaultValue: defaultValue ?? node.name, ...(error ? { error } : {}) });
+    const name = typeof answer === 'string' ? answer.trim() : '';
+    const current = nodeById(id);
+    if (!name || disposed || !current || name === current.name) return;
+    if (refusedName(current, name)) return promptRename(id, name, m.nameTaken(name));
+    announce(m.announceRenamed(current.name, name));
+    api.emit('operation', { kind: 'rename', nodeId: id, previousName: current.name, newName: name });
+  };
+
+  // ─── The rename editor (#479 Q3, #481 D5) ─────────────────────────────────
+
+  /** Counts edits: a decision deferred to the next task belongs to the edit that asked for it. */
+  let edits = 0;
+  /** The editor has had focus: from now on its absence means the virtual window dropped its row. */
+  let editorSeen = false;
+  let editorWatch: MutationObserver | null = null;
+  let untrackMessage: (() => void) | null = null;
+
+  const editorOf = (id: string) => host.querySelector<HTMLInputElement>(`.rename-input[data-fm-rename="${cssString(id)}"]`);
+  /** The rename message's popover panel, in the body host: the node the editor's `aria-errormessage` names. */
+  const messageOf = (id: string): HTMLElement | null => {
+    const messageId = editorOf(id)?.getAttribute('aria-errormessage');
+    return messageId ? doc.getElementById(messageId) : null;
+  };
+
+  const hideMessage = () => {
+    untrackMessage?.();
+    untrackMessage = null;
+  };
+
+  /** Places the message under the editor (above it where it does not fit) and keeps it there, once both are rendered. */
+  const showMessage = (id: string) => {
+    hideMessage();
+    const attempt = (left: number): void => {
+      if (disposed || state().renameTarget !== id || state().renameRefused === null) return;
+      const panel = messageOf(id);
+      if (!panel) {
+        if (left > 0 && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => attempt(left - 1));
+        return;
+      }
+      const place = () => {
+        const editor = editorOf(id);
+        const current = messageOf(id);
+        if (!editor || !current) return;
+        const side = placeBeside(editor, current, 'bottom', MESSAGE_GAP) === 'top' ? 'top' : 'bottom';
+        if (side !== state().renameSide) api.setState({ renameSide: side });
+      };
+      place();
+      untrackMessage = trackBeside(panel, place);
+    };
+    attempt(6);
+  };
+
+  /** Stops the edit: the editor and its message close. */
+  const closeEdit = () => {
+    editorWatch?.disconnect();
+    editorWatch = null;
+    hideMessage();
+    if (state().renameTarget !== null || state().renameRefused !== null) api.setState({ renameTarget: null, renameRefused: null, renameValue: null });
+  };
+
+  const commitEdit = (node: FileSystemNode | undefined, name: string) => {
+    closeEdit();
+    if (!node || !name || name === node.name) return;
+    announce(messages().announceRenamed(node.name, name));
+    api.emit('operation', { kind: 'rename', nodeId: node.id, previousName: node.name, newName: name });
+  };
+
+  /**
+   * An edit ends without Enter or Escape (#481 D5). `renameOnLeave` decides;
+   * `'keep'` holds only where the editor can stay ('blur', 'window'), and
+   * `'commit'` never renames to a refused name. A refused name that is given up
+   * is reported, and announced, as the editor that showed it is gone.
+   */
+  const endRename = (cause: FileManagerRenameLeaveCause): void => {
+    const id = state().renameTarget;
+    if (id === null || disposed) return;
+    const node = nodeById(id);
+    if (!node) return closeEdit();
+    const name = (editorOf(id)?.value ?? state().renameValue ?? node.name).trim();
+    const refused = refusedName(node, name);
+    const asked = inputs().renameOnLeave?.({ node, name, refusal: refused ? 'name-taken' : null, cause });
+    const keepable = cause === 'blur' || cause === 'window';
+    const answer = asked === 'commit' || asked === 'give-up' || (asked === 'keep' && keepable) ? asked : refused ? 'give-up' : 'commit';
+    if (answer === 'keep') {
+      if (refused && state().renameRefused !== name) {
+        api.setState({ renameRefused: name, renameValue: name });
+        showMessage(id);
+      }
+      return;
+    }
+    if (answer === 'commit' && !refused) return commitEdit(node, name);
+    closeEdit();
+    if (!refused) return;
+    const message = messages().nameTaken(name);
+    api.emit('errorReported', { kind: 'name-taken', nodeId: id, name, message });
+    announce(message, true);
+  };
+
+  /** Watches for the editor's row leaving the virtual window: the `'scroll'` end of an edit. */
+  const watchEditor = (id: string) => {
+    editorWatch?.disconnect();
+    editorWatch = null;
+    if (typeof MutationObserver === 'undefined') return;
+    editorWatch = new MutationObserver(() => {
+      if (state().renameTarget === id && editorSeen && !editorOf(id)) endRename('scroll');
+    });
+    editorWatch.observe(host, { childList: true, subtree: true });
   };
 
   const beginRename = () => {
     const [id] = state().selectedIds;
     if (state().selectedIds.length !== 1 || !opEnabledOnAll(allow(), 'rename', selectedNodes())) return;
-    api.setState({ renameTarget: id });
-    whenRendered('.rename-input', (input) => {
+    if (state().viewMode === 'icons') return void promptRename(id);
+    if (state().renameTarget === id) return;
+    endRename('rename');
+    edits++;
+    editorSeen = false;
+    api.setState({ renameTarget: id, renameRefused: null, renameValue: null });
+    watchEditor(id);
+    const edit = edits;
+    // Once: a frame-late retry must not pull focus back into an editor the user already left.
+    whenRendered(`.rename-input[data-fm-rename="${cssString(id)}"]`, (input) => {
+      if (edit !== edits || editorSeen || state().renameTarget !== id) return;
       input.focus();
       (input as HTMLInputElement).select();
     });
   };
 
-  /**
-   * A sibling's name is refused (#479 Q3) and announced: Enter keeps the
-   * editor open to try again, leaving it gives the rename up. The node's own
-   * name in another case is a rename.
-   */
-  const commitRename = (id: string, value: string, fromEnter: boolean) => {
+  /** Enter: a refused name keeps the editor open, saying why in its message (#481 D5); anything else renames. */
+  const commitRename = (id: string, value: string) => {
     if (state().renameTarget !== id) return;
     const node = nodeById(id);
     const name = value.trim();
-    const changed = !!node && !!name && name !== node.name;
-    if (changed && childrenOf(node.parentId).some((n) => n.id !== id && clash({ name, type: node.type }, n))) {
-      announce(messages().nameTaken(name), true);
-      if (!fromEnter) api.setState({ renameTarget: null });
+    if (node && refusedName(node, name)) {
+      api.setState({ renameRefused: name, renameValue: value });
+      showMessage(id);
       return;
     }
-    api.setState({ renameTarget: null });
-    if (!changed) return;
-    announce(messages().announceRenamed(node.name, name));
-    api.emit('operation', { kind: 'rename', nodeId: id, previousName: node.name, newName: name });
+    commitEdit(node, name);
   };
 
   const deleteSelection = async () => {
@@ -585,13 +773,15 @@ function attachFileManager(api: Api): () => void {
     const command = (inputs().commands ?? []).find((c) => c.key === key);
     if (!command) return;
     const nodes = selectedNodes().filter((n): n is FileSystemNode => !!n);
-    if (command.enabled && !command.enabled(nodes)) return;
-    api.emit('command', { key, nodes, folderId: state().currentFolderId });
+    const folderId = state().currentFolderId;
+    if (command.enabled && !command.enabled(nodes, customCommandContext(allow(), allNodes(), folderId))) return;
+    api.emit('command', { key, nodes, folderId });
   };
 
   const setViewMode = (next: FileManagerViewMode) => {
     if (state().viewMode === next) return;
-    api.setState({ viewMode: next, renameTarget: null });
+    endRename('view');
+    api.setState({ viewMode: next, renameTarget: null, renameRefused: null });
   };
 
   // ─── Uploads panel ────────────────────────────────────────────────────────
@@ -737,6 +927,11 @@ function attachFileManager(api: Api): () => void {
     const key = ev.key.toLowerCase();
     const selected = state().selectedIds;
     const card = origin.closest<HTMLElement>('.icon-card');
+    // Up a folder (#481 Q6); at the root the key is left alone.
+    if (ev.key === 'ArrowUp' && ev.altKey && !ctrl && !ev.shiftKey) {
+      if (goUp()) ev.preventDefault();
+      return;
+    }
     if (ev.key === 'Enter') {
       // Same as a double click. It acts on the focused card or row, not on a stale selection.
       // preventDefault also keeps a linked card from following its href.
@@ -816,7 +1011,8 @@ function attachFileManager(api: Api): () => void {
       if ((command as HTMLButtonElement).disabled) return;
       const inMenu = !!command.closest('.context-menu');
       const builtIn = command.dataset['fmCommand'];
-      if (inMenu) closeMenu(builtIn !== 'rename');
+      // The list's editor takes focus; the icons view's prompt (#481 D6) gives it back to the card.
+      if (inMenu) closeMenu(builtIn !== 'rename' || state().viewMode === 'icons');
       if (builtIn) run(builtIn);
       else runCustom(command.dataset['fmCustom']!);
       return;
@@ -867,14 +1063,19 @@ function attachFileManager(api: Api): () => void {
     const origin = ev.target as HTMLElement;
     const rename = origin.closest<HTMLInputElement>('.rename-input');
     if (rename) {
-      // The editor owns every key: Delete deletes a character, Ctrl+C copies text.
+      // The editor owns every key: Delete deletes a character, Ctrl+C copies text, Alt+↑ moves the caret.
+      const id = rename.dataset['fmRename']!;
       if (ev.key === 'Enter') {
         ev.preventDefault();
-        commitRename(rename.dataset['fmRename']!, rename.value, true);
+        commitRename(id, rename.value);
       } else if (ev.key === 'Escape') {
         ev.preventDefault();
-        api.setState({ renameTarget: null });
+        closeEdit();
+      } else {
+        return;
       }
+      // A finished edit gives focus back to its row, not to the page (#481 D9).
+      if (state().renameTarget === null && doc.activeElement === rename) whenRendered(`tr[data-row-key="${cssString(id)}"]`, (row) => row.focus());
       return;
     }
     const item = origin.closest<HTMLElement>('.context-menu .menu-item');
@@ -884,16 +1085,41 @@ function attachFileManager(api: Api): () => void {
   };
 
   const onFocusIn = (ev: FocusEvent) => {
-    const id = (ev.target as Element).closest<HTMLElement>('.icon-card')?.dataset['nodeId'];
+    const target = ev.target as Element;
+    if (target.closest?.('.rename-input')?.getAttribute('data-fm-rename') === state().renameTarget) editorSeen = true;
+    const id = target.closest<HTMLElement>('.icon-card')?.dataset['nodeId'];
     if (id !== undefined && id !== state().iconFocusId) api.setState({ iconFocusId: id });
   };
 
+  /**
+   * Focus leaving the editor (#481 D5), decided on the next task: focus that
+   * moved within the page is `'blur'`; a window or tab that lost focus leaves
+   * the editor the active element of a document without focus, `'window'`.
+   * Focus that came back ends nothing, and an editor the front removed is the
+   * `'scroll'` watch's.
+   */
   const onFocusOut = (ev: FocusEvent) => {
-    const rename = (ev.target as Element).closest<HTMLInputElement>('.rename-input');
-    if (rename) commitRename(rename.dataset['fmRename']!, rename.value, false);
+    const id = (ev.target as Element).closest?.<HTMLInputElement>('.rename-input')?.dataset['fmRename'];
+    if (id === undefined || state().renameTarget !== id) return;
+    const edit = edits;
+    setTimeout(() => {
+      const editor = editorOf(id);
+      if (disposed || edit !== edits || state().renameTarget !== id || !editor) return;
+      const here = doc.hasFocus();
+      if (here && doc.activeElement === editor) return;
+      endRename(here ? 'blur' : 'window');
+    }, 0);
   };
 
   const onInput = (ev: Event) => {
+    const rename = (ev.target as Element).closest<HTMLInputElement>('.rename-input');
+    if (rename) {
+      // The next edit clears the refusal (#481 D5); the text is kept so a re-render writes back what was typed.
+      editorSeen = true;
+      if (rename.dataset['fmRename'] === state().renameTarget) api.setState({ renameValue: rename.value, renameRefused: null });
+      if (state().renameRefused === null) hideMessage();
+      return;
+    }
     const search = (ev.target as Element).closest<HTMLInputElement>('[data-fm-search]');
     if (!search) return;
     api.setState({ searchQuery: search.value });
@@ -1214,6 +1440,15 @@ function attachFileManager(api: Api): () => void {
     if (press && (press.held || press.moving) && ev.cancelable) ev.preventDefault();
   };
 
+  // A press on the rename message (in the body host, outside the host) keeps focus in the editor (#481 D5):
+  // focus moves with mousedown's default action.
+  const onMessagePress = (ev: MouseEvent) => {
+    const id = state().renameTarget;
+    const panel = id === null || state().renameRefused === null ? null : messageOf(id);
+    if (panel && ev.target instanceof Node && panel.contains(ev.target)) ev.preventDefault();
+  };
+  doc.addEventListener('mousedown', onMessagePress, true);
+
   const listeners: [string, EventListener, boolean?][] = [
     ['click', onClick as EventListener],
     ['click', onClickCapture as EventListener, true],
@@ -1239,11 +1474,15 @@ function attachFileManager(api: Api): () => void {
   const coarse = win?.matchMedia?.('(pointer: coarse)').matches ?? false;
   if (coarse) api.setState({ touchMode: true });
 
-  engines.set(host, { setSelection, setExpanded, navigateTo, loadTree, activate, contextMenuAt, closeFolders, announce });
+  engines.set(host, { setSelection, setExpanded, navigateTo, loadTree, activate, contextMenuAt, closeFolders, announce, endRename });
 
   return () => {
+    // An open edit is lost, as before: nothing is asked or emitted on the way out (#481 D5).
     disposed = true;
     engines.delete(host);
+    editorWatch?.disconnect();
+    hideMessage();
+    doc.removeEventListener('mousedown', onMessagePress, true);
     listeners.forEach(([type, fn, capture]) => host.removeEventListener(type, fn, capture ?? false));
     host.removeEventListener('touchmove', onTouchMove as EventListener);
     menuCleanup?.();
@@ -1285,6 +1524,10 @@ export const fileManagerCore = defineCore<
     sortColumns: inputs.sortColumns ?? [],
     iconFocusId: null,
     renameTarget: null,
+    renameRefused: null,
+    renameValue: null,
+    renameSide: 'bottom',
+    treeSize: inputs.treeSize ?? null,
     dropActive: false,
     contextMenu: null,
     touchMode: false,
@@ -1318,6 +1561,9 @@ export const fileManagerCore = defineCore<
       iconResolver: inputs.iconResolver,
       clipboard: state.clipboard,
       renameTarget: state.renameTarget,
+      renameRefused: state.renameRefused,
+      renameValue: state.renameValue,
+      renameSide: state.renameSide,
       iconFocusId: state.iconFocusId,
       pending: state.pending,
       dropActive: state.dropActive,
@@ -1361,6 +1607,12 @@ export const fileManagerCore = defineCore<
           ev.preventDefault();
           engine()?.contextMenuAt(detail.rowKey, ev.clientX, ev.clientY);
         },
+        treeSize: state.treeSize,
+        // A drag or a divider key: the tree's px, the width the user chose last (#481 D7). A window resize writes nothing.
+        onSplitterResizeEnd: (detail) => {
+          const px = Math.round(detail.sizes[0] ?? NaN);
+          if (Number.isFinite(px) && px !== api()?.state().treeSize) api()?.setState({ treeSize: px });
+        },
       },
     };
   },
@@ -1375,7 +1627,8 @@ export const fileManagerCore = defineCore<
       if (kept.length !== state.selectedIds.length) engineOf(api)?.setSelection(kept);
     }
     if (inputs.currentFolderId !== prev.currentFolderId && inputs.currentFolderId !== state.currentFolderId) {
-      api.setState({ currentFolderId: inputs.currentFolderId ?? null, selectedIds: [], renameTarget: null });
+      engineOf(api)?.endRename('navigate');
+      api.setState({ currentFolderId: inputs.currentFolderId ?? null, selectedIds: [], renameTarget: null, renameRefused: null });
     }
     const m = parseFileManagerSelectionMode(inputs.selectionMode);
     if (inputs.selectedIds !== prev.selectedIds && inputs.selectedIds !== state.selectedIds) {
@@ -1383,7 +1636,12 @@ export const fileManagerCore = defineCore<
     } else if (m === 'none' && state.selectedIds.length > 0) {
       engineOf(api)?.setSelection([]);
     }
-    if (inputs.viewMode !== prev.viewMode) api.setState({ viewMode: parseFileManagerViewMode(inputs.viewMode) });
+    if (inputs.viewMode !== prev.viewMode) {
+      const viewMode = parseFileManagerViewMode(inputs.viewMode);
+      if (viewMode === 'icons' && state.viewMode !== 'icons') engineOf(api)?.endRename('view');
+      api.setState({ viewMode });
+    }
+    if (inputs.treeSize !== prev.treeSize && inputs.treeSize !== state.treeSize) api.setState({ treeSize: inputs.treeSize ?? null });
     if (inputs.uploads !== prev.uploads && inputs.uploads !== state.uploads) api.setState({ uploads: inputs.uploads ?? [] });
     if (inputs.pending !== prev.pending && inputs.pending !== state.pending) api.setState({ pending: inputs.pending ?? {} });
     if (inputs.sortColumns !== prev.sortColumns && inputs.sortColumns !== state.sortColumns) api.setState({ sortColumns: inputs.sortColumns ?? [] });
