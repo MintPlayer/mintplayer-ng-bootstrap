@@ -2,7 +2,8 @@
 
 PRD: [file-manager-gaps-481.md](./file-manager-gaps-481.md)
 
-Status: **Draft, 2026-12-10. S1–S5 run; M0 next.** Branch `fix/481-file-manager-gaps`, from `master` 49dad2c7c.
+Status: **Accepted, 2026-12-10. S1–S5 run; M0 done (PRD §8, §9 T1–T4); M1 next.** Branch
+`fix/481-file-manager-gaps`, from `master` 49dad2c7c.
 - The PRD comes from three read-only investigations of the source and five spikes in the browser (PRD §2.3).
 - One PR here. Mercator's adoption is part of MintPlayer.Spark#819, after the release (PRD §10).
 - **Left for the owner's devices:** S5's speech check with NVDA and VoiceOver.
@@ -15,12 +16,12 @@ Status: **Draft, 2026-12-10. S1–S5 run; M0 next.** Branch `fix/481-file-manage
 | Milestone | Scope |
 |---|---|
 | S1–S5 | Spikes (below) |
-| M0 | The owner answers Q1–Q10 with the spike results, and confirms or changes D1–D10 |
-| M1 | Specs written and recorded red |
-| M2 | Focus after opening a folder (D1, and Alt+↑ with Q6); React keeps its `v-html` nodes (D10) |
-| M3 | One breadcrumb separator (D2), and `bs-breadcrumb`'s silent divider (Q9) |
+| M0 | Done: the owner answered Q1–Q10 and set the test rules T1–T4 (PRD §8, §9) |
+| M1 | Specs written, each recorded red on master for its recorded reason (T1) |
+| M2 | Focus after opening a folder and Alt+↑ (D1); React keeps its `v-html` nodes (D10) |
+| M3 | One breadcrumb separator (D2), and every breadcrumb divider silent (Q9) |
 | M4 | Owned classes: the conformance spec, the code snippet, the hierarchy chart (D3) |
-| M5 | Refused names: the prompt's `error`, the rename editor, rename in the icons view (D4–D6) |
+| M5 | Refused names: the prompt's `error`, the rename message (the popover panel), `renameOnLeave`, rename in the icons view (D4–D6) |
 | M6 | The tree's width: the splitter panel's `initialSize`, the file manager's `treeSize` (D7) |
 | M7 | The custom command's context (D8) |
 | M8 | Demos (PRD §7) and docs: the file manager's and the splitter's READMEs, the ng demo's keymap |
@@ -121,21 +122,30 @@ one note in `docs/prd/spikes/issue-481/`, and its result is folded into the PRD.
 ## Milestones
 
 ### M0: the owner's answers
-- With the spike notes, the owner answers Q1–Q10 (PRD §8). The answers go into PRD §8, and the decisions they
-  change are rewritten. The issue comment of 2026-12-10 already backs Q4 and Q7.
+- **Done 2026-12-10,** in a grilling session. The answers are in PRD §8 and the test rules in PRD §9 (T1–T4).
+  The decisions they changed are rewritten: D2's divider, D5's message and `renameOnLeave`, D7's clamp, and the
+  non-goal Q8.
+- **Decided while writing it up, not asked in the session:** the popover panel's colour input is `tone`
+  (D5). A panel input is used, not a class passed through the fronts, because the panel renders in a body
+  host, outside the file manager's sheet.
 
 ### M1: specs, red
-- The specs in PRD §9, in `file-manager.core.library.spec.ts`, the splitter's spec, a new
-  `_conformance/owned-bootstrap-classes.spec.ts` and `tools/e2e-shared/file-manager-suites.ts`.
-- Record them red with one targeted run each. From the lib folder:
-  `npx vitest run --config vite.config.mts <file>`.
+- The specs in PRD §9: `file-manager.core.library.spec.ts`, the splitter's, the breadcrumb's and the
+  popover's specs, a new `_conformance/owned-bootstrap-classes.spec.ts`, the compiler's `templates.spec.ts`,
+  four React behaviour specs (T4), and the e2e suites.
+- **Red for the recorded reason (T1):** each test fails on master, and the failure message names the
+  defect. For example, focus on `BODY`, `::before` = "/", the "Copied!" notice at 0 × 0, a new SVG node after a
+  re-render, or a ratio of about 1.8. A test that fails for another reason (a missing selector, a timeout) does
+  not count.
+- Record them red with one targeted run each: from the lib folder,
+  `npx vitest run --config vite.config.mts <file>`; the e2e with `--grep` on the new tests, in Chromium.
 
 ### M2: focus after opening (D1)
 - `file-manager.core.ts`: `activate` from the content asks for focus by key, through `whenRendered`; a newer
   navigation supersedes the wait; an empty folder focuses the pane.
 - `file-manager.ts`: the content pane's bag (`role`, `aria-label`, `tabindex`).
-- The stale "1 row selected" after opening a folder (S1): find its source and clear it.
-- With Q6: Alt+↑ in `contentKeydown`.
+- Alt+↑ in `contentKeydown`: the same path as a click on the parent crumb, skipped in the editor,
+  `preventDefault` only when it acts.
 - D10: the React emitter's `v-html` helper (`emit-react.mjs`, the React runtime, `templates.spec.ts`), then
   `compile-components`.
 
@@ -144,8 +154,9 @@ one note in `docs/prd/spikes/issue-481/`, and its result is folded into the PRD.
 - `file-manager.ts`: the crumb bags (`active` on the current item, `aria-current` gone from its button), with no
   separator bag.
 - `file-manager.component.ts`: `breadcrumb` leaves `bootstrap`.
-- `styles/file-manager.scoped.scss`: the divider with its alternative text, and the bar's layout.
-- With Q9: the breadcrumb's own sheet sets `--bs-breadcrumb-divider: "/" / ""` on its root.
+- `styles/file-manager.scoped.scss`: `--bs-breadcrumb-divider: "›"` (the glyph only) and the bar's layout.
+- Q9: the breadcrumb's own sheet repeats the divider rule as `content: var(--bs-breadcrumb-divider, "/") / ""`,
+  never setting the variable on its root. Its README says the variable takes the glyph only.
 - The Lit emitter imports a composed entry once.
 - Rerun `compile-components`, and `cem --skip-nx-cache` for the Lit front.
 
@@ -155,19 +166,32 @@ one note in `docs/prd/spikes/issue-481/`, and its result is folded into the PRD.
 - The hierarchy chart's `.hierarchy-path`: its bag, its sheet, its specs.
 
 ### M5: refused names (D4–D6)
-- `file-manager.ts`: `error?` and the `rename` intent in `FileManagerDialogRequest`; `errorFeedback` on the
-  editor.
-- `file-manager.core.ts`: the prompt's second ask with `error`; the browser prompt's text; the refused Enter's
-  message, and clearing it; leaving the editor emits `errorReported`; F2 in the icons view goes through the
-  prompt.
-- `templates/file-manager.view.vue`: the message node, a manual popover (Q10), placed under the editor by the
-  core and kept there while the list scrolls.
-- `styles/file-manager.scoped.scss`: `.rename-error` in the danger "subtle" colours. No `forms` part.
+- **The popover group first:** the panel's `dialog` and `tone` inputs (manifest, `connectPopoverPanel`, its
+  sheet's danger variables), and its aria spec proving `[bsPopover]` unchanged.
+- `file-manager.ts`:
+  - `error?` and the `rename` intent in `FileManagerDialogRequest`;
+  - the `control` half of `errorFeedback` on the editor;
+  - `renameOnLeave` and its context type;
+  - `kind: 'name-taken'` in `FileManagerErrorEventDetail`.
+- `file-manager.core.ts`:
+  - the prompt's second ask with `error`, and the browser prompt's text;
+  - the refused Enter's message, and clearing it;
+  - `renameOnLeave` on each of the six causes, with the `'keep'` and `'commit'` fallbacks and the default
+    report;
+  - the message placed with `placeBeside` / `trackBeside` and closed on every end of an edit;
+  - F2, the toolbar and the menu in the icons view going through the prompt.
+- **Measure first:** in three engines, which signal tells `'window'` from `'blur'` inside the `focusout`
+  handler (`document.hasFocus()`, or the editor still `activeElement` on the next task). Record the result
+  in the PRD.
+- `templates/file-manager.view.vue`: `mp-popover-panel` in the body teleport, with the message as its body.
+- No `forms` and no `popover` in the file manager's manifest; the popover group installs its own part.
 
 ### M6: the tree's width (D7)
-- The splitter: `initialSize` in `splitter.ts` (the type, the pane's bag and style, its own
-  `data-initial-size`, never read as a limit), `splitter.core.ts` (the first measurement adopts it; a change
-  applies again) and `splitter.component.ts`.
+- The splitter:
+  - `splitter.ts`: `initialSize`'s type, the pane's bag and style, its own `data-initial-size` (never read as a
+    limit), and the basis clamped with `min(<initialSize>, 100% - <the other panes' minimum>)`;
+  - `splitter.core.ts`: the first measurement adopts it, and a change applies again;
+  - `splitter.component.ts`.
 - The file manager: the `treeSize` model in the manifest and the core, the tree panel's `initialSize` in the
   template, and the `resizeEnd` write-back.
 
@@ -178,16 +202,22 @@ one note in `docs/prd/spikes/issue-481/`, and its result is folded into the PRD.
 
 ### M8: demos and docs
 - The Drawing library section in the three demos: `treeSize` with its readout and reset; the "Upload here"
-  command.
-- The file manager's README: `treeSize`, `error`, the `rename` intent, `enabled`'s context, focus after opening.
+  command; a `renameOnLeave` that keeps a refused name on `'blur'` and `'window'`.
+- The file manager's README: `treeSize`; `error`; the `rename` intent; `enabled`'s context; focus after opening
+  and Alt+↑; `renameOnLeave`, with a table of which answers each cause honours, the synchronous rule, and the
+  `document.hasFocus()` example.
 - The splitter's README: `initialSize` beside `size`.
+- The breadcrumb's README: the divider is silent, and its variable takes the glyph only.
+- The popover's README: the panel's `dialog` and `tone`.
 - The ng demo's keymap.
+- Release notes: the breadcrumb's DOM change, the new `intent`, and `renameOnLeave`.
 
 ### M9: one sweep, one push, the PR
 - **Build:** the five libraries; `compile-components-check`; `cem`.
-- **Specs:** ui-core (the file manager, the splitter, the breadcrumb, the code snippet, the hierarchy chart,
-  `_conformance`), the component compiler, and the web-components conformance.
-- **e2e:** the file-manager suite in the three demos (Chromium and Firefox; WebKit on React and Vue), plus the
-  code snippet and the hierarchy chart. React's `v-html` change touches every React front, so the React demo's
-  e2e runs whole.
+- **Specs:** ui-core (the file manager, the splitter, the breadcrumb, the popover, the code snippet, the
+  hierarchy chart, `_conformance`), the component compiler, the React behaviour specs, and the web-components
+  conformance.
+- **e2e (T2):** the file-manager suite in the three demos (Angular in Chromium and Firefox; React and Vue in
+  Chromium, Firefox and WebKit), plus the code snippet, the hierarchy chart, the breadcrumb and the popover.
+  React's `v-html` change touches every React front, so the React demo's e2e runs whole.
 - Push once and open the PR (Closes #481).

@@ -39,8 +39,9 @@ any pair; Tab from `<body>` goes to the page's first snippet button.
 - **An empty folder:** the content pane, given `tabindex="-1"`, `role="region"` and the folder's name, gets
   focus within one or two frames. Ctrl+V then pastes Antwerpen into Imports in every pair. Tab goes on to
   the list's first header button (Firefox: the datatable's scroll container, which Firefox makes focusable).
-- The pane's accessibility snapshot: `region "Imports"` with the grid inside. It also holds a stale "1 row
-  selected" status from the folder just left (the datatable's selection status). Minor; noted for M2.
+- The pane's accessibility snapshot: `region "Imports"` with the grid inside. It also holds "1 row selected".
+  That first looked stale, but it is the datatable's live announcer from the selection click just before,
+  which clears itself after 1.5 s (`announce/src/announcer.ts:12`, `:42`). Not a defect (corrected in M0).
 
 ## Opening from the breadcrumb or the tree (the issue did not check these)
 

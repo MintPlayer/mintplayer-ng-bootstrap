@@ -53,5 +53,6 @@ imports `@mintplayer/web-components/breadcrumb` twice (harmless). All three demo
 ## Decides
 
 - **Q1: compose `bs-breadcrumb`.** It works in all four fronts and three engines with no compiler change.
-- The divider is set with alternative text, `"›" / ""`, so nothing new is read.
-- A new question (Q9): give `bs-breadcrumb` the same silent default for its own "/".
+- The divider is kept from being read with CSS alternative text.
+- A new question (Q9): give `bs-breadcrumb` the same for its own "/". M0 decided it for every divider: the
+  breadcrumb's own rule carries `/ ""`, and the variable takes the glyph only (PRD D2).
