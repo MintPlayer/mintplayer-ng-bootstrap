@@ -258,9 +258,12 @@ describe('the default delete confirmation (M4, D16)', () => {
 });
 
 describe('folderEntries search scope (M8, D17)', () => {
-  it('searches every node with a query when the scope is all', () => {
+  it('searches the open folder and everything below it when the scope is all (M0 Q7)', () => {
     expect(ids(folderEntries(TREE, null, 'rep', [], { scope: 'all' }))).toEqual(['report']);
-    expect(ids(folderEntries(TREE, 'work', 'NOT', [], { scope: 'all' }))).toEqual(['notes']);
+    expect(ids(folderEntries(TREE, 'docs', 'NOT', [], { scope: 'all' }))).toEqual(['notes']);
+    expect(ids(folderEntries(TREE, 'docs', 'rep', [], { scope: 'all' }))).toEqual(['report']);
+    // notes.md lives in Documents, beside Work, not below it.
+    expect(ids(folderEntries(TREE, 'work', 'NOT', [], { scope: 'all' }))).toEqual([]);
   });
 
   it('lists the open folder without a query', () => {

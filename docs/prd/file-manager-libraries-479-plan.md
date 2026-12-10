@@ -2,7 +2,7 @@
 
 PRD: [file-manager-libraries-479.md](./file-manager-libraries-479.md)
 
-Status: **M1 recorded red; S1–S6 run, 2026-12-10.** Branch `feat/479-file-manager-libraries`, from `master` 3dcdf7923.
+Status: **M0 done, M1 recorded red, S1–S6 run, 2026-12-10. Next: M2.** Branch `feat/479-file-manager-libraries`, from `master` 3dcdf7923.
 One PR here, then one in MintPlayer.Spark (M12).
 - The PRD and these specs come from three read-only investigations of the source (2026-12-10).
 - **S1–S6 ran on 2026-12-10.** One note each in `docs/prd/spikes/issue-479/`, beside the static pages they
@@ -13,7 +13,7 @@ One PR here, then one in MintPlayer.Spark (M12).
   - S1 on a real Android phone and iOS Safari: the drawer, the back gesture, a long press on a row, and
     scrolling a long list;
   - S6 with NVDA and VoiceOver: a linked card reads as an option.
-- **M0 waits for the owner:** Q1–Q8.
+- **M0 done (2026-12-10):** the owner answered Q1–Q8 (PRD §8). Q4 (touch drag after a hold) and Q7 (keep the query) changed the proposal; Q3 and Q8 add scope. Their specs are written and red.
 
 **Tests first.** M1 wrote the specs of every milestone (PRD §9). They are recorded red by one targeted run
 of only those files. Each later milestone turns its own specs green; everything else is verified by reading
@@ -155,7 +155,7 @@ against the running demo. None of it is committed as product code.
 ### M2 — the five bugs (D1–D5)
 - `insideSources`, `sameName`, the `fileManagerCommands` context object, the target folder's flags,
   `OperationFlags.upload`, folders first with the collator, `locale`, `timeZone`, `formatDate`,
-  `formatSize`, `uploadNameOf`, `nameComparison`.
+  `formatSize`, `uploadNameOf`, `nameComparison`; rename and New folder refuse a sibling's name (Q3, `messages.nameTaken`).
 - Manifest: the new inputs (`locale`, `timeZone`, `nameComparison`, `uploadNameOf`).
 - Green: the D1–D5 specs; the ng regression e2e.
 
@@ -170,16 +170,16 @@ against the running demo. None of it is committed as product code.
 ### M5 — uploads (D9–D11)
 - `accept`, `acceptsFile`, `errorReported` `rejected`; the uploads panel (S5), `uploadCancel`,
   `reportUploadProgress(id, update)`, `UploadEntry.name` / `.phase` / `'cancelled'`; drop onto a folder
-  row, card or tree item.
+  row, card or tree item. The panel header: `<details open>` summary and Dismiss finished (Q8).
 
 ### M6 — narrow layout (D8)
 - The container query, the Folders button, the drawer (S1), focus handling.
 
 ### M7 — drag to move (D12)
-- The pointer drag (S3), the ghost, the drop-target mark, the refusals, Escape.
+- The pointer drag (S3), the ghost, the drop-target mark, the refusals, Escape. Touch drag after a hold (Q4): the long press moves from touch events onto the pointer gesture, and a non-passive `touchmove` stops the pan once the hold fires; needs the real-phone check.
 
 ### M8 — search and count (D17, D18)
-- `searchScope`, the Location column, the folder item count.
+- `searchScope` (`'all'`: the open folder and below; a kept query narrows when a folder hit opens, Q7), the Location column, the folder item count.
 
 ### M9 — demos
 - The Drawing library section (PRD §7) in `apps/ng-bootstrap-demo`, `apps/react-bootstrap-demo` and

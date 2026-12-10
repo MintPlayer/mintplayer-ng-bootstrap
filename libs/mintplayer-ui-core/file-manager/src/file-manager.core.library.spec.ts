@@ -93,6 +93,12 @@ function markup({ view }: { view: FileManagerTemplateView }, host: HTMLElement):
         'div',
         b(panel.region),
         el(
+          'details',
+          b(panel.details),
+          el('summary', null, panel.summaryText),
+          el('button', b(panel.dismissAll), panel.dismissAllLabel),
+        ),
+        el(
           'ul',
           b(panel.list),
           ...panel.items.map((u) =>
@@ -300,6 +306,33 @@ describe('M2, D5: name clashes', () => {
     const [request] = h.events('uploadRequest');
     expect(request.files.map((f) => f.name)).toEqual(['Leuven.dwg']);
     expect(request.uploads.map((u) => u.name)).toEqual(['Leuven']);
+  });
+
+  it('refuses a rename to a name a sibling has, announced, and keeps the editor open (M0 Q3)', () => {
+    const h = mount({ viewMode: 'list', selectedIds: ['antwerpen'], nameComparison: 'case-insensitive' });
+    h.key(h.q('tr[data-row-key="antwerpen"]'), 'F2');
+    h.render();
+    const input = h.q<HTMLInputElement>('.rename-input');
+    input.value = 'brugge';
+    h.key(input, 'Enter');
+    expect(ops(h)).toEqual([]);
+    expect(h.state().renameTarget).toBe('antwerpen');
+    expect(h.state().alert).toBe(M.nameTaken('brugge'));
+    // Its own name, in another case, is a rename, not a clash.
+    input.value = 'ANTWERPEN';
+    h.key(input, 'Enter');
+    expect(ops(h)).toEqual([{ kind: 'rename', nodeId: 'antwerpen', previousName: 'Antwerpen', newName: 'ANTWERPEN' }]);
+  });
+
+  it('refuses a new folder named like a sibling, announced, and asks again with that name (M0 Q3)', async () => {
+    const dialogResolver = vi.fn().mockResolvedValueOnce('imports').mockResolvedValueOnce(null);
+    const h = mount({ dialogResolver, nameComparison: 'case-insensitive' });
+    h.click(h.command('newFolder'));
+    await settle();
+    expect(ops(h)).toEqual([]);
+    expect(h.state().alert).toBe(M.nameTaken('imports'));
+    expect(dialogResolver).toHaveBeenCalledTimes(2);
+    expect(dialogResolver.mock.calls[1][0]).toMatchObject({ kind: 'prompt', intent: 'new-folder', defaultValue: 'imports' });
   });
 
   it('compares without case on request, for pastes and uploads', async () => {
@@ -610,6 +643,21 @@ describe('M5, D10: the uploads panel', () => {
     expect(h.changes('uploads').at(-1)!.map((u) => u.id)).toEqual(['u2']);
   });
 
+  it('heads the panel with a count the user can fold, and clears every finished entry at once (M0 Q8)', () => {
+    const h = mount({ uploads: [entry('u1', 'done', { progress: 100 }), entry('u2', 'uploading', { progress: 40 }), entry('u3', 'error'), entry('u4', 'cancelled')] });
+    const panel = h.view().uploadsPanel!;
+    // Finished: done, failed and cancelled. A native <details open>, so folding needs no core state.
+    expect(panel.details).toMatchObject({ open: true });
+    expect(panel.summaryText).toBe(M.uploadsSummary(3, 4));
+    expect(M.uploadsSummary(3, 4)).toContain('3 of 4');
+    expect(panel.dismissAll).toMatchObject({ type: 'button', 'data-fm-uploads-dismiss-all': '', disabled: false });
+    expect(panel.dismissAllLabel).toBe(M.dismissFinished);
+    h.click(h.q('[data-fm-uploads-dismiss-all]'));
+    expect(h.changes('uploads').at(-1)!.map((u) => u.id)).toEqual(['u2']);
+    h.render();
+    expect(h.view().uploadsPanel!.dismissAll).toMatchObject({ disabled: true });
+  });
+
   it('moves an upload with an update object, its phase included, and announces the outcome by name', () => {
     const h = mount({ uploads: [entry('u1', 'pending')] });
     h.call('reportUploadProgress', 'u1', { progress: 100, phase: 'Converting…' });
@@ -738,6 +786,8 @@ describe('M7, D12: drag to move', () => {
   afterEach(() => {
     delete (document as unknown as { elementFromPoint?: unknown }).elementFromPoint;
     under = null;
+    // The touch-hold specs fake the clock: never leak it into the next spec when one fails early.
+    vi.useRealTimers();
   });
 
   const dragTo = (from: Element, to: Element | null, o: { pointerType?: string; button?: number } = {}) => {
@@ -798,7 +848,40 @@ describe('M7, D12: drag to move', () => {
     expect(ops(h)).toEqual([]);
   });
 
-  it('does not start below the threshold, with a touch pointer, or with another button', async () => {
+  it('drags on touch after a hold: the long press opens the menu, and moving closes it and drags (M0 Q4)', async () => {
+    vi.useFakeTimers();
+    const h = mount();
+    const touch = { pointerType: 'touch' };
+    h.card('antwerpen').dispatchEvent(pointer('pointerdown', 10, touch));
+    vi.advanceTimersByTime(600);
+    h.render();
+    expect(h.view().menu).not.toBeNull();
+    under = h.card('projects');
+    h.card('antwerpen').dispatchEvent(pointer('pointermove', 60, touch));
+    h.render();
+    expect(h.view().menu).toBeNull();
+    expect(h.view().dragGhost).not.toBeNull();
+    h.card('antwerpen').dispatchEvent(pointer('pointerup', 60, touch));
+    vi.useRealTimers();
+    await settle();
+    expect(ops(h)).toEqual([{ kind: 'paste', mode: 'cut', sourceIds: ['antwerpen'], targetFolderId: 'projects', conflicts: {} }]);
+  });
+
+  // Today's long press listens to touch events (#329). Q4 moves it onto the same pointer gesture as the drag
+  // (DragGesture's touch hold, holdMs 600), so these two specs drive pointer events only.
+  it('keeps the long-press menu open when the finger lifts without moving, and moves nothing (M0 Q4)', async () => {
+    vi.useFakeTimers();
+    const h = mount();
+    h.card('antwerpen').dispatchEvent(pointer('pointerdown', 10, { pointerType: 'touch' }));
+    vi.advanceTimersByTime(600);
+    h.card('antwerpen').dispatchEvent(pointer('pointerup', 10, { pointerType: 'touch' }));
+    vi.useRealTimers();
+    await settle();
+    expect(h.view().menu).not.toBeNull();
+    expect(ops(h)).toEqual([]);
+  });
+
+  it('does not start below the threshold, with a touch moved before the hold (a scroll), or with another button', async () => {
     const h = mount();
     h.card('antwerpen').dispatchEvent(pointer('pointerdown', 10));
     under = h.card('projects');
@@ -892,12 +975,21 @@ describe('M8, D17: search across folders', () => {
     expect(folder.view().columns.map((c) => c.name)).not.toContain('location');
   });
 
-  it('opens a folder hit and clears the search', () => {
+  it('opens a folder hit and keeps the query, which then searches below that folder (M0 Q7)', () => {
     const h = mount({ viewMode: 'list', searchScope: 'all' });
-    h.search('archive');
-    h.view().onRowDblClick({ row: node('archive') } as never);
-    expect(h.state().currentFolderId).toBe('archive');
-    expect(h.state().searchQuery).toBe('');
+    h.search('gent');
+    expect(h.order()).toEqual(expect.arrayContaining(['gent', 'centrum']));
+    h.view().onRowDblClick({ row: node('gent') } as never);
+    expect(h.state().currentFolderId).toBe('gent');
+    expect(h.state().searchQuery).toBe('gent');
+    // Gent itself is not below Gent: only its descendants match now.
+    expect(h.order()).not.toContain('gent');
+    expect(h.order()).toContain('centrum');
+    // A crumb widens the search again.
+    h.render();
+    h.click(h.q('[data-fm-navigate=""]'));
+    expect(h.state().searchQuery).toBe('gent');
+    expect(h.order()).toContain('gent');
   });
 });
 

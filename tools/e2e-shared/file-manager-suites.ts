@@ -156,6 +156,16 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
       await expect(header(fm, 'Location')).toBeVisible();
     });
 
+    test('keeps the query when a folder hit is opened, and searches below it (D17, M0 Q7)', async ({ page }) => {
+      const fm = await open(page);
+      await fm.getByRole('searchbox').fill('gent');
+      await expect.poll(() => rowKeys(fm)).toEqual(expect.arrayContaining(['gent', 'gent-centrum', 'gent-noord']));
+      await enter(fm, 'gent', 'Gent');
+      await expect(fm.getByRole('searchbox')).toHaveValue('gent');
+      await expect.poll(() => rowKeys(fm)).toEqual(expect.arrayContaining(['gent-centrum', 'gent-noord']));
+      await expect.poll(() => rowKeys(fm)).not.toContain('gent');
+    });
+
     test('lists an upload with its progress, cancels it, and refuses a file it does not accept (D9, D10)', async ({ page }) => {
       const fm = await open(page);
       await dropFiles(page, fm.locator('[data-fm-content]'), ['Kortrijk.dwg']);

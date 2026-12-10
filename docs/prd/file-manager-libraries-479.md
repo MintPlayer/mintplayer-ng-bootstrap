@@ -2,13 +2,14 @@
 
 Issue: [#479](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/479) · Plan:
 [file-manager-libraries-479-plan.md](./file-manager-libraries-479-plan.md) · Spikes:
-`docs/prd/spikes/issue-479/` · Status: **Draft, 2026-12-10; spikes run.**
+`docs/prd/spikes/issue-479/` · Status: **Accepted (M0), 2026-12-10; spikes run.**
 - Three read-only investigations read `master` 3dcdf7923. They ran nothing in a browser.
 - The specs are written before the code (plan M1). They are red until the milestone that implements them.
 - Six spikes (S1–S6) ran on 2026-12-10, in Chromium, Firefox and WebKit, on the ng demo and on static
   pages. Each has a note in the spike folder. Their results are folded into D4, D6, D8, D10, D12, D15
   and §6, and the specs that follow from them are written.
-- The open questions (§8) wait for the owner.
+- The owner answered Q1–Q8 on 2026-12-10 (§8). Q4 and Q7 changed the proposal, and Q3 and Q8 add to the
+  issue's scope. Their specs are written and red.
 
 Companion change in MintPlayer.Spark: Mercator moves `/query/my-drawings` onto `<bs-file-manager>`
 (MintPlayer.Spark#819) after the release.
@@ -134,8 +135,12 @@ Non-goals:
   clash key, the resolver's `incomingName` and the new `UploadEntry.name`.
 - New input `nameComparison: 'exact' | 'case-insensitive'` (default `'exact'`). Case-insensitive compares with
   `localeCompare(…, { sensitivity: 'accent' })`: `gent` equals `Gent`, `Gént` does not, as on Windows.
-- A pure helper `sameName(a, b, comparison, locale?)` is the one comparison. Upload and paste use it (Q3 asks
-  about rename and New folder).
+- A pure helper `sameName(a, b, comparison, locale?)` is the one comparison. Upload, paste, rename and New
+  folder use it.
+- **Rename and New folder refuse a sibling's name (Q3).** The refusal is announced assertively
+  (`messages.nameTaken(name)`).
+  - Rename: the inline editor stays open. The node's own name in another case is a rename, not a clash.
+  - New folder: the prompt is asked again with the refused name as its default.
 
 ### D6. The list view's columns (item 6)
 - New input `columns: readonly FileManagerColumn[] | null`. `null` shows today's four.
@@ -223,10 +228,12 @@ Non-goals:
 - **Bounded (S5):** the panel takes at most `min(40%, 14rem)` of the content pane and scrolls itself. A 480px
   pane keeps 279px for the list at any number of uploads. Each bar is the progress-bar group, named by
   the file. During a `phase` the bar is indeterminate and the phase is the status text.
-- **Proposed (Q8):** every entry's button is a tab stop, so a drop of 20 files adds 20 stops. A header line
-  as a native `<details open>` summary ("Uploads · 3 of 20 done") lets the user fold the panel. One
-  **Dismiss finished** button (`data-fm-uploads-dismiss-all`) clears every done, failed and cancelled
-  entry. No automatic collapse: it would move the buttons a keyboard user is about to reach.
+- **Decided (Q8):** every entry's button is a tab stop, so a drop of 20 files adds 20 stops. So:
+  - A header line as a native `<details open>` summary (`messages.uploadsSummary(finished, total)`,
+    "3 of 20 finished") lets the user fold the panel.
+  - One **Dismiss finished** button (`data-fm-uploads-dismiss-all`, `messages.dismissFinished`) clears every
+    done, failed and cancelled entry. It is disabled while none is finished.
+  - No automatic collapse: it would move the buttons a keyboard user is about to reach.
 
 ### D11. Drop onto a folder (item 11)
 - An OS drop on a folder row, a folder card or a tree item uploads into that folder. A drop anywhere else in
@@ -260,7 +267,14 @@ Non-goals:
     (`.content-body`, `.tree-pane`), a rAF loop scrolls it.
   - **No conflict** with column resize (its handles are in `thead`) or with OS file drops (HTML5 events,
     never `pointerdown`).
-- **Touch:** no drag. A long press stays the context menu, and Cut and Paste do the move (Q4).
+- **Touch: drag after a hold (Q4).** A 600ms press opens the context menu, as today. If the finger then moves
+  past the threshold, the menu closes and the drag starts, as in iOS Files. If it lifts without moving,
+  the menu stays. A touch that moves before the hold is a scroll and starts nothing.
+  - The long press moves from touch events (#329) onto the same pointer gesture as the drag, through
+    `DragGesture`'s `holdMs`.
+  - Once the hold has fired, the browser must not pan when the finger moves. `touch-action` cannot change
+    mid-gesture, so a non-passive `touchmove` listener calls `preventDefault` while a hold or drag is live.
+    No core does this yet: the real-phone check (plan S1) covers it.
 - **Keyboard:** Cut and Paste are the equivalent (CLAUDE.md: every pointer gesture has one). The demo's
   keymap says so.
 
@@ -314,9 +328,13 @@ Non-goals:
 
 ### D17. Search across folders (item 17)
 - New input `searchScope: 'folder' | 'all'` (default `'folder'`).
-- With `'all'` and a non-empty query, the list holds every loaded node that matches, with a **Location**
-  column (the parent's path, `Projects › Gent`). With an empty query it is the current folder, as today.
-- Opening a folder hit navigates there and clears the search.
+- With `'all'` and a non-empty query, the list holds every loaded node **in the open folder and below it**
+  that matches, with a **Location** column (the parent's path from the root, `Projects › Gent`). At the root
+  that is every node. With an empty query it is the current folder, as today.
+- **Opening a folder hit keeps the query (Q7).** The results then narrow to that folder's subtree (the folder
+  itself is not below itself). A crumb or the tree widens them again, and clearing the box shows the
+  folder's contents. This is why `'all'` searches below the open folder: with a global search, keeping the
+  query would make opening a hit change nothing but the breadcrumb.
 
 ### D18. A folder's item count (item 18)
 - The Size column shows a folder's direct children (`messages.itemCount(n)`: "1 item", "3 items").
@@ -348,7 +366,7 @@ Non-goals:
 | Types | `FileManagerColumn`, `FileManagerColumnDef`, `FileManagerCustomCommand`, `UploadUpdate` | `OperationFlags.upload`; `UploadEntry.name`, `.phase`, status `'cancelled'`; dialog requests gain `intent` (+ `nodeIds`) |
 | Datatable | — | A click that lands focus on a non-tab-stop inside a row gives focus back to the row (S6) |
 | Helpers | `insideSources`, `sameName`, `acceptsFile` | `fileManagerCommands(allow, selection, context)`; `formatDate(node, options)`; `formatSize(node, options)`; `folderEntries(…, options)`; `fileManagerColumns(messages, columns?)` |
-| Messages | `cannotPasteIntoSource`, `folders`, `uploads`, `cancelUpload(name)`, `dismissUpload(name)`, `uploadPending`, `uploadUploading`, `uploadDone`, `uploadFailed`, `uploadCancelled`, `announceUploadCancelled(name)`, `rejectedFile(name)`, `itemCount(n)`, `location` | `deleteConfirm(nodes)` |
+| Messages | `cannotPasteIntoSource`, `nameTaken(name)`, `folders`, `uploads`, `uploadsSummary(finished, total)`, `dismissFinished`, `cancelUpload(name)`, `dismissUpload(name)`, `uploadPending`, `uploadUploading`, `uploadDone`, `uploadFailed`, `uploadCancelled`, `announceUploadCancelled(name)`, `rejectedFile(name)`, `itemCount(n)`, `location` | `deleteConfirm(nodes)` |
 
 The default English texts the specs assert on: `folders` "Folders", `uploads` "Uploads",
 `cancelUpload(n)` "Cancel upload of n", `dismissUpload(n)` "Dismiss n", `uploadCancelled` "Cancelled",
@@ -410,22 +428,22 @@ The inputs:
 The ng page keeps its existing interactive instance; its "Documents read-only" switch now also refuses
 paste (the regression e2e needs it).
 
-## 8. Open questions for the owner
+## 8. The owner's answers (M0, 2026-12-10)
 
-- **Q1.** Folders first always (proposed), or an input `foldersFirst` defaulting to true?
-- **Q2.** Consumer commands first in the menu, above a separator (proposed), or after the built-ins?
-- **Q3.** Should rename and New folder refuse a name a sibling has (by `nameComparison`)? Proposed: yes,
-  announced, the editor or prompt stays open. Not in the issue.
-- **Q4.** No touch drag (proposed): a long press stays the context menu; Cut and Paste move.
-- **Q5.** `reportUploadProgress(id, update)` replaces the positional form (breaking, flagged).
-- **Q6.** `locale: null` formats as `en` (proposed, deterministic over SSR), or as the runtime's default
-  (today's behaviour, which differs between server and browser)? S4 measured the cost of the runtime
-  default: Node takes the OS locale, so the demo's server renders `4/5/2026` while an en-US browser shows
-  `5/3/2026`. On that mismatch React regenerates the component.
-- **Q7.** Searching across folders: does opening a hit clear the search (proposed), or keep it?
-- **Q8.** The uploads panel's header (from S5): a native `<details open>` summary with the count, and one
-  **Dismiss finished** button. It adds two strings and a control the issue did not ask for. Proposed: yes.
-  Without it, a drop of 20 files puts 20 tab stops in a row.
+- **Q1. Folders first, always.** No `foldersFirst` input (D3).
+- **Q2. Consumer commands first in the menu, above a separator** (D14).
+- **Q3. Rename and New folder refuse a sibling's name**, announced; the editor stays open, and the New
+  folder prompt is asked again (D5). Not in the issue.
+- **Q4. Touch drags after a hold.** This changes the proposal. The long press still opens the menu, and
+  moving the finger then turns it into a drag (D12). It needs the real-phone check.
+- **Q5. The breaking change is accepted:** `reportUploadProgress(id, update)` only, flagged in the release
+  notes (D10).
+- **Q6. `locale: null` means `'en'`** (D4). Spark web applications should send the viewer's locale and zone
+  with their requests, so the server render can bind the same values as the client (§10).
+- **Q7. Opening a folder hit keeps the query.** This also changes the proposal. `'all'` searches the open
+  folder and below, so the kept query narrows to the opened folder (D17).
+- **Q8. The uploads panel gets its header:** a native `<details open>` summary with the count, and
+  **Dismiss finished** (D10). Not in the issue.
 
 ## 9. Tests
 
@@ -448,3 +466,13 @@ After the release, Mercator binds the inputs above on `/query/my-drawings`: its 
 badge, Modified descending, `locale` from `?lang`, the case-insensitive comparison, `uploadNameOf`,
 `accept` for `.dwg`/`.dxf`/`.lib`, links to the drawing, "Open in a new tab", "Export DWG/DXF" and
 "Report this file", and a delete confirmation that names the folder and counts its drawings.
+
+**Locale and zone over SSR (Q6, S4).** Mercator binds `locale` and `timeZone` from the viewer, identically in
+the server render and in the browser. Read in the Spark repo on 2026-12-10:
+- **The zone is already sent.** `withSparkTimezone()` (`@mintplayer/ng-spark/services`) puts the
+  browser's IANA zone on every request as `X-Spark-Timezone` and writes it to the `spark-timezone` cookie,
+  so a server render can read it. Its doc warns that on the server `Intl` names the Node process's zone,
+  never the viewer's.
+- **The language comes from `withSparkLanguage()`**, which sends the chosen language.
+- M12 checks that Mercator's server render reads both (cookie or header) and passes them to
+  `<bs-file-manager>`. Anything still missing is Spark work, in the companion PR.
