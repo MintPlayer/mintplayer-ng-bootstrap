@@ -17,6 +17,7 @@ import {
   libraryHref,
   libraryIcon,
   libraryMessages,
+  libraryNamesClash,
   libraryUploadName,
   sortText,
 } from './drawing-library';
@@ -45,6 +46,7 @@ const LIBRARY_SOURCE = `<BsFileManager
   locale="nl-BE"
   timeZone="Europe/Brussels"
   nameComparison="case-insensitive"
+  namesClash={libraryNamesClash}
   uploadNameOf={libraryUploadName}
   accept=".dwg,.dxf"
   searchScope="all"
@@ -100,6 +102,7 @@ function DrawingLibrary() {
           locale="nl-BE"
           timeZone="Europe/Brussels"
           nameComparison="case-insensitive"
+          namesClash={libraryNamesClash}
           uploadNameOf={libraryUploadName}
           accept=".dwg,.dxf"
           searchScope="all"
@@ -155,7 +158,8 @@ export function FileManagerPage() {
         <p>
           A folder library of drawings, as an application shows one: its own columns with a kind badge,
           newest first, dates and numbers in <code>nl-BE</code> and <code>Europe/Brussels</code>, name
-          clashes that ignore case, <code>.dwg</code> / <code>.dxf</code> uploads named without their
+          clashes that ignore case and apply to folders only (two drawings may share a name;{' '}
+          <code>namesClash</code>), <code>.dwg</code> / <code>.dxf</code> uploads named without their
           extension, a search across every folder, a link to each drawing, and two commands of its own.
           <em> Shared</em> is read-only. Drag a drawing onto a folder to move it.
         </p>

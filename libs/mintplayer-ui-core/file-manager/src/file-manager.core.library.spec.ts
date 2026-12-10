@@ -351,6 +351,49 @@ describe('M2, D5: name clashes', () => {
     expect(conflictResolver).toHaveBeenLastCalledWith({ existingNode: node('brugge'), incomingName: 'BRUGGE', mode: 'upload' });
   });
 
+  describe('namesClash: folder names unique, file names free (PR #480 review, option b)', () => {
+    const namesClash = (a: { type: string }, b: FileSystemNode) => a.type === 'folder' && b.type === 'folder';
+
+    it('renames a file to another file’s name', () => {
+      const h = mount({ viewMode: 'list', selectedIds: ['antwerpen'], namesClash });
+      h.key(h.q('tr[data-row-key="antwerpen"]'), 'F2');
+      h.render();
+      const input = h.q<HTMLInputElement>('.rename-input');
+      input.value = 'Brugge';
+      h.key(input, 'Enter');
+      expect(ops(h)).toEqual([{ kind: 'rename', nodeId: 'antwerpen', previousName: 'Antwerpen', newName: 'Brugge' }]);
+      expect(h.state().alert).toBe('');
+    });
+
+    it('makes a folder named like a file, and still refuses one named like a folder', async () => {
+      const dialogResolver = vi.fn().mockResolvedValueOnce('Antwerpen').mockResolvedValueOnce('Imports').mockResolvedValueOnce(null);
+      const h = mount({ dialogResolver, namesClash });
+      h.click(h.command('newFolder'));
+      await settle();
+      expect(ops(h)).toEqual([{ kind: 'new-folder', parentId: null, name: 'Antwerpen' }]);
+      h.click(h.command('newFolder'));
+      await settle();
+      expect(ops(h)).toHaveLength(1);
+      expect(h.state().alert).toBe(M.nameTaken('Imports'));
+    });
+
+    it('asks no conflict question for an upload or a paste named like a file', async () => {
+      const conflictResolver = vi.fn(async () => ({ action: 'skip' as const }));
+      const nodes = [...NODES, { id: 'copy', parentId: 'imports', name: 'Antwerpen', type: 'file' as const }];
+      const stem = (f: File) => f.name.replace(/\.[^.]+$/, '');
+      const h = mount({ nodes, conflictResolver, namesClash, uploadNameOf: stem, currentFolderId: 'imports', selectedIds: ['copy'] });
+      h.q('[data-fm-content]').dispatchEvent(drag('drop', [file('Antwerpen.dwg')]));
+      await settle();
+      expect(h.events('uploadRequest').map((r) => r.uploads.map((u) => u.name))).toEqual([['Antwerpen']]);
+      h.key(h.card('copy'), 'c', { ctrlKey: true });
+      h.open(null);
+      h.key(h.q('[data-fm-content]'), 'v', { ctrlKey: true });
+      await settle();
+      expect(conflictResolver).not.toHaveBeenCalled();
+      expect(ops(h)).toEqual([{ kind: 'paste', mode: 'copy', sourceIds: ['copy'], targetFolderId: null, conflicts: {} }]);
+    });
+  });
+
   it('compares exactly by default', async () => {
     const conflictResolver = vi.fn(async () => ({ action: 'replace' as const }));
     const nodes = [...NODES, { id: 'lower', parentId: 'imports', name: 'antwerpen', type: 'file' as const }];

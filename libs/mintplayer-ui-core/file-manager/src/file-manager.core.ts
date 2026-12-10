@@ -13,6 +13,7 @@ import {
   folderTree,
   insideSources,
   isFinishedUpload,
+  isNameClash,
   itemCounter,
   mergeMessages,
   mergeNodes,
@@ -24,18 +25,19 @@ import {
   parseNameComparison,
   parseSearchScope,
   pathTo,
-  sameName,
   type ChildrenLoadedEventDetail,
   type ConflictDecision,
   type ConflictResolver,
   type DialogResolver,
   type FileManagerChildrenLoader,
+  type FileManagerClashPredicate,
   type FileManagerColumn,
   type FileManagerCommandEventDetail,
   type FileManagerCustomCommand,
   type FileManagerErrorEventDetail,
   type FileManagerHrefResolver,
   type FileManagerIconResolver,
+  type FileManagerIncomingName,
   type FileManagerMessages,
   type FileManagerNameComparison,
   type FileManagerSearchScope,
@@ -104,8 +106,13 @@ export interface FileManagerInputs {
   columns?: readonly FileManagerColumn[] | null;
   /** The list's sort. Two-way. */
   sortColumns?: readonly SortColumn[];
-  /** How names clash on upload, paste, rename and new folder. Default `'exact'`. */
+  /** How names compare on upload, paste, move, rename and new folder. Default `'exact'`. */
   nameComparison?: FileManagerNameComparison;
+  /**
+   * Which same-name pairs clash; unset, all of them (as on Windows). `(a, b) => a.type === 'folder' &&
+   * b.type === 'folder'` keeps folder names unique and lets file names repeat.
+   */
+  namesClash?: FileManagerClashPredicate | null;
   /** The name an uploaded file gets: the clash key and the uploads panel's name. Unset, `file.name`. */
   uploadNameOf?: UploadNameResolver | null;
   /** The file types uploads take, as `<input accept>`. Unset, every file. */
@@ -303,7 +310,9 @@ function attachFileManager(api: Api): () => void {
   const selectedNodes = () => state().selectedIds.map(nodeById);
   const entries = () => derived().entries;
   const childrenOf = (folderId: string | null) => allNodes().filter((n) => n.parentId === folderId);
-  const clash = (a: string, b: string) => sameName(a, b, parseNameComparison(inputs().nameComparison), inputs().locale);
+  /** Whether `incoming` may not join `existing`'s folder (#479 D5): `nameComparison`, then `namesClash`. */
+  const clash = (incoming: FileManagerIncomingName, existing: FileSystemNode) =>
+    isNameClash(incoming, existing, { comparison: parseNameComparison(inputs().nameComparison), locale: inputs().locale, predicate: inputs().namesClash });
   const uploadAllowedInto = (folderId: string | null) => !!inputs().allowUpload && opEnabledIn(allow(), 'upload', nodeById(folderId));
 
   const polite = new Announcer();
@@ -391,7 +400,7 @@ function attachFileManager(api: Api): () => void {
     const answer = await dialog({ kind: 'prompt', intent: 'new-folder', label: m.folderNamePrompt, defaultValue: defaultValue ?? m.defaultNewFolderName });
     const name = typeof answer === 'string' ? answer.trim() : '';
     if (!name || disposed) return;
-    if (childrenOf(parentId).some((n) => clash(n.name, name))) {
+    if (childrenOf(parentId).some((n) => clash({ name, type: 'folder' }, n))) {
       announce(m.nameTaken(name), true);
       return promptNewFolder(name);
     }
@@ -419,7 +428,7 @@ function attachFileManager(api: Api): () => void {
     const node = nodeById(id);
     const name = value.trim();
     const changed = !!node && !!name && name !== node.name;
-    if (changed && childrenOf(node.parentId).some((n) => n.id !== id && clash(n.name, name))) {
+    if (changed && childrenOf(node.parentId).some((n) => n.id !== id && clash({ name, type: node.type }, n))) {
       announce(messages().nameTaken(name), true);
       if (!fromEnter) api.setState({ renameTarget: null });
       return;
@@ -455,7 +464,7 @@ function attachFileManager(api: Api): () => void {
     const clashes = ids
       .map((id) => nodeById(id))
       .filter((src): src is FileSystemNode => !!src)
-      .map((src) => ({ src, existing: siblings.find((n) => n.id !== src.id && clash(n.name, src.name)) }))
+      .map((src) => ({ src, existing: siblings.find((n) => n.id !== src.id && clash(src, n)) }))
       .filter((c): c is { src: FileSystemNode; existing: FileSystemNode } => !!c.existing);
     // One question at a time: the consumer's dialog asks them in order.
     return clashes.reduce<Promise<Record<string, ConflictDecision>>>(
@@ -516,7 +525,7 @@ function attachFileManager(api: Api): () => void {
     const resolver = inputs().conflictResolver;
     const decided = await accepted.reduce<Promise<{ file: File; name: string; decision: ConflictDecision | null }[]>>(async (acc, file) => {
       const name = (nameOf ? nameOf(file) : '') || file.name;
-      const existing = siblings.find((n) => clash(n.name, name));
+      const existing = siblings.find((n) => clash({ name, type: 'file' }, n));
       const decision = existing && resolver ? await resolver({ existingNode: existing, incomingName: name, mode: 'upload' }) : null;
       return [...(await acc), { file, name, decision }];
     }, Promise.resolve([]));

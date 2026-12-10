@@ -3,7 +3,7 @@
  * manager for folder-organised libraries. Written before the code (plan M1):
  * red until the milestone named in each describe lands.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FILE_MANAGER_MESSAGES as M,
   acceptsFile,
@@ -13,6 +13,7 @@ import {
   formatDate,
   formatSize,
   insideSources,
+  isNameClash,
   sameName,
   type FileManagerColumn,
   type FileSystemNode,
@@ -192,6 +193,33 @@ describe('sameName (M2, D5)', () => {
     expect(sameName('gent', 'GENT', 'case-insensitive')).toBe(true);
     expect(sameName('Gént', 'gent', 'case-insensitive')).toBe(false);
     expect(sameName('Gent', 'Gent noord', 'case-insensitive')).toBe(false);
+  });
+});
+
+describe('isNameClash (D5, the namesClash input)', () => {
+  const drawing: FileSystemNode = { id: 'd', parentId: null, name: 'Gent', type: 'file' };
+  const folder: FileSystemNode = { id: 'f', parentId: null, name: 'Gent', type: 'folder' };
+  const foldersOnly = (a: { type: string }, b: FileSystemNode) => a.type === 'folder' && b.type === 'folder';
+
+  it('clashes on every same-name pair without a predicate, as on Windows', () => {
+    expect(isNameClash({ name: 'Gent', type: 'file' }, drawing, { comparison: 'exact' })).toBe(true);
+    expect(isNameClash({ name: 'Gent', type: 'folder' }, drawing, { comparison: 'exact' })).toBe(true);
+    expect(isNameClash({ name: 'gent', type: 'file' }, drawing, { comparison: 'exact' })).toBe(false);
+  });
+
+  it('asks the predicate only about names that are the same', () => {
+    const predicate = vi.fn(foldersOnly);
+    expect(isNameClash({ name: 'Brugge', type: 'folder' }, folder, { comparison: 'exact', predicate })).toBe(false);
+    expect(predicate).not.toHaveBeenCalled();
+    expect(isNameClash({ name: 'GENT', type: 'folder' }, folder, { comparison: 'case-insensitive', predicate })).toBe(true);
+    expect(predicate).toHaveBeenCalledWith({ name: 'GENT', type: 'folder' }, folder);
+  });
+
+  it('lets file names repeat when the predicate keeps only folder names unique', () => {
+    const options = { comparison: 'exact' as const, predicate: foldersOnly };
+    expect(isNameClash({ name: 'Gent', type: 'file' }, drawing, options)).toBe(false);
+    expect(isNameClash({ name: 'Gent', type: 'folder' }, drawing, options)).toBe(false);
+    expect(isNameClash({ name: 'Gent', type: 'folder' }, folder, options)).toBe(true);
   });
 });
 

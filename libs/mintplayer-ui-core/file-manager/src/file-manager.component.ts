@@ -45,6 +45,7 @@ export default {
           columns: { default: 'null', kind: false },
           sortColumns: { default: '[]', kind: false, model: true },
           nameComparison: { default: "'exact'", kind: 'string' },
+          namesClash: { default: 'null', kind: false },
           uploadNameOf: { default: 'null', kind: false },
           accept: { default: 'null', kind: 'string' },
           commands: { default: '[]', kind: false },

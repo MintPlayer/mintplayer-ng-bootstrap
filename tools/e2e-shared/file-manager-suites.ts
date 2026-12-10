@@ -187,8 +187,7 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
       await expect(fm.getByRole('link', { name: 'Mechelen', exact: true })).toBeVisible({ timeout: 10_000 });
     });
 
-    test('moves a row dragged onto a folder in the tree (D12)', async ({ page, browserName }) => {
-      test.skip(browserName === 'webkit', 'S3 measures WebKit first');
+    test('moves a row dragged onto a folder in the tree (D12)', async ({ page }) => {
       const fm = await open(page);
       const from = centre((await row(fm, 'brugge').getByRole('link', { name: 'Brugge' }).boundingBox())!);
       const to = centre((await fm.getByRole('treeitem', { name: 'Imports' }).boundingBox())!);

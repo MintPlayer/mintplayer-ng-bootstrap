@@ -94,6 +94,20 @@ export type ConflictResolver = (request: { existingNode: FileSystemNode; incomin
 /** The name a file will have once uploaded (a drawing's name without its extension, say). */
 export type UploadNameResolver = (file: File) => string;
 
+/** What is about to take a name in a folder: a new folder, a renamed node, a pasted or moved node, an upload. */
+export interface FileManagerIncomingName {
+  readonly name: string;
+  readonly type: FileSystemNodeType;
+}
+
+/**
+ * Asked only for an incoming entry and a sibling with the same name (under `nameComparison`): whether the two
+ * clash. `(a, b) => a.type === 'folder' && b.type === 'folder'` keeps folder names unique and lets file
+ * names repeat. A pair that does not clash is no refusal for rename and New folder, and no conflict question
+ * for paste, move and upload.
+ */
+export type FileManagerClashPredicate = (incoming: FileManagerIncomingName, existing: FileSystemNode) => boolean;
+
 /** A node's link; null or undefined renders no link. */
 export type FileManagerHrefResolver = (node: FileSystemNode) => string | null | undefined;
 
@@ -438,6 +452,18 @@ export function sameName(a: string, b: string, comparison: FileManagerNameCompar
   return a.localeCompare(b, localeOf(locale), { sensitivity: 'accent' }) === 0;
 }
 
+/**
+ * Whether `incoming` may not join the folder `existing` is in: the two names are the same under `comparison`,
+ * and `predicate` (the `namesClash` input) agrees. No predicate: every same-name pair clashes, as on Windows.
+ */
+export function isNameClash(
+  incoming: FileManagerIncomingName,
+  existing: FileSystemNode,
+  options: { comparison: FileManagerNameComparison; locale?: string | null; predicate?: FileManagerClashPredicate | null },
+): boolean {
+  return sameName(existing.name, incoming.name, options.comparison, options.locale) && (options.predicate?.(incoming, existing) ?? true);
+}
+
 /** Whether `accept` (the syntax of `<input accept>`) takes this file. No list takes every file. */
 export function acceptsFile(accept: string | null | undefined, file: { readonly name: string; readonly type: string }): boolean {
   const tokens = (accept ?? '')
@@ -553,19 +579,21 @@ export function pathTo(nodes: readonly FileSystemNode[], id: string | null): Fil
 /** Every node below `folderId` (every node at the root), the folder itself excluded. Ends on a cycle. */
 function descendantsOf(nodes: readonly FileSystemNode[], folderId: string | null): FileSystemNode[] {
   if (folderId === null) return [...nodes];
-  const children = new Map<string | null, FileSystemNode[]>();
-  nodes.forEach((n) => children.set(n.parentId, [...(children.get(n.parentId) ?? []), n]));
+  // One pass groups the children: a copy of a parent's list per child was quadratic in a large folder.
+  const children = nodes.reduce((map, n) => {
+    const list = map.get(n.parentId);
+    if (list) list.push(n);
+    else map.set(n.parentId, [n]);
+    return map;
+  }, new Map<string | null, FileSystemNode[]>());
   const seen = new Set<string>([folderId]);
-  const out: FileSystemNode[] = [];
-  const queue = [...(children.get(folderId) ?? [])];
-  while (queue.length > 0) {
-    const node = queue.shift()!;
-    if (seen.has(node.id)) continue;
-    seen.add(node.id);
-    out.push(node);
-    queue.push(...(children.get(node.id) ?? []));
-  }
-  return out;
+  const below = (id: string): FileSystemNode[] =>
+    (children.get(id) ?? []).flatMap((n) => {
+      if (seen.has(n.id)) return [];
+      seen.add(n.id);
+      return [n, ...below(n.id)];
+    });
+  return below(folderId);
 }
 
 /** A folder's direct children; null while a lazy folder's children are not loaded. */
@@ -1151,7 +1179,7 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
     };
   });
 
-  const menuButton = (key: string, attrs: FileManagerBag, isEnabled: boolean): FileManagerBag => ({
+  const menuButton = (attrs: FileManagerBag, isEnabled: boolean): FileManagerBag => ({
     type: 'button',
     class: 'menu-item',
     role: 'menuitem',
@@ -1172,7 +1200,7 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
               li: { role: 'none' },
               label: c.label,
               icon: resolve(c.iconKey),
-              button: menuButton(c.key, { 'data-fm-custom': c.key }, customEnabled(c)),
+              button: menuButton({ 'data-fm-custom': c.key }, customEnabled(c)),
             }),
           ),
           ...(menuCommands.length > 0 ? [separator('separator-custom')] : []),
@@ -1185,7 +1213,7 @@ export function connectFileManager(o: FileManagerOptions): FileManagerView {
                     li: { role: 'none' },
                     label: m[entry],
                     icon: resolve(`command:${entry}`),
-                    button: menuButton(entry, { 'data-fm-command': entry }, enabled[entry]),
+                    button: menuButton({ 'data-fm-command': entry }, enabled[entry]),
                   },
           ),
         ],

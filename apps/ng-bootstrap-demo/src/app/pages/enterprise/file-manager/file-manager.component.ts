@@ -42,6 +42,7 @@ import {
   libraryHref,
   libraryIcon,
   libraryMessages,
+  libraryNamesClash,
   libraryUploadName,
   sortText,
 } from './drawing-library';
@@ -238,6 +239,7 @@ export class FileManagerDemoComponent {
   readonly libraryHref = libraryHref;
   readonly libraryIcon = libraryIcon;
   readonly libraryUploadName = libraryUploadName;
+  readonly libraryNamesClash = libraryNamesClash;
   readonly libraryMessages = libraryMessages(() => this.libraryNodes());
   readonly commandText = commandText;
   readonly errorText = errorText;
@@ -592,6 +594,7 @@ export class FileManagerDemoComponent {
       [locale]="'nl-BE'"
       [timeZone]="'Europe/Brussels'"
       [nameComparison]="'case-insensitive'"
+      [namesClash]="libraryNamesClash"
       [uploadNameOf]="libraryUploadName"
       [accept]="'.dwg,.dxf'"
       [searchScope]="'all'"
@@ -638,6 +641,10 @@ export class FileManagerDemoComponent {
 
     // Uploads keep their name without the extension.
     libraryUploadName: UploadNameResolver = file => file.name.replace(/\\.[^.]+$/, '');
+
+    // Folder names are unique in a folder; two drawings may share a name. Unset, every same-name pair clashes.
+    libraryNamesClash: FileManagerClashPredicate = (incoming, existing) =>
+      incoming.type === 'folder' && existing.type === 'folder';
 
     // Command icons ask 'command:<key>', the view toggles 'view:list' / 'view:icons'.
     libraryIcon: FileManagerIconResolver = key => this.glyphs[key];

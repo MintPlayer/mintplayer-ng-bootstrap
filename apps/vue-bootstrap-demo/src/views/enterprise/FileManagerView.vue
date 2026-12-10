@@ -27,6 +27,7 @@ import {
   libraryHref,
   libraryIcon,
   libraryMessages,
+  libraryNamesClash,
   libraryUploadName,
   sortText,
 } from './drawing-library';
@@ -76,6 +77,7 @@ const LIBRARY_SOURCE = `<BsFileManager
   locale="nl-BE"
   time-zone="Europe/Brussels"
   name-comparison="case-insensitive"
+  :names-clash="libraryNamesClash"
   :upload-name-of="libraryUploadName"
   accept=".dwg,.dxf"
   search-scope="all"
@@ -122,7 +124,8 @@ const LIBRARY_SOURCE = `<BsFileManager
       <p>
         A folder library of drawings, as an application shows one: its own columns with a kind badge,
         newest first, dates and numbers in <code>nl-BE</code> and <code>Europe/Brussels</code>, name
-        clashes that ignore case, <code>.dwg</code> / <code>.dxf</code> uploads named without their
+        clashes that ignore case and apply to folders only (two drawings may share a name;
+        <code>namesClash</code>), <code>.dwg</code> / <code>.dxf</code> uploads named without their
         extension, a search across every folder, a link to each drawing, and two commands of its own.
         <em>Shared</em> is read-only. Drag a drawing onto a folder to move it.
       </p>
@@ -137,6 +140,7 @@ const LIBRARY_SOURCE = `<BsFileManager
           locale="nl-BE"
           time-zone="Europe/Brussels"
           name-comparison="case-insensitive"
+          :names-clash="libraryNamesClash"
           :upload-name-of="libraryUploadName"
           accept=".dwg,.dxf"
           search-scope="all"

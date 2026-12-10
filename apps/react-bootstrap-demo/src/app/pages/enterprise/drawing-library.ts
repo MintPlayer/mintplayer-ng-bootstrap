@@ -1,5 +1,6 @@
 import {
   DEFAULT_FILE_MANAGER_MESSAGES,
+  type FileManagerClashPredicate,
   type FileManagerColumn,
   type FileManagerCommandEventDetail,
   type FileManagerCustomCommand,
@@ -65,6 +66,9 @@ export const LIBRARY_COMMANDS: readonly FileManagerCustomCommand[] = [
 /** A drawing's name is its file name without the extension. */
 export const libraryUploadName: UploadNameResolver = (file) => file.name.replace(/\.[^.]+$/, '');
 
+/** Folder names are unique in a folder; drawing names may repeat (Mercator's rule). */
+export const libraryNamesClash: FileManagerClashPredicate = (incoming, existing) => incoming.type === 'folder' && existing.type === 'folder';
+
 /** Files link to the demo's own page (a query-only URL resolves against it); folders do not. */
 export const libraryHref: FileManagerHrefResolver = (node) => (node.type === 'file' ? `?drawing=${encodeURIComponent(node.id)}` : null);
 
@@ -117,11 +121,16 @@ let serial = 0;
 const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(serial++).toString(36)}`;
 const now = () => new Date().toISOString();
 
-/** Nodes in `folderId` named like one of `names` (and not one of `except`), with everything below them. */
-const clashing = (nodes: readonly FileSystemNode[], folderId: string | null, names: readonly string[], except: readonly string[]) =>
+/** Nodes in `folderId` that one of `incoming` clashes with (and not one of `except`), with everything below them. */
+const clashing = (
+  nodes: readonly FileSystemNode[],
+  folderId: string | null,
+  incoming: readonly { name: string; type: FileSystemNode['type'] }[],
+  except: readonly string[],
+) =>
   new Set(
     nodes
-      .filter((n) => n.parentId === folderId && !except.includes(n.id) && names.some((name) => sameName(name, n.name)))
+      .filter((n) => n.parentId === folderId && !except.includes(n.id) && incoming.some((i) => sameName(i.name, n.name) && libraryNamesClash(i, n)))
       .flatMap((n) => [n.id, ...subtree(nodes, n.id).map((d) => d.id)]),
   );
 
@@ -142,8 +151,8 @@ function paste(nodes: readonly FileSystemNode[], op: Extract<OperationEventDetai
       const name = op.mode === 'copy' && source.parentId === op.targetFolderId && decided === source.name ? `${source.name} (copy)` : decided;
       return { source, name };
     });
-  // The incoming entry replaces a same-name one (no conflictResolver: the component's default).
-  const gone = clashing(nodes, op.targetFolderId, incoming.map((i) => i.name), op.sourceIds);
+  // The incoming entry replaces one it clashes with (no conflictResolver: the component's default).
+  const gone = clashing(nodes, op.targetFolderId, incoming.map((i) => ({ name: i.name, type: i.source.type })), op.sourceIds);
   const kept = nodes.filter((n) => !gone.has(n.id));
   if (op.mode === 'copy') return [...kept, ...incoming.flatMap((i) => copyOf(nodes, i.source, op.targetFolderId, i.name))];
   const moved = new Map(incoming.map((i) => [i.source.id, i.name]));
@@ -166,9 +175,9 @@ export function applyOperation(nodes: readonly FileSystemNode[], op: OperationEv
   }
 }
 
-/** A finished upload becomes a drawing in its target folder, replacing a same-name one. */
+/** A finished upload becomes a drawing in its target folder, beside any drawing of the same name. */
 export function addUploadedDrawing(nodes: readonly FileSystemNode[], upload: UploadEntry): FileSystemNode[] {
-  const gone = clashing(nodes, upload.targetFolderId, [upload.name], []);
+  const gone = clashing(nodes, upload.targetFolderId, [{ name: upload.name, type: 'file' }], []);
   return [
     ...nodes.filter((n) => !gone.has(n.id)),
     { id: newId('drawing'), parentId: upload.targetFolderId, name: upload.name, type: 'file', modifiedAt: now(), meta: drawing('Drawing', 'EPSG:31370', 0) },

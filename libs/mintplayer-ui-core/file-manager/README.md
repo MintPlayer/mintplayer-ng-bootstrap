@@ -26,7 +26,8 @@ to `nodes`.
 | `allowUpload` | `false` | turns uploads on (drop and the Upload button) |
 | `accept` | `null` | the files uploads take, in `<input accept>` syntax (`'.dwg,.dxf'`, `'image/*'`). A refused file fires `errorReported` with `kind: 'rejected'` and is announced |
 | `uploadNameOf` | `null` | `(file) => string`: the name an upload will have (`Leuven.dwg` → `Leuven`). Clashes and the uploads panel use it |
-| `nameComparison` | `'exact'` | `'case-insensitive'` compares names ignoring case but not accents, as Windows does. Paste, upload, rename and New folder all use it; a rename or New folder that clashes is refused and asked again |
+| `nameComparison` | `'exact'` | `'case-insensitive'` compares names ignoring case but not accents, as Windows does. Paste, move, upload, rename and New folder all use it; a rename or New folder that clashes is refused and asked again |
+| `namesClash` | `null` | `(incoming, existing) => boolean`, asked only about two names that are the same: whether they clash. `incoming` is `{ name, type }`. Unset, every same-name pair clashes, as on Windows. `(a, b) => a.type === 'folder' && b.type === 'folder'` keeps folder names unique and lets file names repeat: a pair that does not clash is no refusal and no `conflictResolver` question |
 | `columns` | `null` | the list's columns (below); unset: name, size, modified, type |
 | `searchScope` | `'folder'` | `'all'` searches the open folder and everything below it, with a Location column. Opening a folder hit keeps the query |
 | `locale` | `null` (`'en'`) | dates and numbers. See "Server rendering" |

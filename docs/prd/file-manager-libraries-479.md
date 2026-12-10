@@ -137,7 +137,13 @@ Non-goals:
   `localeCompare(…, { sensitivity: 'accent' })`: `gent` equals `Gent`, `Gént` does not, as on Windows.
 - A pure helper `sameName(a, b, comparison, locale?)` is the one comparison. Upload, paste, rename and New
   folder use it.
-- **Rename and New folder refuse a sibling's name (Q3).** The refusal is announced assertively
+- **New input `namesClash: ((incoming, existing) => boolean) | null`** (added after the PR #480 review, owner's
+  option (b)). Asked only for a pair with the same name, it decides whether that pair clashes; `incoming` is
+  `{ name, type }`. Unset, every same-name pair clashes, as on Windows. A consumer whose files may share a name
+  (Mercator's drawings) passes `(a, b) => a.type === 'folder' && b.type === 'folder'`. A pair that does not
+  clash is no refusal for rename and New folder, and no `conflictResolver` question for paste, move and upload.
+  `isNameClash(incoming, existing, { comparison, locale, predicate })` is the pure helper.
+- **Rename and New folder refuse a sibling's name (Q3)** when the two clash. The refusal is announced assertively
   (`messages.nameTaken(name)`).
   - Rename: the inline editor stays open. The node's own name in another case is a rename, not a clash.
   - New folder: the prompt is asked again with the refused name as its default.
@@ -361,7 +367,7 @@ Non-goals:
 
 | | Added | Changed |
 |---|---|---|
-| Inputs | `locale`, `timeZone`, `columns`, `sortColumns` (model), `nameComparison`, `uploadNameOf`, `accept`, `commands`, `hrefFor`, `searchScope` | — |
+| Inputs | `locale`, `timeZone`, `columns`, `sortColumns` (model), `nameComparison`, `namesClash`, `uploadNameOf`, `accept`, `commands`, `hrefFor`, `searchScope` | — |
 | Slots | `cellTemplate { node, column, text }` | — |
 | Outputs | `command`, `uploadCancel` | `errorReported` gains `kind: 'rejected'` with `fileName` |
 | Methods | — | `reportUploadProgress(id, update)` (Q5) |
@@ -413,8 +419,9 @@ The inputs:
   `.badge`.
 - `[(sortColumns)]` starting at `modifiedAt` descending, echoed in `<p data-testid="library-sort">` as
   `Sort: modifiedAt descending` (each column as `property direction`, joined by `, `; `none` when empty).
-- `locale="nl-BE"`, `timeZone="Europe/Brussels"`, `nameComparison="case-insensitive"`, `uploadNameOf`
-  strips the extension, `accept=".dwg,.dxf"`, `searchScope="all"`, native dialogs.
+- `locale="nl-BE"`, `timeZone="Europe/Brussels"`, `nameComparison="case-insensitive"`, `namesClash`
+  limited to folders (two drawings may share a name, as in Mercator), `uploadNameOf` strips the extension,
+  `accept=".dwg,.dxf"`, `searchScope="all"`, native dialogs.
 - `hrefFor`: files get `?drawing=<id>` on the demo's own path; folders none.
 - `commands`: "Open in a new tab" (menu, one file) and "Export DXF" (both, `iconKey: 'export'`, files
   only). Every `command` is echoed in `<p data-testid="library-command">` as
@@ -496,3 +503,10 @@ Small calls the decisions above left open, made in the code and covered by its s
   bag setters refuse URL attributes (`href`, `src`; Lit's `props()` throws on them).
 - **The demos drive uploads through the two-way `uploads`** (§7): React has no method handle (the
   compiler's rule), so `reportUploadProgress` is the Angular, Vue and Lit convenience over the same model.
+
+### From the PR #480 review (Mercator side)
+
+- **Which names clash is configurable** (D5, `namesClash`). Q3 made every sibling's name a clash, which
+  conflicts with Mercator's own D3 (only folder names are unique). The owner chose a component opt-out over
+  changing Mercator, so the default stays Windows' rule and Mercator passes a folders-only predicate.
+- **Drag to move is tested on WebKit too** (D12): S3 measured it there, and the e2e skip predated the spike.
