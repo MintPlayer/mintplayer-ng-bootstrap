@@ -2,8 +2,8 @@
 
 Issue: [#481](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/481) · Plan:
 [file-manager-gaps-481-plan.md](./file-manager-gaps-481-plan.md) · Spikes: `docs/prd/spikes/issue-481/` ·
-Status: **Accepted, 2026-12-10. Spikes S1–S5 run (§2.3); M0 done (§8, the owner's answers in a grilling
-session); M1 next. S5's screen-reader check (NVDA, VoiceOver) is still the owner's.**
+Status: **Accepted, 2026-12-10. Spikes S1–S5 run (§2.3), S5's screen-reader check included (NVDA, D5); M0
+done (§8, the owner's answers in a grilling session); M1 next.**
 - Three read-only investigations read `master` 49dad2c7c. Five spikes then measured it in Chromium, Firefox
   and WebKit, against the three demos. The notes and scripts are in `docs/prd/spikes/issue-481/`.
 - M0 settled Q1–Q10 and the test rules (§9). It also replaced Q3 with a policy input, `renameOnLeave` (D5).
@@ -280,12 +280,13 @@ PR, including the code snippet and the hierarchy chart.
     The arrow follows the border colour.
   - The panel's doc changes from "not used on its own" to naming the file manager as its second user.
 - **Coupling, accepted:** a later visual change to `bs-popover` changes the rename message too.
-- **Speech:** a refused Enter is no longer announced; the message becomes the focused editor's description.
-  - S5 measures whether NVDA and VoiceOver speak a description and `aria-invalid` that change on the focused
-    input.
-  - If they do not, the refusal keeps today's assertive announcement as well. Nothing is spoken twice then,
-    because the description change itself is silent. That holds the rule's purpose (CLAUDE.md "One message,
-    one channel").
+- **Speech (decided by S5's screen-reader check):** a refused Enter is no longer announced. The message is the
+  focused editor's description, and that is spoken.
+  - The owner checked NVDA, in Firefox and in Chrome, on 2026-12-10. On the refused Enter, with focus already
+    in the editor, NVDA spoke the new invalid state and the message.
+  - So the assertive announcement goes: keeping it would speak the message twice (CLAUDE.md "One message, one
+    channel").
+  - VoiceOver was not tested. NVDA was not silent, so it decides alone.
 - **Ending an edit without Enter or Escape: `renameOnLeave` (replaces Q3).** A new function input decides.
   It is named for what it returns, like `namesClash`; an `on…` name would read as an output in React.
   - **Signature:** `renameOnLeave?: (context) => 'commit' | 'keep' | 'give-up'`, with

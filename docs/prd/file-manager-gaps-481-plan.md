@@ -6,7 +6,7 @@ Status: **Accepted, 2026-12-10. S1–S5 run; M0 done (PRD §8, §9 T1–T4); M1 
 `fix/481-file-manager-gaps`, from `master` 49dad2c7c.
 - The PRD comes from three read-only investigations of the source and five spikes in the browser (PRD §2.3).
 - One PR here. Mercator's adoption is part of MintPlayer.Spark#819, after the release (PRD §10).
-- **Left for the owner's devices:** S5's speech check with NVDA and VoiceOver.
+- **S5's speech check:** done by the owner with NVDA in Firefox and Chrome (PRD D5). VoiceOver was not tested.
 
 **Tests first**, as in #479:
 - M1 writes the specs of every milestone (PRD §9), and one targeted run of only those files records them red.
@@ -117,7 +117,8 @@ one note in `docs/prd/spikes/issue-481/`, and its result is folded into the PRD.
   - Icons-view rename is dead; the owner confirmed it.
   - The `errorFeedback` contract works on the editor (Chromium's tree), but no place inside the row can show
     the message, and `.invalid-feedback`'s colour fails on a selected row. That is Q10.
-  - **Still open:** the owner's NVDA and VoiceOver check.
+  - **The owner's NVDA check** (Firefox and Chrome): NVDA speaks the invalid state and the message on the
+    refused Enter, so the assertive announcement goes (PRD D5). VoiceOver was not tested.
 
 ## Milestones
 

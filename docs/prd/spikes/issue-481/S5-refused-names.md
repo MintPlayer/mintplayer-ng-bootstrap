@@ -1,8 +1,15 @@
 # S5: refused names and icons-view rename (#481)
 
 Run 2026-12-10 in the Angular demo (Drawing library section), Chromium, through the Playwright MCP browser.
-The refusals are core logic, the same in every front. The screen-reader check with NVDA and VoiceOver
-remains the owner's (plan S5).
+The refusals are core logic, the same in every front.
+
+**The screen-reader check (the owner, 2026-12-10).**
+- **Setup:** NVDA in Firefox and in Chrome. A console snippet caught Enter in the rename editor before the file
+  manager did, so nothing was committed or announced. It only set `aria-invalid`, `aria-errormessage` and
+  `aria-describedby` on the focused editor, pointing at a message node at the end of `<body>`.
+- **Result:** on Enter, with focus already in the editor, NVDA spoke the change in both browsers. So D5 drops the
+  assertive announcement of a refused Enter.
+- VoiceOver was not tested.
 
 ## Today
 
