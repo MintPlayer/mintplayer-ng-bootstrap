@@ -241,10 +241,12 @@ test.describe('composite widgets are exactly ONE tab stop', () => {
 
   test('file-manager icon grid keeps a single tabbable card', async ({ page }) => {
     await page.goto('/enterprise/file-manager');
-    // Server-rendered, so wait for the live (hydrated) component before switching views.
-    await page.waitForSelector('.file-manager[data-mp-hydrated]');
-    await page.getByRole('button', { name: 'Icons view' }).click();
-    const cards = page.locator('.file-manager .icon-card');
+    // The page has two instances since #479 (the Drawing library): scope to the first, and wait for THAT one
+    // to be live (server-rendered, so hydration is the signal), not whichever hydrates first.
+    const fm = page.getByRole('region', { name: 'File manager', exact: true });
+    await expect(fm).toHaveAttribute('data-mp-hydrated');
+    await fm.getByRole('button', { name: 'Icons view' }).click();
+    const cards = fm.locator('.icon-card');
     await expect(cards.first()).toBeVisible();
     const tabIndexes = await cards.evaluateAll((els) => els.map((c) => (c as HTMLElement).tabIndex));
     expect(tabIndexes.length).toBeGreaterThan(1);

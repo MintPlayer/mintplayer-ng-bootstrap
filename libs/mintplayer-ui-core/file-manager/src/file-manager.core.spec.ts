@@ -377,13 +377,14 @@ describe('fileManagerCore uploads', () => {
   });
 
   it('tracks upload progress, announcing outcomes only', () => {
-    const entry: UploadEntry = { id: 'u1', file: file('a.png'), targetFolderId: null, progress: 0, status: 'pending' };
+    const entry: UploadEntry = { id: 'u1', file: file('a.png'), name: 'a.png', targetFolderId: null, progress: 0, status: 'pending' };
     const h = mount({ uploads: [entry, { ...entry, id: 'u2' }] });
-    h.call('reportUploadProgress', 'u1', 50, 'uploading');
-    h.call('reportUploadProgress', 'u1', 60);
-    h.call('reportUploadProgress', 'u1', 100, 'done');
-    h.call('reportUploadProgress', 'u2', 10, 'error', 'Too big');
-    h.call('reportUploadProgress', 'nope', 10);
+    // #479 D10: one update object replaced the positional arguments.
+    h.call('reportUploadProgress', 'u1', { progress: 50, status: 'uploading' });
+    h.call('reportUploadProgress', 'u1', { progress: 60 });
+    h.call('reportUploadProgress', 'u1', { progress: 100, status: 'done' });
+    h.call('reportUploadProgress', 'u2', { progress: 10, status: 'error', error: 'Too big' });
+    h.call('reportUploadProgress', 'nope', { progress: 10 });
     expect(h.state().uploads.map((u) => [u.status, u.progress, u.error])).toEqual([['done', 100, undefined], ['error', 10, 'Too big']]);
     h.call('clearUpload', 'u1');
     h.call('clearUpload', 'nope');
@@ -392,24 +393,34 @@ describe('fileManagerCore uploads', () => {
 });
 
 describe('fileManagerCore touch hold', () => {
-  const touch = (target: Element, type: string, count = 1) => {
-    const ev = new Event(type, { bubbles: true });
-    Object.defineProperty(ev, 'touches', { value: Array.from({ length: count }, () => ({ clientX: 3, clientY: 4 })) });
+  // #479 Q4: the long press rides the pointer gesture of the drag to move, not touch events.
+  const touch = (target: Element, type: string, o: { x?: number; pointerId?: number } = {}) => {
+    const ev = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: o.x ?? 3, clientY: 4 });
+    Object.defineProperty(ev, 'pointerId', { value: o.pointerId ?? 1 });
+    Object.defineProperty(ev, 'pointerType', { value: 'touch' });
     target.dispatchEvent(ev);
   };
 
   it('opens the menu after a long press, never after a move or a pinch', async () => {
     const h = mount({ viewMode: 'list' });
     const row = h.q('tr[data-row-key="b"]');
-    touch(row, 'touchstart');
-    touch(row, 'touchmove');
-    touch(row, 'touchstart', 2);
-    touch(h.q('nav'), 'touchstart');
+    // A move before the hold is a scroll.
+    touch(row, 'pointerdown');
+    touch(row, 'pointermove', { x: 30 });
+    touch(row, 'pointerup', { x: 30 });
+    // A second finger turns the press into a pinch.
+    touch(row, 'pointerdown');
+    touch(row, 'pointerdown', { pointerId: 2 });
+    touch(row, 'pointerup', { pointerId: 2 });
+    // Outside a row or card, a press is nothing.
+    touch(h.q('nav'), 'pointerdown', { pointerId: 3 });
     await wait(650);
     expect(h.state().contextMenu).toBeNull();
-    touch(row, 'touchstart');
+    touch(h.q('nav'), 'pointerup', { pointerId: 3 });
+    touch(row, 'pointerdown');
     await wait(650);
     expect(h.state().contextMenu).toMatchObject({ targetId: 'b', x: 3, y: 4 });
+    touch(row, 'pointerup');
     h.key(row, 'Enter');
     expect(h.events('nodeOpen')).toHaveLength(1);
   });

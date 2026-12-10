@@ -32,8 +32,9 @@ describe('folderEntries', () => {
     expect(ids(folderEntries(TREE, null, '  PIC ', []))).toEqual(['pics']);
   });
 
-  it('orders every entry by the sort column, numbers numerically', () => {
-    expect(ids(folderEntries(TREE, null, '', [{ property: 'name', direction: 'descending' }]))).toEqual(['readme', 'pics', 'docs']);
+  it('orders each group by the sort column, folders first, numbers numerically', () => {
+    // #479 item 3: this expected ['readme', 'pics', 'docs'], folders mixed in among the files.
+    expect(ids(folderEntries(TREE, null, '', [{ property: 'name', direction: 'descending' }]))).toEqual(['pics', 'docs', 'readme']);
     const sized = [...TREE, { id: 'big', parentId: null, name: 'a.bin', type: 'file' as const, size: 10_000 }];
     expect(ids(folderEntries(sized, null, '', [{ property: 'size', direction: 'ascending' }]).filter((n) => n.type === 'file'))).toEqual(['readme', 'big']);
   });
@@ -74,10 +75,11 @@ describe('permissions', () => {
   });
 
   it('enables commands from the selection and the clipboard', () => {
-    const none = fileManagerCommands(true, [], false);
+    // #479 D2: the context object replaced the bare `hasClipboard`.
+    const none = fileManagerCommands(true, [], { nodes: TREE, folderId: null, clipboard: null, allowUpload: false });
     expect(none.offered.delete).toBe(true);
     expect(none.enabled).toMatchObject({ delete: false, rename: false, paste: false, newFolder: true });
-    const two = fileManagerCommands(true, [TREE[1], TREE[2]], true);
+    const two = fileManagerCommands(true, [TREE[1], TREE[2]], { nodes: TREE, folderId: null, clipboard: { mode: 'copy', ids: ['notes'] }, allowUpload: false });
     expect(two.enabled).toMatchObject({ delete: true, rename: false, paste: true });
   });
 });

@@ -1,11 +1,11 @@
 import type { ComponentGroup } from '@mintplayer/ui-core/component';
 
 /**
- * The file manager's manifest (PRD #437 D10): `@mintplayer/nx-component-compiler`
+ * The file manager's manifest (PRD #437 D10, #479): `@mintplayer/nx-component-compiler`
  * generates `bs-file-manager` (Angular), `BsFileManager` (React, Vue) and
  * `mp-file-manager` (Lit) from it, the core in `file-manager.core.ts` and the
- * template in `templates/`. It composes the splitter, the treeview and the
- * datatable.
+ * template in `templates/`. It composes the splitter, the treeview, the
+ * datatable and the progress bar (which installs its own Bootstrap part).
  */
 export default {
   group: 'file-manager',
@@ -14,10 +14,12 @@ export default {
     'file-manager': {
       core: 'fileManagerCore',
       doc: [
-        'A file browser (#437): a folder tree and the open folder as a list or as icon cards, with a breadcrumb,',
-        'a toolbar, search, a context menu, inline rename and file drop. It renders intents (`operation`,',
-        '`uploadRequest`, `nodeOpen`); the consumer owns `nodes` and the backend. Two-way: `currentFolderId`,',
-        '`selectedIds`, `viewMode`, `uploads`, `pending`. Strings come from `messages`.',
+        'A file browser (#437, #479): a folder tree and the open folder as a list or as icon cards, with a breadcrumb,',
+        'a toolbar, search, a context menu, inline rename, file drop, drag to move and an uploads panel. It renders',
+        'intents (`operation`, `uploadRequest`, `nodeOpen`, `command`); the consumer owns `nodes` and the backend.',
+        'Two-way: `currentFolderId`, `selectedIds`, `viewMode`, `sortColumns`, `uploads`, `pending`. Strings come',
+        'from `messages`, dates and numbers from `locale` and `timeZone`. The `cellTemplate` slot renders the cells',
+        'of the column objects in `columns`. Below 36rem of its own width the tree becomes a Folders drawer.',
       ].join('\n'),
       inputs: {
         type: 'FileManagerInputs',
@@ -38,15 +40,28 @@ export default {
           loadChildren: { default: 'null', kind: false },
           uploads: { default: '[]', kind: false, model: true },
           pending: { default: '{}', kind: false, model: true },
+          locale: { default: 'null', kind: 'string' },
+          timeZone: { default: 'null', kind: 'string' },
+          columns: { default: 'null', kind: false },
+          sortColumns: { default: '[]', kind: false, model: true },
+          nameComparison: { default: "'exact'", kind: 'string' },
+          namesClash: { default: 'null', kind: false },
+          uploadNameOf: { default: 'null', kind: false },
+          accept: { default: 'null', kind: 'string' },
+          commands: { default: '[]', kind: false },
+          hrefFor: { default: 'null', kind: false },
+          searchScope: { default: "'folder'", kind: 'string' },
         },
       },
       outputs: {
         navigate: { type: 'NavigateEventDetail', doc: 'The user opened a folder.' },
         nodeOpen: { type: 'NodeOpenEventDetail', doc: 'A file was opened (double click or Enter).' },
         selectionChanged: { type: 'FileManagerSelectionEventDetail', doc: 'The selection changed.' },
-        uploadRequest: { type: 'UploadRequestEventDetail', doc: 'Files were dropped or picked, after conflict resolution.' },
-        operation: { type: 'OperationEventDetail', doc: 'Rename, delete, new folder or paste: the consumer applies it.' },
-        errorReported: { type: 'FileManagerErrorEventDetail', doc: '`reportError()` was called.' },
+        uploadRequest: { type: 'UploadRequestEventDetail', doc: 'Files were dropped or picked, after `accept` and conflict resolution.' },
+        uploadCancel: { type: 'UploadCancelEventDetail', doc: 'The user cancelled an upload: abort its request.' },
+        operation: { type: 'OperationEventDetail', doc: 'Rename, delete, new folder or paste (a drag to move is a cut paste): the consumer applies it.' },
+        command: { type: 'FileManagerCommandEventDetail', doc: 'One of `commands` was chosen, with the selected nodes and the open folder.' },
+        errorReported: { type: 'FileManagerErrorEventDetail', doc: '`reportError()` was called, or `accept` refused a file.' },
         childrenLoaded: { type: 'ChildrenLoadedEventDetail', doc: "A lazy folder's children arrived." },
       },
       methods: {
@@ -55,7 +70,7 @@ export default {
           markPending: { doc: 'Mark a node busy while the backend works on it.' },
           clearPending: { doc: "Clear a node's busy mark." },
           reportError: { doc: 'Fire `errorReported` with this message.' },
-          reportUploadProgress: { doc: "Move an upload's progress and status." },
+          reportUploadProgress: { doc: "Move an upload: `{ progress?, status?, error?, phase? }`." },
           clearUpload: { doc: 'Stop tracking an upload.' },
         },
       },

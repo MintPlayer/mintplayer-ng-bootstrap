@@ -1258,6 +1258,11 @@ export const datatableCore = defineCore<
       api.setState({ focusedKey: hit.flat.key });
       selectOnClick(hit.flat, ev);
       api.emit('rowClick', detail(hit.flat, hit.index, ev));
+      // A clicked link in a cell takes focus in Chromium and Firefox, and the row's keys work only while the
+      // row has it (#479 S6). An element that is no tab stop hands focus back; a control keeps it.
+      const active = host.ownerDocument.activeElement;
+      const row = target.closest<HTMLElement>('tbody > tr[data-row-key]');
+      if (row && active instanceof HTMLElement && active !== row && row.contains(active) && active.tabIndex < 0) row.focus();
     };
 
     const onDblClick = (ev: MouseEvent) => {

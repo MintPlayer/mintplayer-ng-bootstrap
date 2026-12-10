@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- Spike S5 (#479): the uploads panel (D10) at the bottom of the content pane. window.render(n) fills it with
+     n uploads; s5.cjs measures it at 1280 and 390 px. Bootstrap's progress rules are copied inline. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S5 uploads panel</title>
+<style>
+  body { margin: 0; font: 14px system-ui; }
+  .content-pane { display: flex; flex-direction: column; height: 480px; border: 1px solid #999; }
+  .content-body { flex: 1 1 auto; min-height: 6rem; overflow: auto; }
+  .uploads { flex: 0 1 auto; max-height: min(40%, 14rem); overflow-y: auto; border-top: 1px solid #ccc; padding: .25rem .5rem; }
+  .uploads ul { list-style: none; margin: 0; padding: 0; }
+  .upload { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name action" "bar bar" "status status"; gap: .125rem .5rem; padding: .25rem 0; }
+  .upload-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .upload-action { grid-area: action; }
+  .progress { grid-area: bar; display: flex; height: .5rem; overflow: hidden; background: #e9ecef; border-radius: .25rem; }
+  .progress-bar { background: #0d6efd; }
+  .upload-status { grid-area: status; font-size: .8125rem; color: #555; }
+  button:focus-visible { outline: 2px solid blue; }
+</style>
+</head>
+<body>
+<div class="content-pane">
+  <div class="content-body"><table><tr><td>Antwerpen.dwg</td></tr><tr><td>Brugge.dwg</td></tr></table></div>
+  <div class="uploads" role="region" aria-label="Uploads" id="uploads"><ul></ul></div>
+</div>
+<button type="button" id="after">After</button>
+<script>
+  window.render = (n) => {
+    const ul = document.querySelector('#uploads ul');
+    ul.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      const name = `Kortrijk-centrum-herinrichting-fase-${i + 1}.dwg`;
+      const done = i % 4 === 3;
+      const li = document.createElement('li');
+      li.className = 'upload';
+      li.innerHTML = `<span class="upload-name">${name}</span>`
+        + `<button type="button" class="upload-action" aria-label="${done ? 'Dismiss' : 'Cancel upload of'} ${name}">${done ? 'Dismiss' : 'Cancel'}</button>`
+        + `<div class="progress"><div class="progress-bar" role="progressbar" aria-label="${name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${done ? 100 : 40}" style="width: ${done ? 100 : 40}%"></div></div>`
+        + `<span class="upload-status">${done ? 'Done' : 'Uploading… 40%'}</span>`;
+      ul.append(li);
+    }
+  };
+  window.measure = () => {
+    const h = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height);
+    const panel = document.getElementById('uploads');
+    return { body: h('.content-body'), panel: h('#uploads'), entry: h('.upload'), scrolls: panel.scrollHeight > panel.clientHeight };
+  };
+</script>
+</body>
+</html>

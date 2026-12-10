@@ -17,6 +17,9 @@
   width: 100%;
   height: 100%;
   min-height: 24rem;
+  // The narrow layout follows the component's own width, not the viewport's (#479 D8). A container has no
+  // intrinsic inline size: the file manager needs a width from its context (it fills its parent).
+  container: file-manager / inline-size;
 }
 
 .toolbar {
@@ -55,10 +58,25 @@
 .toolbar-button:focus-visible,
 .view-toggle > button:focus-visible,
 .breadcrumb-segment:focus-visible,
+.folders-toggle:focus-visible,
 .icon-card:focus-visible,
-.search-input:focus-visible {
+.search-input:focus-visible,
+.upload-action:focus-visible,
+.uploads-summary:focus-visible {
   outline: 2px solid var(--bs-primary, #0d6efd);
   outline-offset: 1px;
+}
+
+.toolbar-glyph {
+  display: inline-flex;
+  align-items: center;
+}
+
+// The resolver's SVG for a command (#479 D13).
+/*! @mps-global */
+.toolbar-glyph[data-mps=file-manager] svg {
+  width: 1rem;
+  height: 1rem;
 }
 
 .toolbar-button[disabled],
@@ -154,6 +172,28 @@
   font-size: 0.85em;
 }
 
+// The narrow layout's drawer button (#479 D8): out of the layout and the accessibility tree on a wide host.
+.folders-toggle {
+  display: none;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0.15rem 0.5rem;
+  margin-inline-end: 0.25rem;
+  background-color: transparent;
+  border: 1px solid var(--mp-file-manager-border-color);
+  border-radius: 0.25rem;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.folders-toggle[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .split-area {
   flex: 1 1 auto;
   min-height: 0;
@@ -168,11 +208,82 @@
   min-height: 0;
 }
 
+// The tree pane is always an auto popover (#479 D8, S1): in flow on a wide host, the Folders drawer on a
+// narrow one. One treeview, so no second copy of its state.
 .tree-pane {
   width: 100%;
   height: 100%;
   overflow: auto;
   background-color: var(--mp-file-manager-pane-bg);
+}
+
+// The drawer look keys on the open state, outside any container query: a drawer left open while the host
+// widens stays a drawer until it is dismissed.
+.tree-pane:popover-open {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(20rem, 85vw);
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0.5rem 0;
+  border: 0;
+  border-inline-end: 1px solid var(--mp-file-manager-border-color);
+  box-shadow: 0 0 1rem rgba(0, 0, 0, 0.3);
+  background-color: var(--bs-body-bg, #fff);
+  color: var(--bs-body-color, inherit);
+}
+
+.tree-pane::backdrop {
+  background-color: rgba(0, 0, 0, 0.3);
+}
+
+@container file-manager (min-width: 36rem) {
+  // The closed popover back in flow, with the UA's popover box undone.
+  .tree-pane[popover]:not(:popover-open) {
+    display: block;
+    position: static;
+    inset: auto;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: auto;
+    color: inherit;
+    background-color: var(--mp-file-manager-pane-bg);
+  }
+}
+
+@container file-manager (max-width: 35.99rem) {
+  .folders-toggle {
+    display: inline-flex;
+  }
+}
+
+// The composed splitter below the breakpoint: the tree's pane collapsed to 0 (not display: none, which would
+// hide the open drawer too), the dividers hidden, and the content pane's measured width overridden, since the
+// splitter's engine does not refit when a pane goes. The !importants beat the engine's inline style.
+@container file-manager (max-width: 35.99rem) {
+  /*! @mps-global */
+  .split-area[data-mps=file-manager] .splitter-pane:has(> .tree-pane[data-mps=file-manager]) {
+    width: 0 !important;
+    flex: 0 0 0 !important;
+    min-width: 0 !important;
+    overflow: hidden;
+  }
+
+  /*! @mps-global */
+  .split-area[data-mps=file-manager] .splitter-divider {
+    display: none;
+  }
+
+  /*! @mps-global */
+  .split-area[data-mps=file-manager] .splitter-pane:has(> .content-pane[data-mps=file-manager]) {
+    width: auto !important;
+    flex: 1 1 0 !important;
+    min-width: 0;
+  }
 }
 
 .content-pane {
@@ -212,6 +323,35 @@
   background: transparent;
   color: inherit;
   font: inherit;
+  // A linked card (#479 D15) looks like the others.
+  text-decoration: none;
+  // A drag to move would select text across the cards (#479 S3).
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+// The folder under a drag: OS files, or a move (#479 D11, D12). Tree items and list rows are marked by the
+// core, so the mark is anchored on our own wrapper.
+.icon-card[data-drop-target='true'],
+.breadcrumb-segment[data-drop-target='true'] {
+  outline: 2px dashed var(--mp-file-manager-drop-overlay-border);
+  outline-offset: -2px;
+  background-color: var(--mp-file-manager-drop-overlay-bg);
+}
+
+/*! @mps-global */
+.split-area[data-mps=file-manager] [data-drop-target='true'] {
+  outline: 2px dashed var(--mp-file-manager-drop-overlay-border);
+  outline-offset: -2px;
+  background-color: var(--mp-file-manager-drop-overlay-bg);
+}
+
+// A row drag selects text in Chromium and WebKit (S3). Not preventDefault on pointerdown: focus would stop
+// following a click.
+/*! @mps-global */
+.content-body[data-mps=file-manager] tbody tr {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .icon-card:hover {
@@ -286,6 +426,122 @@
   border: 1px solid var(--bs-primary, #0d6efd);
   padding: 0.1rem 0.3rem;
   border-radius: 0.2rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+// The name as a link (#479 D15): it reads as the name, and the row stays the tab stop.
+.row-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.row-link:hover {
+  text-decoration: underline;
+}
+
+// The uploads panel (#479 D10, S5): bounded, so the list keeps most of the pane, and scrolled by itself.
+.uploads-panel {
+  flex: 0 1 auto;
+  max-height: min(40%, 14rem);
+  overflow-y: auto;
+  border-top: 1px solid var(--mp-file-manager-border-color);
+  background-color: var(--mp-file-manager-pane-bg);
+  font-size: 0.875rem;
+}
+
+.uploads-summary {
+  padding: 0.4rem 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.uploads-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 0.75rem 0.25rem;
+}
+
+.uploads-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.75rem 0.5rem;
+}
+
+.upload-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--mp-file-manager-border-color);
+}
+
+.upload-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload-bar {
+  grid-column: 1 / -1;
+}
+
+.upload-status,
+.upload-error {
+  grid-column: 1 / -1;
+  color: var(--bs-secondary-color, #6c757d);
+  font-size: 0.8rem;
+}
+
+.upload-error {
+  color: var(--bs-danger-text-emphasis, #b02a37);
+}
+
+.upload-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0.1rem 0.45rem;
+  background-color: transparent;
+  border: 1px solid var(--mp-file-manager-border-color);
+  border-radius: 0.25rem;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.upload-action:hover:not([disabled]) {
+  background-color: var(--bs-secondary-bg, rgba(0, 0, 0, 0.04));
+}
+
+.upload-action[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+// The ghost of a drag to move (#479 D12): a manual popover in the top layer. Never the pointer's hit.
+.drag-ghost {
+  position: fixed;
+  inset: auto;
+  left: var(--mp-file-manager-ghost-x, 0);
+  top: var(--mp-file-manager-ghost-y, 0);
+  margin: 0;
+  translate: 0.75rem 0.75rem;
+  pointer-events: none;
+  max-width: 16rem;
+  padding: 0.25rem 0.6rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border: 1px solid var(--mp-file-manager-border-color);
+  border-radius: 0.3rem;
+  background-color: var(--bs-body-bg, #fff);
+  color: var(--bs-body-color, inherit);
+  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.2);
+  font-size: 0.85rem;
 }
 
 .drop-overlay {
@@ -354,6 +610,18 @@
   cursor: not-allowed;
 }
 
+.menu-icon {
+  display: inline-flex;
+  width: 1rem;
+  height: 1rem;
+}
+
+/*! @mps-global */
+.menu-icon[data-mps=file-manager] svg {
+  width: 100%;
+  height: 100%;
+}
+
 .menu-separator {
   height: 1px;
   background-color: var(--mp-file-manager-border-color);
@@ -362,7 +630,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .icon-card,
-  .toolbar-button {
+  .toolbar-button,
+  .upload-action {
     transition: none !important;
   }
 }

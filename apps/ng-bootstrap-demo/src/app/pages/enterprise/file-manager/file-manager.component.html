@@ -1,13 +1,13 @@
 <h1 class="text-center flex-shrink-0">File manager</h1>
 
 <p>
-  Enterprise file-browser composed from <code>mp-splitter</code>,
-  <code>mp-treeview</code>, and <code>mp-datatable</code> Lit web components.
-  Tree on the left, file list on the right, breadcrumb above, toolbar with
+  Enterprise file browser composed from the splitter, the treeview, the datatable and the
+  progress bar. Tree on the left, file list on the right, breadcrumb above, toolbar with
   search, view-mode toggle, and file operations. The live demo below is
-  fully interactive: drag-drop files from your OS, rename inline, multi-select,
-  cut/copy/paste, switch the language, simulate read-only permissions, or
-  toggle on the lazy-load tree mode.
+  fully interactive: drag-drop files from your OS (onto a folder to upload into it), drag
+  items onto a folder to move them, rename inline, multi-select, cut/copy/paste, switch the
+  language (dates and numbers follow it), simulate read-only permissions, or toggle on the
+  lazy-load tree mode. Below 36rem of its own width the tree becomes a <em>Folders</em> drawer.
 </p>
 
 <bs-grid class="mb-3" [stopFullWidthAt]="'never'">
@@ -77,32 +77,16 @@
     [selectionMode]="selectionMode()"
     [iconResolver]="iconResolver"
     [messages]="messages()"
+    [locale]="intlLocale()"
     [dialogResolver]="activeDialogResolver()"
     [conflictResolver]="activeConflictResolver()"
     [loadChildren]="activeLoadChildren()"
     (operation)="onOperation($event, fm)"
     (uploadRequest)="onUpload($event, fm)"
+    (uploadCancel)="onUploadCancel($event)"
     (errorReported)="onError($event)">
   </bs-file-manager>
 </div>
-
-@if (fm.uploads().length > 0) {
-  <div class="mt-3 upload-progress-list">
-    <h2 class="h6">In-flight uploads</h2>
-    @for (upload of fm.uploads(); track upload.id) {
-      <div class="upload-row">
-        <span class="upload-name">{{ upload.file.name }}</span>
-        <div class="progress" role="progressbar"
-             [attr.aria-valuenow]="upload.progress" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-bar"
-               [class.bg-danger]="upload.status === 'error'"
-               [style.width.%]="upload.progress">{{ upload.progress }}%</div>
-        </div>
-        <span class="upload-status text-secondary small">{{ upload.status }}</span>
-      </div>
-    }
-  </div>
-}
 
 @if (toasts().length > 0) {
   <div class="mt-3 toast-stack">
@@ -111,6 +95,57 @@
     }
   </div>
 }
+
+<!-- ─── Drawing library (#479) ─────────────────────────────────────────── -->
+
+<h2 class="h4 mt-5">Drawing library</h2>
+<p>
+  A folder library of drawings, as an application shows one: its own columns with a kind badge,
+  newest first, dates and numbers in <code>nl-BE</code> and <code>Europe/Brussels</code>, name clashes
+  that ignore case and apply to folders only (two drawings may share a name; <code>namesClash</code>),
+  <code>.dwg</code> / <code>.dxf</code> uploads named without their extension, a
+  search across every folder, a link to each drawing, and two commands of its own.
+  <em>Shared</em> is read-only.
+</p>
+<div class="drawing-library border rounded">
+  <bs-file-manager
+    aria-label="Drawing library"
+    [nodes]="libraryNodes()"
+    [allowUpload]="true"
+    [columns]="libraryColumns"
+    [(sortColumns)]="librarySort"
+    [(uploads)]="libraryUploads"
+    [locale]="'nl-BE'"
+    [timeZone]="'Europe/Brussels'"
+    [nameComparison]="'case-insensitive'"
+    [namesClash]="libraryNamesClash"
+    [uploadNameOf]="libraryUploadName"
+    [accept]="'.dwg,.dxf'"
+    [searchScope]="'all'"
+    [hrefFor]="libraryHref"
+    [commands]="libraryCommands"
+    [iconResolver]="libraryIcon"
+    [messages]="libraryMessages"
+    (operation)="onLibraryOperation($event)"
+    (uploadRequest)="libraryUploader.start($event.uploads)"
+    (uploadCancel)="libraryUploader.cancel($event.id)"
+    (command)="libraryCommand.set(commandText($event))"
+    (errorReported)="libraryError.set(errorText($event))">
+    <ng-template bsFileManagerCellTemplate let-node let-column="column" let-text="text">
+      @if (column.name === 'kind' && node.type === 'file') {
+        <span class="badge text-bg-secondary">{{ text }}</span>
+      } @else {
+        {{ text }}
+      }
+    </ng-template>
+  </bs-file-manager>
+</div>
+<div class="small text-body-secondary mt-2">
+  <p class="mb-0" data-testid="library-sort">{{ librarySortText() }}</p>
+  <p class="mb-0" data-testid="library-command">{{ libraryCommand() }}</p>
+  <p data-testid="library-error">{{ libraryError() }}</p>
+</div>
+<bs-code-snippet [language]="'html'" [code]="snippetLibrary"></bs-code-snippet>
 
 <details class="mt-4">
   <summary>Keyboard shortcuts</summary>
@@ -129,7 +164,10 @@
     <li><kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd> — cut / copy / paste (<kbd>⌘</kbd> also works). Cut and copy need a selection, paste needs a filled clipboard, and each needs its operation to be enabled.</li>
     <li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> — new folder in the current location</li>
     <li><kbd>Shift</kbd>+<kbd>F10</kbd> / <kbd>ContextMenu</kbd> — open the context menu on the first selected item. With nothing selected, neither key does anything.</li>
-    <li><strong>Long-press</strong> (600 ms) on touch — opens the context menu</li>
+    <li><strong>Long-press</strong> (600 ms) on touch — opens the context menu; moving the finger after the hold drags the item instead</li>
+    <li><strong>Drag to move</strong> — drag a row or a card onto a folder (in the list, the tree or the breadcrumb) to move it there; <kbd>Esc</kbd> cancels the drag. The keyboard equivalent is <kbd>Ctrl</kbd>+<kbd>X</kbd>, open the folder, <kbd>Ctrl</kbd>+<kbd>V</kbd>.</li>
+    <li><strong>Folders</strong> button (narrow layout) — opens the folder tree as a drawer; choosing a folder or <kbd>Esc</kbd> closes it and returns focus to the button</li>
+    <li>Uploads panel — every upload has a <em>Cancel</em> button while it runs and a <em>Dismiss</em> button once it ends; <em>Dismiss finished</em> clears them all</li>
     <li>In the context menu: focus moves into it on open, <kbd>↑</kbd> / <kbd>↓</kbd> / <kbd>Home</kbd> / <kbd>End</kbd> rove between the items, <kbd>Esc</kbd> closes it</li>
     <li>While the rename editor is open it owns every key — <kbd>Enter</kbd> commits, <kbd>Esc</kbd> abandons the edit, and none of the shortcuts above fire</li>
   </ul>
@@ -160,13 +198,15 @@
 
 <h3 class="h5 mt-4">2. Upload pipeline with progress</h3>
 <p>
-  Drag-drop and the touch upload button both fire <code>(uploadRequest)</code>
-  carrying pre-registered <code>UploadEntry</code> IDs. Drive your real
-  upload (XHR / fetch / S3 SDK), then push percentage updates into the
-  component via <code>reportUploadProgress(id, pct, status?)</code>. The
-  <code>uploads</code> signal on the component reflects the in-flight set
-  so you can render a progress UI wherever you like (the live demo above
-  renders it directly below the file-manager).
+  A drop, the Upload button and a drop onto a folder all fire <code>(uploadRequest)</code>
+  carrying pre-registered <code>UploadEntry</code> IDs, after <code>[accept]</code> has
+  refused what it does not take (as <code>(errorReported)</code> with <code>kind: 'rejected'</code>).
+  Drive your real upload (XHR / fetch / S3 SDK), then move each entry with
+  <code>reportUploadProgress(id, &#123; progress, status, error, phase &#125;)</code>, or write the
+  two-way <code>[(uploads)]</code> yourself (the only channel React has). The component's own
+  <strong>Uploads</strong> panel shows each one with its progress bar, a <em>Cancel</em> button that
+  fires <code>(uploadCancel)</code> (abort your request there), and <em>Dismiss</em>. A
+  <code>phase</code> ("Converting…") shows a bar without a percentage while the server works.
 </p>
 <bs-code-snippet [language]="'ts'" [code]="snippetUploadPipeline"></bs-code-snippet>
 
@@ -231,6 +271,22 @@
 </p>
 <bs-code-snippet [language]="'ts'" [code]="snippetErrorBridge"></bs-code-snippet>
 
+<h3 class="h5 mt-4">9. Folder libraries: columns, commands, links, locale</h3>
+<p>
+  <code>[columns]</code> takes the built-ins by name (<code>'name'</code>, <code>'size'</code>,
+  <code>'modifiedAt'</code>, <code>'type'</code>, <code>'location'</code>) and column objects of your own,
+  whose value is <code>value(node)</code> or <code>node.meta[name]</code>; numbers sort numerically and
+  print in the locale. The <code>bsFileManagerCellTemplate</code> slot renders the cells of your column
+  objects. <code>[(sortColumns)]</code> is two-way, and folders always come first. <code>[commands]</code>
+  adds your own toolbar buttons and menu items (they fire <code>(command)</code> with the selected nodes),
+  <code>[hrefFor]</code> makes each file a link (a click still selects and a double click still opens; a
+  middle click follows it), and <code>[locale]</code> / <code>[timeZone]</code> format the dates and numbers. Without them the
+  component prints <code>en</code> in the runtime's zone; on a server render, bind the viewer's values
+  (from the request), or the server and the browser print different times. The Drawing library above
+  is wired like this:
+</p>
+<bs-code-snippet [language]="'ts'" [code]="snippetLibraryWiring"></bs-code-snippet>
+
 <h3 class="h5 mt-4">Checklist for production</h3>
 <ul>
   <li><strong>Backend wiring</strong> — handle every <code>kind</code> in <code>onOperation</code> + the upload pipeline.</li>
@@ -240,5 +296,7 @@
   <li><strong>Permissions</strong> — surface per-node <code>allowOperations</code> from your auth layer.</li>
   <li><strong>i18n</strong> — pipe your translation service through <code>[messages]</code>.</li>
   <li><strong>Scale</strong> — bind <code>[loadChildren]</code> if folder cardinality is unbounded.</li>
-  <li><strong>Touch</strong> — no extra wiring; long-press + upload button activate automatically on coarse pointers.</li>
+  <li><strong>Touch</strong> — no extra wiring; long-press, drag after a hold and the upload button work on coarse pointers.</li>
+  <li><strong>Width</strong> — the component sizes from its container (it is a size container itself): give it a width, never a shrink-to-fit parent.</li>
+  <li><strong>Locale</strong> — bind <code>[locale]</code> and <code>[timeZone]</code> to the viewer's, on the server too.</li>
 </ul>

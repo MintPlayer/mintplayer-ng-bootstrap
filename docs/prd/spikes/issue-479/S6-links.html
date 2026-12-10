@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- Spike S6 (#479): files as links (D15). Cards are <a role=option href> in a listbox; the list's name cell
+     holds an <a href tabindex=-1> inside a focusable row whose keys, like the datatable's, only work while
+     the row itself has focus. The handlers mimic what D15 proposes. Measured by s6.cjs; see S6-links.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S6 links</title>
+<style>
+  body { font: 14px system-ui; }
+  [role=listbox] { display: flex; gap: 1rem; padding: 1rem; }
+  [role=option] { display: block; width: 6rem; padding: 1rem; border: 1px solid #999; text-decoration: none; color: inherit; }
+  [role=option][aria-selected=true] { background: #cde; }
+  tr[aria-selected=true] { background: #cde; }
+  td { padding: .5rem 1rem; }
+</style>
+</head>
+<body>
+<div role="listbox" aria-label="Files" aria-multiselectable="true" id="cards">
+  <a role="option" href="?drawing=a" draggable="false" tabindex="0" aria-selected="false" data-id="a">Antwerpen</a>
+  <a role="option" href="?drawing=b" draggable="false" tabindex="-1" aria-selected="false" data-id="b">Brugge</a>
+  <a role="option" href="?drawing=c" draggable="false" tabindex="-1" aria-selected="false" data-id="c">Charleroi</a>
+</div>
+<table role="grid" aria-label="Files list" id="grid">
+  <tbody>
+    <tr tabindex="0" data-id="a" aria-selected="false"><td><a href="?drawing=a" tabindex="-1" draggable="false">Antwerpen</a></td><td>2 kB</td></tr>
+    <tr tabindex="-1" data-id="b" aria-selected="false"><td><a href="?drawing=b" tabindex="-1" draggable="false">Brugge</a></td><td>4 kB</td></tr>
+    <tr tabindex="-1" data-id="c" aria-selected="false"><td><a href="?drawing=c" tabindex="-1" draggable="false">Charleroi</a></td><td>1 kB</td></tr>
+  </tbody>
+</table>
+<button type="button" id="after">After the grid</button>
+<script>
+  window.log = [];
+  const select = (root, id, toggle) => root.querySelectorAll('[data-id]').forEach((el) => {
+    if (toggle) { if (el.dataset.id === id) el.setAttribute('aria-selected', String(el.getAttribute('aria-selected') !== 'true')); }
+    else el.setAttribute('aria-selected', String(el.dataset.id === id));
+  });
+  const plainButton = (ev) => ev.button === 0;
+  // Cards: a plain click selects, Ctrl/Cmd toggles, a middle click is left to the browser, double click and Enter open.
+  const cards = document.getElementById('cards');
+  cards.addEventListener('click', (ev) => {
+    const card = ev.target.closest('[role=option]');
+    if (!card || !plainButton(ev)) return;
+    ev.preventDefault();
+    select(cards, card.dataset.id, ev.ctrlKey || ev.metaKey);
+    log.push(`card-click:${card.dataset.id}${ev.ctrlKey || ev.metaKey ? ':toggle' : ''}`);
+  });
+  cards.addEventListener('dblclick', (ev) => { const card = ev.target.closest('[role=option]'); if (card) log.push(`open:${card.dataset.id}`); });
+  cards.addEventListener('keydown', (ev) => {
+    const card = ev.target.closest('[role=option]');
+    if (card && ev.key === 'Enter') { ev.preventDefault(); log.push(`open:${card.dataset.id}`); }
+  });
+  // Grid: the row keymap runs only with the row focused (the datatable's rule); a click on the name link selects and
+  // gives focus back to its row.
+  const grid = document.getElementById('grid');
+  grid.addEventListener('click', (ev) => {
+    const tr = ev.target.closest('tr');
+    if (!tr || !plainButton(ev)) return;
+    if (ev.target.closest('a')) ev.preventDefault();
+    if (window.refocusRow !== false) tr.focus();
+    select(grid, tr.dataset.id, ev.ctrlKey || ev.metaKey);
+    log.push(`row-click:${tr.dataset.id}`);
+  });
+  grid.addEventListener('keydown', (ev) => {
+    if (!ev.target.matches('tr')) { log.push(`key-ignored:${ev.key}`); return; }
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); ev.target.nextElementSibling?.focus(); }
+  });
+  document.addEventListener('dragstart', (ev) => log.push(`dragstart:${ev.target.nodeName}`));
+  document.addEventListener('auxclick', (ev) => log.push(`auxclick:${ev.button}`));
+</script>
+</body>
+</html>

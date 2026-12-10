@@ -1,0 +1,9 @@
+/* The file manager fills its wrapper, which gives it a size (#479: it is a size container itself). */
+.file-manager-demo {
+  height: 500px;
+}
+
+/* The Drawing library (#479): 480 px high, as docs/prd/file-manager-libraries-479.md §7 fixes it. */
+.drawing-library {
+  height: 30rem;
+}

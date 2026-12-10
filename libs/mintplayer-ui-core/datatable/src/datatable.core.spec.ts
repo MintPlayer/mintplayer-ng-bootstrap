@@ -339,6 +339,31 @@ describe('datatableCore selection', () => {
   });
 });
 
+describe('datatableCore focus after a click inside a row (#479 S6)', () => {
+  // The row's keymap runs only while the row itself has focus. A click on a link in a cell focuses the
+  // link (Chromium, Firefox), which left the arrows dead: measured in docs/prd/spikes/issue-479/S6-links.md.
+  it('gives focus back to the row after a click on an element inside it that is no tab stop', () => {
+    const h = mount();
+    const link = el('a', b({ href: '#two', tabindex: -1 }), 'Two');
+    // A data cell: the checkbox cell's clicks only select.
+    h.row('2').querySelector('td[data-column]')!.append(link);
+    link.focus();
+    h.click(link);
+    expect(document.activeElement).toBe(h.row('2'));
+    h.key(h.row('2'), 'ArrowDown');
+    expect(document.activeElement).toBe(h.row('3'));
+  });
+
+  it('leaves focus on a control inside the row that is a tab stop', () => {
+    const h = mount();
+    const field = el('input', b({ type: 'text' }));
+    h.row('2').querySelector('td[data-column]')!.append(field);
+    field.focus();
+    h.click(field);
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe('datatableCore sort and paging', () => {
   it('sorts from a header, adding a column with shift, back to page 1', () => {
     const h = mount({ pagination: true, perPage: 2, page: 2 });
