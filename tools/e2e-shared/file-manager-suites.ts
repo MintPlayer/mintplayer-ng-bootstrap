@@ -360,11 +360,17 @@ export function fileManagerLibrarySuite(test: Test, expect: Expect, options: Fil
       const fm = await open(page);
       await tool(fm, 'Icons view').click();
       await card(fm, 'antwerpen').click();
-      const dialog = page.waitForEvent('dialog', { timeout: 5_000 });
+      // window.prompt blocks the click until the dialog closes, so the listener dismisses it (as D16 does);
+      // awaiting the dialog after the click deadlocks.
+      const prompt = new Promise<string[]>((resolve) =>
+        page.once('dialog', async (dialog) => {
+          resolve([dialog.type(), dialog.message(), dialog.defaultValue()]);
+          await dialog.dismiss();
+        }),
+      );
       await tool(fm, 'Rename').click();
-      const prompt = await dialog;
-      expect([prompt.type(), prompt.message(), prompt.defaultValue()]).toEqual(['prompt', 'New name for Antwerpen', 'Antwerpen']);
-      await prompt.dismiss();
+      expect(await prompt).toEqual(['prompt', 'New name for Antwerpen', 'Antwerpen']);
+      await expect(card(fm, 'antwerpen')).toContainText('Antwerpen');
     });
 
     test("starts the tree at the consumer's width, and reports a divider move back (D7)", async ({ page }) => {
