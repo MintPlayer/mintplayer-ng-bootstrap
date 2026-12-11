@@ -214,9 +214,12 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     await dock.evaluate((el: HTMLElement) => {
       el.style.width = '320px';
     });
-    await expect(dock.locator('.dock-toolbar[data-pane="standard"]')).toHaveAttribute('data-overflowing', 'true');
-    // The commands now scroll along the row; the demo marks the overflow through the slot.
-    await expect(dock.getByRole('group', { name: 'Standard commands' })).toHaveClass(/cad-toolbar--overflowing/);
+    // #483 Q15: the toolbar's button bar gets the toolbar's width and moves the rest into More.
+    const more = dock.getByRole('toolbar', { name: 'Standard commands' }).getByRole('button', { name: 'More', exact: true });
+    await expect(more).toBeVisible();
+    const toolbar = (await dock.locator('.dock-toolbar[data-pane="standard"]').boundingBox())!;
+    const moreBox = (await more.boundingBox())!;
+    expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(toolbar.x + toolbar.width + 1);
     const after = await dockedRects(dock);
     expect(after.trayHeight).toBeCloseTo(before.trayHeight, 0);
     expect(after.dockedTop).toBeCloseTo(before.dockedTop, 0);

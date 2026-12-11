@@ -1,0 +1,149 @@
+import { test, expect, Page, Locator } from '@playwright/test';
+
+/**
+ * #483: the Button bar demo page. The bars render from the page's own state (the groups go through
+ * `applyButtonBarChange`), so every assertion reads the committed DOM: the toolbar's buttons, its
+ * menus in the body overlay, the page's "Last command" line, and the page announcer. The same file
+ * runs in the ng, React and Vue demos.
+ */
+
+const bar = (page: Page, name: string) => page.getByRole('toolbar', { name, exact: true });
+const button = (scope: Locator, name: string) => scope.getByRole('button', { name, exact: true });
+const group = (scope: Locator, name: string) => scope.getByRole('group', { name, exact: true });
+/** The open menu: a closed one is kept, but `hidden`, so out of the accessibility tree. */
+const menu = (page: Page) => page.getByRole('menu');
+const announced = (page: Page, text: string) => page.locator('[data-mp-page-announcer]', { hasText: text });
+
+test.describe('button bar (#483)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/advanced/button-bar');
+    // role="toolbar" is written only once the bar is live.
+    await expect(bar(page, 'Formatting')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('one tab stop, and the arrow keys rove over the buttons', async ({ page }) => {
+    const formatting = bar(page, 'Formatting');
+    const stops = formatting.locator('[tabindex="0"]');
+    await expect(stops).toHaveCount(1);
+    await expect(stops).toHaveAccessibleName('New');
+    await stops.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(button(formatting, 'Open')).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(button(formatting, 'Underline')).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(button(formatting, 'New')).toBeFocused();
+    await expect(button(formatting, 'Bold')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a narrow bar moves buttons into More by priority; a toggle there keeps the menu open', async ({ page }) => {
+    await page.setViewportSize({ width: 560, height: 900 });
+    const formatting = bar(page, 'Formatting');
+    const more = button(formatting, 'More');
+    await expect(more).toBeVisible();
+    // Save has priority 1: the last to go. New has none: among the first.
+    await expect(button(formatting, 'Save')).toBeVisible();
+    await expect(button(formatting, 'New')).toHaveCount(0);
+
+    await more.click();
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).getByRole('menuitem', { name: 'New', exact: true })).toBeVisible();
+    const italic = menu(page).getByRole('menuitemcheckbox', { name: 'Italic', exact: true });
+    await expect(italic).toHaveAttribute('aria-checked', 'false');
+    await italic.click();
+    await expect(italic).toHaveAttribute('aria-checked', 'true');
+    await expect(menu(page)).toBeVisible();
+    await expect(page.getByTestId('last-command')).toHaveText('Last command: Italic');
+
+    await page.keyboard.press('Escape');
+    await expect(menu(page)).toHaveCount(0);
+    await expect(more).toBeFocused();
+  });
+
+  test('wrap takes more lines and never shows More', async ({ page }) => {
+    await page.setViewportSize({ width: 560, height: 900 });
+    const wrapped = bar(page, 'Wrapped');
+    await expect(button(wrapped, 'More')).toHaveCount(0);
+    await expect(button(wrapped, 'New')).toBeVisible();
+    await expect(button(wrapped, 'Underline')).toBeVisible();
+  });
+
+  test.describe('customize mode', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.getByTestId('customize').click();
+      await expect(bar(page, 'Standard')).toHaveAttribute('data-mode', 'customize');
+      await expect(bar(page, 'Review')).toHaveAttribute('data-mode', 'customize');
+    });
+
+    test('adds a command from the picker, then removes it', async ({ page }) => {
+      const standard = bar(page, 'Standard');
+      await button(standard, 'Add a command to Format').click();
+      const picker = page.getByRole('dialog', { name: 'Add a command to Format' });
+      await expect(picker).toBeVisible();
+      await picker.getByRole('combobox', { name: 'Filter commands' }).fill('comm');
+      await expect(picker.getByRole('option')).toHaveText(['Comment']);
+      await page.keyboard.press('Enter');
+      await expect(button(group(standard, 'Format'), 'Comment')).toBeVisible();
+      await expect(announced(page, 'Comment added to Format.')).toHaveCount(1);
+
+      await button(group(standard, 'Format'), 'Comment').click();
+      await menu(page).getByRole('menuitem', { name: 'Remove', exact: true }).click();
+      await expect(button(group(standard, 'Format'), 'Comment')).toHaveCount(0);
+    });
+
+    test('"Move to…" puts a button into a group of the other bar', async ({ page }) => {
+      const standard = bar(page, 'Standard');
+      const review = bar(page, 'Review');
+      await button(review, 'Find').click();
+      await menu(page).getByRole('menuitem', { name: /^Move to Edit/ }).click();
+      await expect(button(group(standard, 'Edit'), 'Find')).toBeVisible();
+      await expect(button(review, 'Find')).toHaveCount(0);
+    });
+
+    test('rename refuses an empty name, then renames the group', async ({ page }) => {
+      const standard = bar(page, 'Standard');
+      await button(standard, 'File').click();
+      await menu(page).getByRole('menuitem', { name: 'Rename', exact: true }).click();
+      const name = standard.getByRole('textbox', { name: 'Group name' });
+      await expect(name).toBeFocused();
+      await name.fill('');
+      await name.press('Enter');
+      await expect(name).toHaveAttribute('aria-invalid', 'true');
+      await expect(standard.getByText('A group needs a name.')).toBeVisible();
+      await name.fill('Document');
+      await name.press('Enter');
+      await expect(group(standard, 'Document')).toBeVisible();
+      await expect(group(standard, 'File')).toHaveCount(0);
+    });
+
+    test('Reset puts the preset back, and Done leaves customize mode in both bars', async ({ page }) => {
+      const standard = bar(page, 'Standard');
+      await button(group(standard, 'File'), 'New').click();
+      await menu(page).getByRole('menuitem', { name: 'Remove', exact: true }).click();
+      await expect(button(group(standard, 'File'), 'New')).toHaveCount(0);
+
+      await button(standard, 'Reset').click();
+      await expect(button(group(standard, 'File'), 'New')).toBeVisible();
+
+      await button(standard, 'Done').click();
+      await expect(standard).toHaveAttribute('data-mode', 'use');
+      await expect(bar(page, 'Review')).toHaveAttribute('data-mode', 'use');
+      await expect(page.getByTestId('customize')).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+});
+
+test.describe('button bar without JavaScript (#483 Q16)', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the server renders every button, wrapped and disabled', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto('/advanced/button-bar');
+    const formatting = page.getByTestId('resizable-bar');
+    await expect(formatting).not.toHaveAttribute('role', 'toolbar');
+    await expect(formatting).toHaveClass(/button-bar-wrap/);
+    await expect(formatting.getByRole('button')).toHaveCount(11);
+    await expect(formatting.locator('button:not([disabled])')).toHaveCount(0);
+  });
+});
