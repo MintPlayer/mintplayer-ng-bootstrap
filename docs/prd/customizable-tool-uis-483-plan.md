@@ -2,8 +2,12 @@
 
 PRD: [customizable-tool-uis-483.md](./customizable-tool-uis-483.md)
 
-Status: **Draft, 2026-12-11. The three read-only investigations are done (PRD §2). S1–S7 not run. M0
-open.** Branch `feat/483-customizable-tool-uis`, from `master` 2795f7013.
+Status: **Accepted, 2026-12-11.**
+- The three read-only investigations are done (PRD §2).
+- S1–S6 are run, with notes in `docs/prd/spikes/issue-483/` (PRD §8.3). S7 runs on the real bar in M6.
+- M0 is done in two grilling rounds (PRD §8.1, §8.2).
+
+Branch `feat/483-customizable-tool-uis`, from `master` 2795f7013.
 - One PR here, as one task. Mercator's adoption is part of MintPlayer.Spark#822, after the release (PRD §10).
 - **The spikes come before M0's answers are final.** Several questions depend on what the spikes measure:
   Q2 and Q3 on S1 and S4, Q5 on S5, Q15 on S6, Q16 on S7. M0 can open with the other questions.

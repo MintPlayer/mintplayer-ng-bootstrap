@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<!-- Spike S5 (#483): measuring a grouped bar. Throwaway. Served from the repo root (python -m http.server).
+     A measuring copy (every button, nowrap, nothing shrinks) and a live strip. run() hides random subsets in the
+     live strip and compares its real width with two predictions from the copy's numbers:
+       naive: sum of widths + one uniform gap (priority-nav's math today),
+       grouped: per group, sum of visible widths + (k-1) inner gaps; between visible groups, the outer gap. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S5 bar measure</title>
+<link rel="stylesheet" href="/node_modules/bootstrap/dist/css/bootstrap.min.css">
+<style>
+  .bar { display: flex; flex-wrap: nowrap; align-items: center; gap: .25rem; }
+  .bar > .btn-group { flex: none; }
+  .bar > .vr { flex: none; align-self: stretch; }
+  .bar .ico { display: inline-block; width: 1.25em; text-align: center; }
+  .measure { height: 0; overflow: hidden; visibility: hidden; }
+  .measure .bar { width: max-content; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="p-3">
+<div class="measure" aria-hidden="true"><div class="bar" id="copy"></div></div>
+<div class="bar" id="live"></div>
+<script>
+  const GROUPS = [
+    ['💾 Save', '📂 Open', '🖨'],
+    ['✂ Cut', '📋 Copy', '📌 Paste', '↶'],
+    ['B', 'I', 'U'],
+    ['🔍 Find', '⚙ Settings'],
+  ];
+  function fill(bar) {
+    GROUPS.forEach((g, gi) => {
+      if (gi > 0) { const s = document.createElement('div'); s.className = 'vr'; s.dataset.sep = gi; bar.append(s); }
+      const grp = document.createElement('div');
+      grp.className = 'btn-group'; grp.dataset.group = gi;
+      g.forEach((label, bi) => {
+        const b = document.createElement('button');
+        b.className = 'btn btn-outline-secondary'; b.dataset.key = `${gi}.${bi}`;
+        const [ico, ...text] = label.split(' ');
+        b.innerHTML = `<span class="ico">${ico}</span>${text.length ? ' ' + text.join(' ') : ''}`;
+        grp.append(b);
+      });
+      bar.append(grp);
+    });
+  }
+  fill(document.getElementById('copy'));
+  fill(document.getElementById('live'));
+
+  function measureCopy() {
+    const copy = document.getElementById('copy');
+    const widths = new Map(); const order = [];
+    const btns = [...copy.querySelectorAll('[data-key]')];
+    btns.forEach((b) => { widths.set(b.dataset.key, b.getBoundingClientRect().width); order.push(b.dataset.key); });
+    // inner gap: inside group 0 between its first two buttons; outer gap: group 0's last to group 1's first.
+    const r = (k) => copy.querySelector(`[data-key="${k}"]`).getBoundingClientRect();
+    const inner = r('0.1').left - r('0.0').right;
+    const outer = r('1.0').left - r('0.2').right;
+    const uniform = parseFloat(getComputedStyle(copy).columnGap);
+    return { widths, order, inner, outer, uniform };
+  }
+  function liveSpan() {
+    const vis = [...document.querySelectorAll('#live [data-key]')].filter((b) => b.offsetParent !== null);
+    if (!vis.length) return 0;
+    return vis[vis.length - 1].getBoundingClientRect().right - vis[0].getBoundingClientRect().left;
+  }
+  // ?detach: overflowed buttons leave the DOM (what a template that renders only the visible ones does), so
+  // Bootstrap's "+ .btn" and :first-child / :last-child rules see the real neighbours.
+  const DETACH = new URLSearchParams(location.search).has('detach');
+  const parked = new Map();
+  function apply(hiddenKeys) {
+    const live = document.getElementById('live');
+    if (DETACH) {
+      parked.forEach(({ node, parent, next }) => parent.insertBefore(node, next && next.isConnected ? next : null));
+      parked.clear();
+      // restore order: rebuild every group from the copy's order
+      live.querySelectorAll('.btn-group').forEach((g) => {
+        [...g.children].sort((a, b) => +a.dataset.key.split('.')[1] - +b.dataset.key.split('.')[1]).forEach((c) => g.append(c));
+      });
+      [...live.querySelectorAll('[data-key]')].filter((b) => hiddenKeys.has(b.dataset.key)).forEach((b) => {
+        parked.set(b.dataset.key, { node: b, parent: b.parentElement, next: b.nextElementSibling });
+      });
+      parked.forEach(({ node }) => node.remove());
+      live.querySelectorAll('.btn-group').forEach((g) => { g.hidden = g.children.length === 0; });
+      const shown = [...live.querySelectorAll('.btn-group')].map((g) => !g.hidden);
+      live.querySelectorAll('.vr').forEach((s) => { const gi = +s.dataset.sep; s.hidden = !(shown[gi] && shown.slice(0, gi).some(Boolean)); });
+      return;
+    }
+    live.querySelectorAll('[data-key]').forEach((b) => { b.hidden = hiddenKeys.has(b.dataset.key); });
+    // a group with no visible button, and the separator before it, go too
+    live.querySelectorAll('.btn-group').forEach((g) => { g.hidden = ![...g.children].some((b) => !b.hidden); });
+    const groupsShown = [...live.querySelectorAll('.btn-group')].map((g) => !g.hidden);
+    live.querySelectorAll('.vr').forEach((s) => {
+      const gi = +s.dataset.sep;
+      const before = groupsShown.slice(0, gi).some(Boolean);
+      s.hidden = !(groupsShown[gi] && before);
+    });
+  }
+  function predict(m, hiddenKeys) {
+    const vis = m.order.filter((k) => !hiddenKeys.has(k));
+    const naive = vis.reduce((s, k) => s + m.widths.get(k), 0) + m.uniform * Math.max(0, vis.length - 1);
+    let grouped = 0; let prevGroup = null;
+    vis.forEach((k) => {
+      const g = k.split('.')[0];
+      if (prevGroup !== null) grouped += g === prevGroup ? m.inner : m.outer;
+      grouped += m.widths.get(k); prevGroup = g;
+    });
+    return { naive, grouped };
+  }
+  function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+  window.run = (trials = 200, seed = 7) => {
+    const m = measureCopy();
+    const rand = rng(seed);
+    let maxNaive = 0, maxGrouped = 0;
+    for (let t = 0; t < trials; t++) {
+      const hidden = new Set(m.order.filter(() => rand() < 0.4));
+      apply(hidden);
+      const actual = liveSpan();
+      const p = predict(m, hidden);
+      maxNaive = Math.max(maxNaive, Math.abs(p.naive - actual));
+      maxGrouped = Math.max(maxGrouped, Math.abs(p.grouped - actual));
+    }
+    apply(new Set());
+    return { inner: m.inner, outer: m.outer, uniform: m.uniform, maxNaive, maxGrouped, dpr: devicePixelRatio };
+  };
+  // A group in a nowrap flex row shrinks unless flex: none; measure what Bootstrap alone does.
+  window.shrinkCheck = () => {
+    const bar = document.getElementById('live');
+    bar.style.width = '300px';
+    bar.querySelectorAll('.btn-group').forEach((g) => (g.style.flex = ''));
+    const g = bar.querySelector('.btn-group'); const before = g.getBoundingClientRect().width;
+    g.style.flex = '0 1 auto';
+    const shrunk = g.getBoundingClientRect().width;
+    g.style.flex = ''; bar.style.width = '';
+    return { naturalWidthWithFlexNone: before, withDefaultFlexShrink: shrunk };
+  };
+</script>
+</body>
+</html>

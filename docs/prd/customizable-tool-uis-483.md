@@ -521,6 +521,76 @@ In each of the three demo apps (ng, React, Vue):
 16. **The server render of a one-row bar.** Wrapped until hydrated (a layout shift), or clipped with nothing
     focusable (buttons are disabled anyway)? S7 measures both.
 
+### 8.1 The owner's answers, round 1 (2026-12-11)
+
+These override the proposals above where they differ. §4 is rewritten from them once the spikes have run.
+
+- **Q1.** Engine + `sortable-list` component + **directives**: `[bsSortable]` on the consumer's container
+  (list value, connect, orientation, messages, `move` output) and `[bsSortableItem]` on each child (list,
+  item, index). They coordinate through the engine's registry, not a context. Same engine under all three.
+- **Q4.** Both: a synchronous `canDrop(item, from, to)` while hovering, and `confirmDrop(move): boolean |
+  Promise<boolean>` once, at the drop. While it is pending the item is `aria-busy` and cannot be dragged;
+  `false` snaps back and announces the refusal; `true` emits `move`.
+- **Catalog (new).** Like Visual Studio's Customize > Commands. The developer gives the bar the full set of
+  commands, `commands: { id, label, icon, category, pressed, disabled }[]`. A group's buttons are placements
+  of a command, so two placements of Bold share its `pressed` state. The same command may be placed any number
+  of times, anywhere. In customize mode each group has "Add command", which opens a **filterable panel**: a
+  filter input over a listbox grouped by category, in an overlay, full width on a phone.
+- **Hide and show are dropped.** Add and remove replace them. Removing a placement deletes it; the catalog
+  brings it back.
+- **Q9.** Removing a group removes its placements. A non-empty group asks first, inline in its header ("Remove
+  group and its 4 buttons? Remove / Cancel"); an empty one goes at once.
+- **Q11. No ids in the API.** Events carry the consumer's own objects and positions: a move is `{ item: <the
+  placement>, from: { list: <the group>, index }, to: { list, index } }`. "Add group" and "Add command" emit
+  what is needed to create the object (a label, a command) and where; the consumer creates it, with an id if
+  its storage needs one. Inside, keying is by object identity, or by an optional `trackBy` function (like
+  Angular's `@for` track).
+- **Q10.** "Move to…" lists the groups of every **mounted** bar with the same `connect` key, through the
+  engine's registry. The consumer specifies nothing.
+- **Q6.** A toggle in the "More" menu flips and the menu **stays open**. Escape or a click outside closes it.
+- **Q7.** A disabled command stays in the arrow-key order, with `aria-disabled`.
+- **Q8.** `.btn-toolbar` with one joined `.btn-group` per group. Per-bar `variant` (default
+  `outline-secondary`) and `display` (`icon`, `text` or `icon-text`). The label is always the accessible name.
+- **Q12.** Ship `applyButtonBarChange`.
+- **Q13.** `showDockPane`, and normalize compacts `zIndex` (order kept) once one passes a ceiling below 9000.
+- **Q14.** `panes: string[]`; a closed pane that may not close is reopened through `place`; an optional
+  `viewport: { width, height }` clamps floating bounds. Returns `{ layout, dropped, added }`.
+### 8.2 The owner's answers, round 2, after the spikes (2026-12-11)
+
+- **Q2.** The Alt chords (Alt+Arrow, Alt+Home/End, Alt+PageUp/PageDown) **and** a pick-up mode: Space on an
+  item's handle picks it up, the arrows move it (past an end, into the neighbouring connected list), Enter
+  drops it, Escape puts it back. Each step is announced; only the drop emits `move`.
+- **Q3.** The whole item is the drag source. A mouse or pen drags after 4px. Touch drags after the
+  library's **600 ms** hold, and a quick swipe scrolls (S1's variant A).
+- **Q5.** Single buttons overflow, lowest priority first. A group with nothing left goes with its separator.
+- **Q15.** **No more scrolling toolbars.** A toolbar's content always gets the toolbar's real width (S6's
+  opt-in becomes the only behaviour), and its body clips instead of scrolling. A `button-bar` in a toolbar
+  moves its excess into its "More" menu, exactly as priority-nav does. Any other content is clipped and gets
+  the slot's `overflowing` flag. There is no dock-owned menu and no new pane option.
+- **Q16.** Before hydration the bar renders wrapped, with every button disabled. Once hydrated it measures,
+  and goes to one row with "More".
+
+### 8.3 What the spikes decided
+
+The notes are in `docs/prd/spikes/issue-483/`.
+- **S1:** touch drags the whole item through `touchmove` `preventDefault` after the hold. The page still
+  scrolls on a quick swipe. Real phones are an owner check.
+- **S2:** a keyed re-render loses focus in every engine, and WebKit has no `moveBefore`. The engine refocuses
+  the moved element if it is still connected, and otherwise the item at `to.index`. The preview is an
+  indicator plus a ghost in one top-layer popover, never transforms on the consumer's nodes.
+- **S3:** `elementFromPoint` picks the list, so floating windows and the outer list's group headers resolve
+  themselves. Item rects are cached per list. The index uses midpoints, by rows in a wrapping list.
+- **S4:** every chord reaches the page in all three engines. A real Alt+Left, and NVDA, are owner checks.
+- **S5:** overflowed buttons are **not rendered** in the strip. Hiding them breaks Bootstrap's joined
+  borders. `computeOverflowIds` gains groups (an inner and an outer gap), exact to 0px. Groups are
+  `flex: none`.
+- **S6:**
+  - #474's `flex: 0 0 auto` pane content kept the bar at its full width. Letting it shrink gives the bar the
+    body's width.
+  - Floating windows share the root stacking context with body overlays (1000 and up), so the `zIndex`
+    compaction ceiling is 500. Above it, windows are renumbered `10 + 2 × rank`.
+- **S7** runs on the real bar in M6: the wrapped server render, and the shift at hydration.
+
 ## 9. Tests (written first, plan M1)
 
 Each new test is recorded red on `master`, failing on its defect or on the missing API, as #481's T1 requires.

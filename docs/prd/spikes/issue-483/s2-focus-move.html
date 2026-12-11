@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- Spike S2 (#483): does a focused node keep focus when a keyed re-render moves it? Every front reorders keyed
+     nodes with insertBefore (or Lit's repeat, the same). Throwaway. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>S2 focus move</title></head>
+<body>
+<ul id="list"><li><button>0</button></li><li><button>1</button></li><li><button>2</button></li><li><button>3</button></li></ul>
+<script>
+  window.check = () => {
+    const list = document.getElementById('list');
+    const out = {};
+    const btn = () => list.children[2].querySelector('button');
+    // 1. insertBefore: move the focused item's <li> to the front
+    let b = btn(); b.focus();
+    list.insertBefore(b.parentElement, list.firstElementChild);
+    out.insertBefore = document.activeElement === b;
+    // 2. append (move to the end)
+    b = list.children[1].querySelector('button'); b.focus();
+    list.append(b.parentElement);
+    out.append = document.activeElement === b;
+    // 3. moveBefore, where it exists (state-preserving move)
+    out.hasMoveBefore = typeof list.moveBefore === 'function';
+    if (out.hasMoveBefore) {
+      b = list.children[2].querySelector('button'); b.focus();
+      list.moveBefore(b.parentElement, list.firstElementChild);
+      out.moveBefore = document.activeElement === b;
+    }
+    return out;
+  };
+</script>
+</body>
+</html>

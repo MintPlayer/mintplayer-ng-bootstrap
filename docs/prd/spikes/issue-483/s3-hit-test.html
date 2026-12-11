@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<!-- Spike S3 (#483): hit testing across connected and nested lists. Throwaway.
+     6 groups (outer vertical list) x 35 items (inner wrapping lists) = 210 items in a scroller, plus a
+     "floating window" over group 2 holding its own list, plus an empty list.
+     Strategy A: elementFromPoint -> innermost [data-list], then fresh item rects on every move.
+     Strategy C: elementFromPoint -> list, item rects cached per list at drag start (refreshed on scroll). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S3 hit test</title>
+<style>
+  body { margin: 0; font: 14px system-ui; }
+  #scroller { height: 600px; overflow: auto; width: 700px; position: relative; }
+  .group { border: 1px solid #999; margin: 6px; }
+  .group > header { background: #eee; padding: 4px; }
+  .items { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; min-height: 32px; }
+  .item { padding: 4px 8px; border: 1px solid #ccc; }
+  #float { position: absolute; left: 380px; top: 160px; width: 260px; background: #fff; border: 2px solid #36c;
+           z-index: 10; }
+  #float .items { flex-direction: column; flex-wrap: nowrap; }
+</style>
+</head>
+<body>
+<div id="scroller">
+  <div class="outer" data-list="groups" data-orientation="vertical"></div>
+</div>
+<div id="float"><header>Floating window</header><div class="items" data-list="float" data-orientation="vertical"></div></div>
+<script>
+  const outer = document.querySelector('.outer');
+  for (let g = 0; g < 6; g++) {
+    const sec = document.createElement('section'); sec.className = 'group'; sec.dataset.item = `g${g}`;
+    sec.innerHTML = `<header>Group ${g}</header><div class="items" data-list="g${g}" data-orientation="wrap"></div>`;
+    const items = sec.querySelector('.items');
+    const n = g === 5 ? 0 : 35; // group 5 is an empty list
+    for (let i = 0; i < n; i++) {
+      const it = document.createElement('div'); it.className = 'item'; it.dataset.item = `g${g}.${i}`;
+      it.textContent = `Item ${i}${i % 4 === 0 ? ' long label' : ''}`; items.append(it);
+    }
+    outer.append(sec);
+  }
+  const fl = document.querySelector('#float .items');
+  for (let i = 0; i < 10; i++) {
+    const it = document.createElement('div'); it.className = 'item'; it.dataset.item = `f.${i}`; it.textContent = `Float ${i}`;
+    fl.append(it);
+  }
+
+  const itemsOf = (list) => [...list.children].filter((c) => c.dataset.item !== undefined);
+  /** The insertion index for a point, from item rects: rows by vertical overlap, then midpoints. */
+  function indexFrom(rects, orientation, x, y) {
+    if (orientation === 'vertical') {
+      const i = rects.findIndex((r) => y < r.top + r.height / 2);
+      return i < 0 ? rects.length : i;
+    }
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i];
+      if (y < r.top) return i;                         // above this row: before its first item
+      if (y <= r.bottom && x < r.left + r.width / 2) return i;
+    }
+    return rects.length;
+  }
+  function listAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const list = el?.closest('[data-list]');
+    // over an item that is itself a list's item and whose header is hit -> the outer list
+    return list ?? null;
+  }
+  const cache = new Map();
+  function cachedRects(list) {
+    let c = cache.get(list);
+    if (!c) { c = itemsOf(list).map((e) => e.getBoundingClientRect()); cache.set(list, c); }
+    return c;
+  }
+  document.getElementById('scroller').addEventListener('scroll', () => cache.clear(), { passive: true });
+
+  window.hitA = (x, y) => {
+    const list = listAt(x, y); if (!list) return null;
+    return { list: list.dataset.list, index: indexFrom(itemsOf(list).map((e) => e.getBoundingClientRect()), list.dataset.orientation, x, y) };
+  };
+  window.hitC = (x, y) => {
+    const list = listAt(x, y); if (!list) return null;
+    return { list: list.dataset.list, index: indexFrom(cachedRects(list), list.dataset.orientation, x, y) };
+  };
+  window.bench = (n = 2000) => {
+    const pts = []; let s = 11;
+    const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < n; i++) pts.push([rand() * 700, rand() * 600]);
+    let t = performance.now(); pts.forEach(([x, y]) => window.hitA(x, y)); const a = (performance.now() - t) / n;
+    cache.clear();
+    t = performance.now(); pts.forEach(([x, y]) => window.hitC(x, y)); const c = (performance.now() - t) / n;
+    const mismatches = pts.filter(([x, y]) => JSON.stringify(window.hitA(x, y)) !== JSON.stringify(window.hitC(x, y))).length;
+    return { msPerHitA: a, msPerHitC: c, mismatches };
+  };
+  /** Named probe points, resolved from the live layout. */
+  window.probes = () => {
+    const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+    const g1 = r('[data-item="g1"] > header');
+    const it = r('[data-item="g0.3"]');
+    const fl = r('[data-item="f.2"]');
+    const gap = r('[data-item="g0.1"]');
+    const early = {
+      header: window.hitA(g1.left + 10, g1.top + 5),
+      itemLeftHalf: window.hitA(it.left + 2, it.top + it.height / 2),
+      itemRightHalf: window.hitA(it.right - 2, it.top + it.height / 2),
+      floatingOverGroup: window.hitA(fl.left + 10, fl.top + fl.height / 2),
+      gapBetweenItems: window.hitA(gap.right + 2, gap.top + gap.height / 2),
+    };
+    document.querySelector('[data-list="g5"]').scrollIntoView();
+    const empty = r('[data-list="g5"]');
+    return { ...early, emptyList: window.hitA(empty.left + 10, empty.top + 10) };
+  };
+</script>
+</body>
+</html>

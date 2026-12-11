@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- Spike S1 (#483): hold to drag against page scroll, by touch. Throwaway.
+     ?v=A  no touch-action; a non-passive touchmove calls preventDefault once the hold (600 ms) has passed.
+     ?v=B  touch-action: none on a handle; the item's body keeps native scrolling.
+     window.events records what arrived; window.scrollY shows whether the page scrolled. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S1 touch</title>
+<style>
+  body { margin: 0; font: 16px system-ui; height: 3000px; }
+  .item { display: flex; align-items: center; height: 56px; border-bottom: 1px solid #ccc; -webkit-user-select: none;
+          user-select: none; -webkit-touch-callout: none; }
+  .handle { width: 48px; height: 48px; display: grid; place-items: center; }
+  .v-B .handle { touch-action: none; }
+</style>
+</head>
+<body>
+<div id="list"></div>
+<script>
+  const v = new URLSearchParams(location.search).get('v') ?? 'A';
+  document.body.classList.add(`v-${v}`);
+  const list = document.getElementById('list');
+  for (let i = 0; i < 30; i++) list.insertAdjacentHTML('beforeend', `<div class="item" data-i="${i}"><span class="handle">⠿</span>Item ${i}</div>`);
+  const HOLD = 600;
+  window.events = { down: 0, moveAfterHold: 0, cancel: 0, contextmenu: 0, prevented: 0, notCancelable: 0 };
+  let downAt = 0, pressed = false;
+  list.addEventListener('pointerdown', (e) => { pressed = true; downAt = performance.now(); window.events.down++; });
+  document.addEventListener('pointermove', (e) => { if (pressed && performance.now() - downAt >= HOLD) window.events.moveAfterHold++; });
+  document.addEventListener('pointerup', () => (pressed = false));
+  document.addEventListener('pointercancel', () => { pressed = false; window.events.cancel++; });
+  document.addEventListener('contextmenu', (e) => { window.events.contextmenu++; e.preventDefault(); });
+  if (v === 'A') {
+    list.addEventListener('touchmove', (e) => {
+      if (performance.now() - downAt < HOLD) return;
+      if (!e.cancelable) { window.events.notCancelable++; return; }
+      e.preventDefault(); window.events.prevented++;
+    }, { passive: false });
+  }
+</script>
+</body>
+</html>
