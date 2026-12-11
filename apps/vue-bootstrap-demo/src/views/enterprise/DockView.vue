@@ -1,6 +1,22 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { BsDockManager, closeDockPane, dockOpenPanes, isDockPaneOpen, openDockPane } from '@mintplayer/vue-bootstrap/dock';
+import {
+  BsDockManager,
+  closeDockPane,
+  dockOpenPanes,
+  isDockPaneOpen,
+  openDockPane,
+  reconcileDockLayout,
+  showDockPane,
+} from '@mintplayer/vue-bootstrap/dock';
+import {
+  applyButtonBarChange,
+  BsButtonBar,
+  type ButtonBarChange,
+  type ButtonBarCommand,
+  type ButtonBarGroup,
+  type ButtonBarMode,
+} from '@mintplayer/vue-bootstrap/button-bar';
 import { BsCodeSnippet } from '@mintplayer/vue-bootstrap/code-snippet';
 import type { DockLayoutInput, DockPanesOptions } from '@mintplayer/vue-bootstrap/dock';
 
@@ -59,7 +75,76 @@ const modifyTools = [
   { name: 'Rotate', glyph: '⟳' },
   { name: 'Mirror', glyph: '⇋' },
 ];
-const standardCommands = ['New', 'Open', 'Save', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Zoom in', 'Zoom out', 'Zoom to fit'];
+/** The Standard toolbar is a button bar: what does not fit moves into its More menu (#483 D10). */
+const cadCommands: ButtonBarCommand[] = [
+  { id: 'new', label: 'New', category: 'File' },
+  { id: 'open', label: 'Open', category: 'File' },
+  { id: 'save', label: 'Save', category: 'File' },
+  { id: 'undo', label: 'Undo', category: 'Edit' },
+  { id: 'redo', label: 'Redo', category: 'Edit' },
+  { id: 'cut', label: 'Cut', category: 'Edit' },
+  { id: 'copy', label: 'Copy', category: 'Edit' },
+  { id: 'paste', label: 'Paste', category: 'Edit' },
+  { id: 'zoom-in', label: 'Zoom in', category: 'View' },
+  { id: 'zoom-out', label: 'Zoom out', category: 'View' },
+  { id: 'zoom-fit', label: 'Zoom to fit', category: 'View' },
+];
+
+/** The Standard toolbar's preset: what Reset goes back to. */
+const STANDARD_GROUPS: ButtonBarGroup[] = [
+  { label: 'File', buttons: [{ command: 'new' }, { command: 'open' }, { command: 'save', priority: 1 }] },
+  { label: 'Edit', buttons: [{ command: 'undo', priority: 1 }, { command: 'redo', priority: 2 }, { command: 'cut' }, { command: 'copy' }, { command: 'paste' }] },
+  { label: 'View', buttons: [{ command: 'zoom-in' }, { command: 'zoom-out' }, { command: 'zoom-fit' }] },
+];
+const standardGroups = ref<readonly ButtonBarGroup[]>(STANDARD_GROUPS);
+const standardMode = ref<ButtonBarMode>('use');
+const lastCommand = ref<string | null>(null);
+
+function onStandardChange(change: ButtonBarChange): void {
+  standardGroups.value = change.type === 'reset' ? STANDARD_GROUPS : applyButtonBarChange(standardGroups.value, change);
+}
+
+/** Opens a closed pane where it stood, or brings an open one to the front (a floating one is raised). */
+function showWindow(pane: string): void {
+  cadLayout.value = showDockPane(cadLayout.value, pane, cadPanes);
+}
+
+/** A layout saved by an older version of the app: it has a Layers palette, and no Modify palette yet. */
+const STALE_CAD_LAYOUT = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    sizes: [1, 5],
+    children: [
+      { kind: 'stack', panes: ['draw', 'layers'] },
+      { kind: 'stack', panes: ['drawing'] },
+    ],
+  },
+  toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
+};
+const reconcileReport = ref<{ dropped: string[]; added: string[] } | null>(null);
+
+function restoreStaleLayout(): void {
+  const result = reconcileDockLayout(STALE_CAD_LAYOUT, {
+    panes: Object.keys(cadPanes),
+    paneOptions: cadPanes,
+    place: (pane) => (pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : 'closed'),
+  });
+  cadLayout.value = result.layout;
+  reconcileReport.value = { dropped: result.dropped, added: result.added };
+}
+
+const SHOW_SOURCE = `import { reconcileDockLayout, showDockPane } from '@mintplayer/vue-bootstrap/dock';
+
+// "Show Draw": open it where it stood, or bring it to the front.
+layout.value = showDockPane(layout.value, 'draw', panes);
+
+// A layout saved by an older version of the app.
+const { layout: restored, dropped, added } = reconcileDockLayout(saved, {
+  panes: Object.keys(panes),   // every pane the app has now
+  paneOptions: panes,
+  place: (pane) => pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : 'closed',
+});`;
 
 /** The Windows menu: one toggle per pane that can close, pressed while it is open. */
 const windows = computed(() => {
@@ -163,6 +248,7 @@ layout.value = isDockPaneOpen(layout.value, pane)
           <li>In toolbar move mode: <kbd>T</kbd> / <kbd>B</kbd> / <kbd>L</kbd> / <kbd>R</kbd> moves it to the top / bottom / left / right tray · <kbd>←</kbd> / <kbd>→</kbd> along its row (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray) · the other two arrows to the next row in or out · <kbd>F</kbd> floats it · <kbd>Enter</kbd> finishes · <kbd>Esc</kbd> puts it back.</li>
           <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a palette's caption title — arm pane move mode, with the keys above.</li>
           <li>Double-click a floating toolbar's caption to put it back in its tray.</li>
+          <li>The Standard toolbar is a button bar: <kbd>←</kbd> / <kbd>→</kbd> between its buttons (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray), <kbd>Home</kbd> / <kbd>End</kbd> to either end, <kbd>Enter</kbd> on More opens it.</li>
         </ul>
       </details>
       <div class="dock-demo__windows" role="group" aria-label="Windows">
@@ -175,8 +261,22 @@ layout.value = isDockPaneOpen(layout.value, pane)
           @click="toggleWindow(w.pane)"
         >{{ w.title }}</button>
       </div>
+      <div class="dock-demo__windows" role="group" aria-label="Show">
+        <button v-for="w in windows" :key="w.pane" type="button" class="btn btn-secondary" @click="showWindow(w.pane)">Show {{ w.title }}</button>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          :aria-pressed="standardMode === 'customize'"
+          @click="standardMode = standardMode === 'customize' ? 'use' : 'customize'"
+        >Customize the Standard toolbar</button>
+        <button type="button" class="btn btn-secondary" @click="restoreStaleLayout">Restore a stale layout</button>
+      </div>
+      <p v-if="reconcileReport" class="small" data-testid="reconcile-report">
+        Dropped: {{ reconcileReport.dropped.join(', ') || 'none' }} · Added: {{ reconcileReport.added.join(', ') || 'none' }}
+      </p>
+      <p v-if="lastCommand" class="small" data-testid="last-command">Last command: {{ lastCommand }}</p>
       <BsDockManager v-model:layout="cadLayout" :panes="cadPanes" aria-label="Drawing workspace" class="dock-demo__cad">
-        <template #pane="{ pane, orientation, overflowing }">
+        <template #pane="{ pane, orientation }">
           <div v-if="pane === 'drawing'" class="cad-drawing" role="img" aria-label="Drawing canvas"></div>
           <div
             v-else-if="pane === 'draw' || pane === 'modify'"
@@ -193,18 +293,32 @@ layout.value = isDockPaneOpen(layout.value, pane)
               :title="tool.name"
             >{{ tool.glyph }}</button>
           </div>
-          <div
+          <BsButtonBar
             v-else-if="pane === 'standard'"
-            :class="['cad-toolbar', { 'cad-toolbar--vertical': orientation === 'vertical', 'cad-toolbar--overflowing': overflowing }]"
-            role="group"
+            v-model:mode="standardMode"
             aria-label="Standard commands"
-          >
-            <button v-for="command in standardCommands" :key="command" type="button" class="cad-command">{{ command }}</button>
-          </div>
+            display="text"
+            variant="light"
+            :commands="cadCommands"
+            :groups="standardGroups"
+            :orientation="orientation"
+            @button-click="(click) => (lastCommand = click.command.label)"
+            @customize-change="onStandardChange"
+          />
           <div v-else-if="pane === 'status'" :class="['cad-status', { 'cad-status--vertical': orientation === 'vertical' }]">Ready · Snap: on · Grid: 10 mm</div>
         </template>
       </BsDockManager>
       <BsCodeSnippet :code="TOOLS_SOURCE" language="html" />
+    </section>
+
+    <section>
+      <h2>Show a pane, restore a stale layout</h2>
+      <p>
+        <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front.
+        <code>reconcileDockLayout</code> takes a layout an older version of the app saved: panes the app no longer has
+        are dropped, and new ones are placed (or recorded as closed).
+      </p>
+      <BsCodeSnippet :code="SHOW_SOURCE" language="ts" />
     </section>
   </div>
 </template>
@@ -253,60 +367,27 @@ layout.value = isDockPaneOpen(layout.value, pane)
   flex-wrap: nowrap;
 }
 
-.cad-tool,
-.cad-command {
+.cad-tool {
   appearance: none;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
   border: 1px solid var(--bs-border-color);
   border-radius: 0.25rem;
   background: var(--bs-body-bg);
   color: var(--bs-body-color);
   font: inherit;
+  line-height: 1;
   cursor: pointer;
 }
 
-.cad-tool {
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  line-height: 1;
-}
-
-.cad-command {
-  flex: 0 0 auto;
-  padding: 0.125rem 0.5rem;
-  white-space: nowrap;
-}
-
-.cad-tool:hover,
-.cad-command:hover {
+.cad-tool:hover {
   background: var(--bs-secondary-bg);
 }
 
-.cad-tool:focus-visible,
-.cad-command:focus-visible {
+.cad-tool:focus-visible {
   outline: 2px solid var(--bs-primary);
   outline-offset: 1px;
-}
-
-.cad-toolbar {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.125rem 0.25rem;
-}
-
-/* In a side tray the commands stack, so the tray stays one button wide. */
-.cad-toolbar--vertical {
-  flex-direction: column;
-  padding: 0.25rem 0.125rem;
-}
-
-/* A shrunk toolbar fades out at its end: the rest scrolls into view. */
-.cad-toolbar--overflowing {
-  mask-image: linear-gradient(to right, #000 85%, transparent);
-}
-
-.cad-toolbar--vertical.cad-toolbar--overflowing {
-  mask-image: linear-gradient(to bottom, #000 85%, transparent);
 }
 
 .cad-status {

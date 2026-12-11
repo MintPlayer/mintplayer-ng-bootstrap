@@ -8,6 +8,8 @@ export const ROUTES: Routes = [
   { path: 'scrollspy', loadComponent: () => import('./scrollspy/scrollspy.component').then(m => m.ScrollspyComponent) },
   { path: 'parallax', loadComponent: () => import('./parallax/parallax.component').then(m => m.ParallaxComponent) },
   { path: 'priority-nav', loadComponent: () => import('./priority-nav/priority-nav.component').then(m => m.PriorityNavComponent) },
+  { path: 'sortable', loadComponent: () => import('./sortable/sortable.component').then(m => m.SortableComponent) },
+  { path: 'button-bar', loadComponent: () => import('./button-bar/button-bar.component').then(m => m.ButtonBarComponent) },
   { path: 'code-snippet', loadComponent: () => import('./code-snippet/code-snippet.component').then(m => m.CodeSnippetComponent) },
   { path: 'user-agent', loadComponent: () => import('./user-agent/user-agent.component').then(m => m.UserAgentComponent) },
   { path: 'lazy-loading-components', loadComponent: () => import('./lazy-loading/lazy-loading.component').then(m => m.LazyLoadingComponent) },

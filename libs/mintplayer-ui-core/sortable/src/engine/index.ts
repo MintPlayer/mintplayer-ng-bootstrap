@@ -1,3 +1,4 @@
+export { applySortableMove } from './apply';
 export { focusTarget, followFocus } from './focus';
 export { sortableHelpId } from './help';
 export { indicatorAt, insertionIndex, sortableRows, type SortableIndicator, type SortableRow } from './hit-test';

@@ -11,17 +11,48 @@ import {
   dockOpenPanes,
   isDockPaneOpen,
   openDockPane,
+  reconcileDockLayout,
+  showDockPane,
 } from '@mintplayer/ng-bootstrap/dock';
 import { Color } from '@mintplayer/ng-bootstrap';
+import {
+  applyButtonBarChange,
+  BsButtonBarComponent,
+  type ButtonBarChange,
+  type ButtonBarCommand,
+  type ButtonBarGroup,
+  type ButtonBarMode,
+} from '@mintplayer/ng-bootstrap/button-bar';
 import { BsButtonTypeDirective } from '@mintplayer/ng-bootstrap/button-type';
 import { BsCodeSnippetComponent } from '@mintplayer/ng-bootstrap/code-snippet';
 import { dedent } from 'ts-dedent';
+
+/** The Standard toolbar's preset: what Reset goes back to. */
+const STANDARD_GROUPS: ButtonBarGroup[] = [
+  { label: 'File', buttons: [{ command: 'new' }, { command: 'open' }, { command: 'save', priority: 1 }] },
+  { label: 'Edit', buttons: [{ command: 'undo', priority: 1 }, { command: 'redo', priority: 2 }, { command: 'cut' }, { command: 'copy' }, { command: 'paste' }] },
+  { label: 'View', buttons: [{ command: 'zoom-in' }, { command: 'zoom-out' }, { command: 'zoom-fit' }] },
+];
+
+/** A layout saved by an older version of the app: it has a Layers palette, and no Modify palette yet. */
+const STALE_CAD_LAYOUT = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    sizes: [1, 5],
+    children: [
+      { kind: 'stack', panes: ['draw', 'layers'] },
+      { kind: 'stack', panes: ['drawing'] },
+    ],
+  },
+  toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
+};
 
 @Component({
   selector: 'demo-dock',
   templateUrl: './dock.component.html',
   styleUrls: ['./dock.component.scss'],
-  imports: [CommonModule, BsButtonTypeDirective, BsDockManagerComponent, BsDockManagerPaneDirective, BsBadgeComponent, BsCodeSnippetComponent],
+  imports: [CommonModule, BsButtonTypeDirective, BsButtonBarComponent, BsDockManagerComponent, BsDockManagerPaneDirective, BsBadgeComponent, BsCodeSnippetComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DockComponent {
@@ -128,9 +159,47 @@ export class DockComponent {
     { name: 'Rotate', glyph: '⟳' },
     { name: 'Mirror', glyph: '⇋' },
   ];
-  readonly standardCommands = ['New', 'Open', 'Save', 'Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Zoom in', 'Zoom out', 'Zoom to fit'];
+  /** The Standard toolbar is a button bar: what does not fit moves into its More menu (#483 D10). */
+  readonly cadCommands: ButtonBarCommand[] = [
+    { id: 'new', label: 'New', category: 'File' },
+    { id: 'open', label: 'Open', category: 'File' },
+    { id: 'save', label: 'Save', category: 'File' },
+    { id: 'undo', label: 'Undo', category: 'Edit' },
+    { id: 'redo', label: 'Redo', category: 'Edit' },
+    { id: 'cut', label: 'Cut', category: 'Edit' },
+    { id: 'copy', label: 'Copy', category: 'Edit' },
+    { id: 'paste', label: 'Paste', category: 'Edit' },
+    { id: 'zoom-in', label: 'Zoom in', category: 'View' },
+    { id: 'zoom-out', label: 'Zoom out', category: 'View' },
+    { id: 'zoom-fit', label: 'Zoom to fit', category: 'View' },
+  ];
+  readonly standardGroups = signal<readonly ButtonBarGroup[]>(STANDARD_GROUPS);
+  readonly standardMode = signal<ButtonBarMode>('use');
+  readonly lastCommand = signal<string | null>(null);
+
+  onStandardChange(change: ButtonBarChange): void {
+    this.standardGroups.update((groups) => (change.type === 'reset' ? STANDARD_GROUPS : applyButtonBarChange(groups, change)));
+  }
 
   private readonly cadWindowNames = ['draw', 'modify', 'standard'];
+
+  /** Opens a closed pane where it stood, or brings an open one to the front (a floating one is raised). */
+  showWindow(pane: string): void {
+    this.cadLayout.set(showDockPane(this.cadLayout(), pane, this.cadPanes));
+  }
+
+  readonly reconcileReport = signal<{ dropped: string[]; added: string[] } | null>(null);
+
+  /** Restores a layout saved by an older version: unknown panes go, new ones get a place. */
+  restoreStaleLayout(): void {
+    const result = reconcileDockLayout(STALE_CAD_LAYOUT, {
+      panes: Object.keys(this.cadPanes),
+      paneOptions: this.cadPanes,
+      place: (pane) => (pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : 'closed'),
+    });
+    this.cadLayout.set(result.layout);
+    this.reconcileReport.set({ dropped: result.dropped, added: result.added });
+  }
 
   /** The Windows menu: one toggle per pane that can close, ticked while it is open. */
   readonly cadWindows = computed(() => {
@@ -295,6 +364,26 @@ export class DockComponent {
     restoreLayout(): void {
       const raw = localStorage.getItem('dock-layout');
       if (raw) this.layout.set(JSON.parse(raw));
+    }
+  `;
+
+  protected readonly snippetShowTs = dedent`
+    import { reconcileDockLayout, showDockPane } from '@mintplayer/ng-bootstrap/dock';
+
+    // "Show Draw": open it where it stood, or bring it to the front.
+    show(pane: string): void {
+      this.layout.set(showDockPane(this.layout(), pane, this.panes));
+    }
+
+    // A layout saved by an older version of the app.
+    restore(saved: unknown): void {
+      const { layout, dropped, added } = reconcileDockLayout(saved, {
+        panes: Object.keys(this.panes),   // every pane the app has now
+        paneOptions: this.panes,
+        place: (pane) => pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : 'closed',
+      });
+      this.layout.set(layout);
+      console.log('dropped', dropped, 'added', added);
     }
   `;
 }

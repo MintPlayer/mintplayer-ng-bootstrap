@@ -1,0 +1,161 @@
+import { useMemo, useState } from 'react';
+import {
+  applyButtonBarChange,
+  BsButtonBar,
+  type ButtonBarChange,
+  type ButtonBarClick,
+  type ButtonBarCommand,
+  type ButtonBarGroup,
+  type ButtonBarMode,
+} from '@mintplayer/react-bootstrap/button-bar';
+import { BsCodeSnippet } from '@mintplayer/react-bootstrap/code-snippet';
+import { BsResizable } from '@mintplayer/react-bootstrap/resizable';
+
+/** Every command a bar may show: the catalog "Add command" lists, by category. */
+const COMMANDS: ButtonBarCommand[] = [
+  { id: 'new', label: 'New', icon: '🗋', category: 'File' },
+  { id: 'open', label: 'Open', icon: '📂', category: 'File' },
+  { id: 'save', label: 'Save', icon: '💾', category: 'File' },
+  { id: 'print', label: 'Print', icon: '🖶', category: 'File', disabled: true },
+  { id: 'undo', label: 'Undo', icon: '↶', category: 'Edit' },
+  { id: 'redo', label: 'Redo', icon: '↷', category: 'Edit' },
+  { id: 'cut', label: 'Cut', icon: '✂', category: 'Edit' },
+  { id: 'copy', label: 'Copy', icon: '⎘', category: 'Edit' },
+  { id: 'paste', label: 'Paste', icon: '📋', category: 'Edit' },
+  { id: 'find', label: 'Find', icon: '🔍', category: 'Edit' },
+  { id: 'bold', label: 'Bold', icon: '𝐁', category: 'Format' },
+  { id: 'italic', label: 'Italic', icon: '𝐼', category: 'Format' },
+  { id: 'underline', label: 'Underline', icon: 'U̲', category: 'Format' },
+  { id: 'comment', label: 'Comment', icon: '💬', category: 'Review' },
+];
+
+const STANDARD: ButtonBarGroup[] = [
+  { label: 'File', buttons: [{ command: 'new' }, { command: 'open' }, { command: 'save', priority: 1 }] },
+  { label: 'Edit', buttons: [{ command: 'undo', priority: 2 }, { command: 'redo', priority: 3 }, { command: 'cut' }, { command: 'copy' }, { command: 'paste' }] },
+  { label: 'Format', buttons: [{ command: 'bold', priority: 4 }, { command: 'italic' }, { command: 'underline' }] },
+];
+
+const REVIEW: ButtonBarGroup[] = [{ label: 'Review', buttons: [{ command: 'comment' }, { command: 'find' }] }];
+
+type Toggle = 'bold' | 'italic' | 'underline';
+const isToggle = (id: string): id is Toggle => id === 'bold' || id === 'italic' || id === 'underline';
+
+const SOURCE = `import { applyButtonBarChange, BsButtonBar, type ButtonBarGroup } from '@mintplayer/react-bootstrap/button-bar';
+
+const [groups, setGroups] = useState<readonly ButtonBarGroup[]>(PRESET);
+
+<BsButtonBar aria-label="Standard" connect="editor" commands={commands} groups={groups}
+  mode={mode} onModeChange={setMode}
+  onButtonClick={(click) => run(click.command.id)}
+  onCustomizeChange={(change) => setGroups((g) => change.type === 'reset' ? PRESET : applyButtonBarChange(g, change))}
+  iconTemplate={({ command }) => <span aria-hidden="true">{command.icon}</span>} />`;
+
+export function ButtonBarPage() {
+  /** Toggles are commands with `pressed` set: the app owns the state and the bar shows it. */
+  const [formatting, setFormatting] = useState<Record<Toggle, boolean>>({ bold: true, italic: false, underline: false });
+  const commands = useMemo(() => COMMANDS.map((c) => (isToggle(c.id) ? { ...c, pressed: formatting[c.id] } : c)), [formatting]);
+  const [standard, setStandard] = useState<readonly ButtonBarGroup[]>(STANDARD);
+  const [review, setReview] = useState<readonly ButtonBarGroup[]>(REVIEW);
+  const [mode, setMode] = useState<ButtonBarMode>('use');
+  const [lastCommand, setLastCommand] = useState<string | null>(null);
+
+  const run = (click: ButtonBarClick) => {
+    setLastCommand(click.command.label);
+    const id = click.command.id;
+    if (isToggle(id)) setFormatting((f) => ({ ...f, [id]: !f[id] }));
+  };
+  /** One change, given to every bar that shares the connect key: each applies its own half. */
+  const customize = (change: ButtonBarChange) => {
+    if (change.type === 'reset') {
+      setStandard(STANDARD);
+      setReview(REVIEW);
+      return;
+    }
+    setStandard((groups) => applyButtonBarChange(groups, change));
+    setReview((groups) => applyButtonBarChange(groups, change));
+  };
+
+  return (
+    <div className="demo-page">
+      <h1>Button bar</h1>
+      <p className="text-body-secondary">
+        A toolbar drawn from data. Buttons that do not fit move into a "More" menu, least important first. In customize
+        mode the user adds commands from your catalog, and removes, moves and regroups them; the bar reports every change
+        and your app applies it.
+      </p>
+
+      <details className="mb-3" open>
+        <summary>Keyboard</summary>
+        <ul className="mb-0">
+          <li><kbd>Tab</kbd> enters the bar; <kbd>←</kbd> / <kbd>→</kbd> move between its buttons, <kbd>Home</kbd> / <kbd>End</kbd> to either end.</li>
+          <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
+          <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
+          <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
+        </ul>
+      </details>
+
+      <p className="small" data-testid="last-command">Last command: {lastCommand ?? 'none'}</p>
+
+      <section>
+        <h2>Resize me</h2>
+        <p>Drag the handle on the right: buttons move into More, by priority, from the end.</p>
+        <BsResizable vertical={false} corners={false}>
+          <div className="p-2 border rounded">
+            <BsButtonBar aria-label="Formatting" data-testid="resizable-bar" commands={commands} groups={standard} onButtonClick={run} />
+          </div>
+        </BsResizable>
+      </section>
+
+      <section className="mt-4">
+        <h2>Wrapped, text only</h2>
+        <p>With <code>wrap</code> nothing moves into More: the bar takes another line instead. Narrow the window to see it.</p>
+        <BsButtonBar aria-label="Wrapped" display="text" variant="outline-primary" wrap commands={commands} groups={standard} onButtonClick={run} />
+      </section>
+
+      <section className="mt-4">
+        <h2>Customize</h2>
+        <p>
+          Two connected bars: drag buttons and groups between them, or use each item's options. The groups live in this
+          page's state through <code>applyButtonBarChange</code>; Reset puts the preset back.
+        </p>
+        <p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            data-testid="customize"
+            aria-pressed={mode === 'customize'}
+            onClick={() => setMode((m) => (m === 'customize' ? 'use' : 'customize'))}
+          >
+            Customize toolbars
+          </button>
+        </p>
+        <div className="d-flex flex-column gap-2 mb-3">
+          <BsButtonBar
+            aria-label="Standard"
+            data-testid="standard-bar"
+            connect="editor"
+            commands={commands}
+            groups={standard}
+            mode={mode}
+            onModeChange={setMode}
+            onButtonClick={run}
+            onCustomizeChange={customize}
+            iconTemplate={({ command }) => <span aria-hidden="true">{command.icon}</span>}
+          />
+          <BsButtonBar
+            aria-label="Review"
+            data-testid="review-bar"
+            connect="editor"
+            commands={commands}
+            groups={review}
+            mode={mode}
+            onModeChange={setMode}
+            onButtonClick={run}
+            onCustomizeChange={customize}
+          />
+        </div>
+        <BsCodeSnippet language="tsx" code={SOURCE} />
+      </section>
+    </div>
+  );
+}

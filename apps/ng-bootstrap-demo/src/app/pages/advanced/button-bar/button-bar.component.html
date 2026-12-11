@@ -1,0 +1,52 @@
+<h1 class="text-center">Button bar</h1>
+
+<p class="lead">
+  A toolbar drawn from data. Buttons that do not fit move into a "More" menu, least important first. In customize
+  mode the user adds commands from your catalog, and removes, moves and regroups them; the bar reports every change
+  and your app applies it.
+</p>
+
+<details class="mb-3" open>
+  <summary>Keyboard</summary>
+  <ul class="mb-0">
+    <li><kbd>Tab</kbd> enters the bar; <kbd>←</kbd> / <kbd>→</kbd> move between its buttons, <kbd>Home</kbd> / <kbd>End</kbd> to either end.</li>
+    <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
+    <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
+    <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
+  </ul>
+</details>
+
+<p class="small" data-testid="last-command">Last command: {{ lastCommand() ?? 'none' }}</p>
+
+<h2>Resize me</h2>
+<p>Drag the handle on the right: buttons move into More, by priority, from the end.</p>
+<bs-resizable [vertical]="false" [corners]="false">
+  <div class="p-2 button-bar-demo__box">
+    <bs-button-bar aria-label="Formatting" data-testid="resizable-bar" [commands]="commands()" [groups]="standard()" (buttonClick)="run($event)"></bs-button-bar>
+  </div>
+</bs-resizable>
+
+<h2 class="mt-4">Wrapped, text only</h2>
+<p>With <code>wrap</code> nothing moves into More: the bar takes another line instead. Narrow the window to see it.</p>
+<bs-button-bar aria-label="Wrapped" display="text" variant="outline-primary" wrap [commands]="commands()" [groups]="standard()" (buttonClick)="run($event)"></bs-button-bar>
+
+<h2 class="mt-4">Customize</h2>
+<p>
+  Two connected bars: drag buttons and groups between them, or use each item's options. The groups live in this
+  page's state through <code>applyButtonBarChange</code>; Reset puts the preset back.
+</p>
+<p>
+  <button type="button" class="btn btn-secondary" data-testid="customize" [attr.aria-pressed]="mode() === 'customize'"
+          (click)="mode.set(mode() === 'customize' ? 'use' : 'customize')">Customize toolbars</button>
+</p>
+<div class="button-bar-demo__stack">
+  <bs-button-bar aria-label="Standard" data-testid="standard-bar" connect="editor" [commands]="commands()" [groups]="standard()" [(mode)]="mode"
+                 (buttonClick)="run($event)" (customizeChange)="customize($event)">
+    <span *bsButtonBarIconTemplate="let command" aria-hidden="true">{{ command.icon }}</span>
+  </bs-button-bar>
+  <bs-button-bar aria-label="Review" data-testid="review-bar" connect="editor" [commands]="commands()" [groups]="review()" [(mode)]="mode"
+                 (buttonClick)="run($event)" (customizeChange)="customize($event)"></bs-button-bar>
+</div>
+
+<bs-code-snippet [code]="snippetHtml" [language]="'html'"></bs-code-snippet>
+<bs-code-snippet [code]="snippetTs" [language]="'ts'"></bs-code-snippet>

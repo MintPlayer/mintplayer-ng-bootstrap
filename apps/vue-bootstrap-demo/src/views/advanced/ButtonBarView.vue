@@ -1,0 +1,154 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import {
+  applyButtonBarChange,
+  BsButtonBar,
+  type ButtonBarChange,
+  type ButtonBarClick,
+  type ButtonBarCommand,
+  type ButtonBarGroup,
+  type ButtonBarMode,
+} from '@mintplayer/vue-bootstrap/button-bar';
+import { BsCodeSnippet } from '@mintplayer/vue-bootstrap/code-snippet';
+import { BsResizable } from '@mintplayer/vue-bootstrap/resizable';
+
+/** Every command a bar may show: the catalog "Add command" lists, by category. */
+const COMMANDS: ButtonBarCommand[] = [
+  { id: 'new', label: 'New', icon: '🗋', category: 'File' },
+  { id: 'open', label: 'Open', icon: '📂', category: 'File' },
+  { id: 'save', label: 'Save', icon: '💾', category: 'File' },
+  { id: 'print', label: 'Print', icon: '🖶', category: 'File', disabled: true },
+  { id: 'undo', label: 'Undo', icon: '↶', category: 'Edit' },
+  { id: 'redo', label: 'Redo', icon: '↷', category: 'Edit' },
+  { id: 'cut', label: 'Cut', icon: '✂', category: 'Edit' },
+  { id: 'copy', label: 'Copy', icon: '⎘', category: 'Edit' },
+  { id: 'paste', label: 'Paste', icon: '📋', category: 'Edit' },
+  { id: 'find', label: 'Find', icon: '🔍', category: 'Edit' },
+  { id: 'bold', label: 'Bold', icon: '𝐁', category: 'Format' },
+  { id: 'italic', label: 'Italic', icon: '𝐼', category: 'Format' },
+  { id: 'underline', label: 'Underline', icon: 'U̲', category: 'Format' },
+  { id: 'comment', label: 'Comment', icon: '💬', category: 'Review' },
+];
+
+const STANDARD: ButtonBarGroup[] = [
+  { label: 'File', buttons: [{ command: 'new' }, { command: 'open' }, { command: 'save', priority: 1 }] },
+  { label: 'Edit', buttons: [{ command: 'undo', priority: 2 }, { command: 'redo', priority: 3 }, { command: 'cut' }, { command: 'copy' }, { command: 'paste' }] },
+  { label: 'Format', buttons: [{ command: 'bold', priority: 4 }, { command: 'italic' }, { command: 'underline' }] },
+];
+
+const REVIEW: ButtonBarGroup[] = [{ label: 'Review', buttons: [{ command: 'comment' }, { command: 'find' }] }];
+
+type Toggle = 'bold' | 'italic' | 'underline';
+const isToggle = (id: string): id is Toggle => id === 'bold' || id === 'italic' || id === 'underline';
+
+/** Toggles are commands with `pressed` set: the app owns the state and the bar shows it. */
+const formatting = ref<Record<Toggle, boolean>>({ bold: true, italic: false, underline: false });
+const commands = computed(() => COMMANDS.map((c) => (isToggle(c.id) ? { ...c, pressed: formatting.value[c.id] } : c)));
+const standard = ref<readonly ButtonBarGroup[]>(STANDARD);
+const review = ref<readonly ButtonBarGroup[]>(REVIEW);
+const mode = ref<ButtonBarMode>('use');
+const lastCommand = ref<string | null>(null);
+
+function run(click: ButtonBarClick): void {
+  lastCommand.value = click.command.label;
+  const id = click.command.id;
+  if (isToggle(id)) formatting.value = { ...formatting.value, [id]: !formatting.value[id] };
+}
+
+/** One change, given to every bar that shares the connect key: each applies its own half. */
+function customize(change: ButtonBarChange): void {
+  if (change.type === 'reset') {
+    standard.value = STANDARD;
+    review.value = REVIEW;
+    return;
+  }
+  standard.value = applyButtonBarChange(standard.value, change);
+  review.value = applyButtonBarChange(review.value, change);
+}
+
+const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode="mode" :commands="commands" :groups="groups"
+  @button-click="run" @customize-change="(change) => (groups = change.type === 'reset' ? PRESET : applyButtonBarChange(groups, change))">
+  <template #iconTemplate="{ command }"><span aria-hidden="true">{{ command.icon }}</span></template>
+</BsButtonBar>`;
+</script>
+
+<template>
+  <div class="demo-page">
+    <h1>Button bar</h1>
+    <p class="text-body-secondary">
+      A toolbar drawn from data. Buttons that do not fit move into a "More" menu, least important first. In customize
+      mode the user adds commands from your catalog, and removes, moves and regroups them; the bar reports every change
+      and your app applies it.
+    </p>
+
+    <details class="mb-3" open>
+      <summary>Keyboard</summary>
+      <ul class="mb-0">
+        <li><kbd>Tab</kbd> enters the bar; <kbd>←</kbd> / <kbd>→</kbd> move between its buttons, <kbd>Home</kbd> / <kbd>End</kbd> to either end.</li>
+        <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
+        <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
+        <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
+      </ul>
+    </details>
+
+    <p class="small" data-testid="last-command">Last command: {{ lastCommand ?? 'none' }}</p>
+
+    <section>
+      <h2>Resize me</h2>
+      <p>Drag the handle on the right: buttons move into More, by priority, from the end.</p>
+      <BsResizable :vertical="false" :corners="false">
+        <div class="p-2 border rounded">
+          <BsButtonBar aria-label="Formatting" data-testid="resizable-bar" :commands="commands" :groups="standard" @button-click="run" />
+        </div>
+      </BsResizable>
+    </section>
+
+    <section class="mt-4">
+      <h2>Wrapped, text only</h2>
+      <p>With <code>wrap</code> nothing moves into More: the bar takes another line instead. Narrow the window to see it.</p>
+      <BsButtonBar aria-label="Wrapped" display="text" variant="outline-primary" wrap :commands="commands" :groups="standard" @button-click="run" />
+    </section>
+
+    <section class="mt-4">
+      <h2>Customize</h2>
+      <p>
+        Two connected bars: drag buttons and groups between them, or use each item's options. The groups live in this
+        page's state through <code>applyButtonBarChange</code>; Reset puts the preset back.
+      </p>
+      <p>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-testid="customize"
+          :aria-pressed="mode === 'customize'"
+          @click="mode = mode === 'customize' ? 'use' : 'customize'"
+        >Customize toolbars</button>
+      </p>
+      <div class="d-flex flex-column gap-2 mb-3">
+        <BsButtonBar
+          v-model:mode="mode"
+          aria-label="Standard"
+          data-testid="standard-bar"
+          connect="editor"
+          :commands="commands"
+          :groups="standard"
+          @button-click="run"
+          @customize-change="customize"
+        >
+          <template #iconTemplate="{ command }"><span aria-hidden="true">{{ command.icon }}</span></template>
+        </BsButtonBar>
+        <BsButtonBar
+          v-model:mode="mode"
+          aria-label="Review"
+          data-testid="review-bar"
+          connect="editor"
+          :commands="commands"
+          :groups="review"
+          @button-click="run"
+          @customize-change="customize"
+        />
+      </div>
+      <BsCodeSnippet :code="SOURCE" language="html" />
+    </section>
+  </div>
+</template>

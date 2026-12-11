@@ -2,12 +2,13 @@
 
 Issue: [#483](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/483) · Plan:
 [customizable-tool-uis-483-plan.md](./customizable-tool-uis-483-plan.md) · Spikes: `docs/prd/spikes/issue-483/` ·
-Status: **Draft, 2026-12-11. Three read-only investigations done (§2). Spikes S1–S7 not run yet. M0 (the
-owner's answers to §8) is open.**
+Status: **Accepted, 2026-12-11. The owner answered §8 (M0); spikes S1–S6 ran (§8.3); §4 describes what was
+built.**
 - The three investigations read `master` 2795f7013 and Mercator in MintPlayer.Spark (`tool-windows.ts`,
   `editor.component.ts`). They also read MintPlayer.Spark#822. The main session checked their key facts
   against the source.
-- Every design section below is a **proposal** until M0 confirms it. The questions are in §8.
+- §4 was rewritten after M0 from the owner's answers (§8.1, §8.2) and the spikes (§8.3); §8 keeps the
+  original questions, so the reasons for each change stay on record.
 - Specs are written before the code (plan M1), as in #479 and #481.
 
 Companion change: MintPlayer.Spark#822 (tool windows as a preset plus the user's own changes) adopts this
@@ -172,208 +173,167 @@ Paths are relative to `libs/mintplayer-ui-core` unless stated.
 - Copying an item between lists. Moves only.
 - Virtualised sortable lists.
 
-## 4. Design (proposals until M0)
+## 4. Design (as built)
 
-### D1. Four pieces
+Rewritten after M0 from §8's answers and what the implementation settled. The proposals this replaces (a
+component without directives, hide and show, generated group ids, a consumer-supplied `moveTargets`) are in
+the PRD's history; §8 records why each changed.
+
+### D1. Five pieces
 
 | Piece | Where | Kind | Used by |
 |---|---|---|---|
-| Sortable engine | `ui-core/sortable` | a plain class a core drives, like `DragGesture` | `sortable-list`, `button-bar` |
-| `sortable-list` | `ui-core/sortable` | D10 component, generated into the four fronts | consumers |
+| Sortable engine | `ui-core/sortable` (`SortableList`) | a plain class a core drives, like `DragGesture` | `sortable-list`, the directives, `button-bar` |
+| `sortable-list`, `[bsSortable]`, `[bsSortableItem]`, `[bsSortableHandle]` | `ui-core/sortable` | one D10 group: a component and three directives | consumers |
 | Overflow core | `ui-core/overflow` | pure math and a measurer | `priority-nav`, `button-bar` |
-| `button-bar` | `ui-core/button-bar` | D10 group, generated into the four fronts | consumers, dock toolbar panes |
+| `button-bar` | `ui-core/button-bar` | D10 group | consumers, dock toolbar panes |
 | `showDockPane`, `reconcileDockLayout` | `dock/src/core` | pure functions | consumers |
 
-- **Not a directive pair** (F2). A container directive cannot reach its items in Vue or Lit, and the list
-  must write `aria-posinset`-like state onto each item. A component with an item slot server-renders correct
-  list semantics in every front. The treeview and the tile manager have the same shape.
-- **Not a data mode of the ribbon.** The ribbon's core already has 1,052 lines of tabs, KeyTips and
-  contextual sets, and its items are declared children with two-way models. A data mode would add a second
-  state path to that core, and it would bring the ribbon's context and sheet into every dock pane
-  (invariant 4).
-- **The bar drives the engine itself** on the buttons it renders. So the bar needs no consumer markup, and
-  "the list owns the item wrapper" costs it nothing.
+- **A component and directives (Q1).** The component renders a list from `items`; the directives make the
+  consumer's own markup sortable. Both drive the same engine, and the directives coordinate through the
+  engine's registry (an element-to-item map), not a framework context, so they work alike in the four
+  fronts. The **handle** is a third directive: a named `<button>` inside an item that Space picks up (Q2).
+- **Not a data mode of the ribbon** (the ribbon's core and sheet would ride into every dock pane,
+  invariant 4).
+- **The bar drives the engine itself** on the buttons it renders, so it needs no consumer markup.
 
-### D2. The sortable engine
+### D2. The sortable engine (`SortableList`)
 
-- **Pointer and touch.**
-  - It uses `DragGesture` for the threshold and the touch hold. S1 sets the hold and the `touch-action`
-    strategy.
-  - It hit-tests for an **insertion index**, in vertical, horizontal and wrapping lists. In a wrapping list it
-    uses the midpoints in both directions.
-  - It auto-scrolls the nearest scrollable ancestors on both axes. This generalises the file manager's loop.
-  - Escape and `pointercancel` cancel. A cancelled drag emits nothing and removes the preview.
-- **Connected lists.**
-  - Lists that share a `connect` key exchange items. The key is not called `group`, because the button bar
-    has groups.
-  - The connection is a module-level registry, like the scoped-style registry, not DOM ancestry. Two lists
-    may sit in different dock panes or floating windows.
-  - Each list carries the consumer's id (`list`, an opaque string). The event names lists by that id, never by
-    an element.
-- **Two levels.**
-  - An outer list's item may contain an inner list. Each level has its own `connect` key, for example
-    `groups` and `buttons`.
-  - The hit test prefers the innermost list under the pointer. It uses the outer list when the pointer is over
-    a group's handle or header.
-  - Because the two levels have different keys, a group can never land inside itself.
-- **The event.**
-  - Exactly the issue's shape: `{ item, from: { list, index }, to: { list, index } }`.
-  - `to.index` is the final index, after the item was removed from its old place (`moveItem`'s semantics).
-  - A drop where the item started emits nothing.
-- **Preview, not mutation.**
-  - During a drag the engine shows where the item will land, without a render per `pointermove`. It writes
-    CSS custom properties, as the file manager's ghost does.
-  - On drop it emits. The consumer's re-render moves the node, and focus follows the item by key
-    (`FocusRestore`).
-  - S2 decides the preview: transforms on the real nodes, an indicator line, or a placeholder element.
-- **Veto (Q4).** An optional synchronous `canDrop(item, from, to)`. A refused target shows no preview and
-  emits nothing.
+- **The whole item drags (Q3).** A mouse or pen after 4px; touch after a **600 ms** hold, after which
+  `touchmove` is prevented, so a quick swipe still scrolls (S1's variant A).
+- **Hit test (S3).** `elementFromPoint` picks the list, so floating windows and nested lists resolve
+  themselves; item rects are cached per list; the insertion index uses midpoints, by rows in a wrapping
+  list. Auto-scroll runs on the nearest scrollable ancestors, both axes.
+- **Preview, not mutation (S2).** An indicator line and a ghost in one `popover="manual"` element in the
+  top layer; the consumer's nodes are never transformed. Escape and `pointercancel` cancel; a cancelled
+  drag emits nothing.
+- **Connected lists.** Lists with the same `connect` key exchange items, through a module-level registry
+  (`connectedSortableLists(key)`), not DOM ancestry: two lists may sit in different dock panes.
+- **Lists and items are the consumer's own values (Q11).** `list` is whatever the consumer names the list
+  (by default the `items` array); items are matched by identity, or by `trackBy`.
+- **The event.** `{ item, from: { list, index }, to: { list, index } }`, `to.index` after the item left its
+  old place. A drop where the item started emits nothing. **Only the target list reports a move**, so a
+  move between lists is reported once; the consumer gives both lists the same handler, and
+  `applySortableMove(list, move)` lets each take its own half (and returns `list` itself when the move does
+  not concern it).
+- **Veto (Q4).** `canDrop(item, from, to)`, synchronous, while hovering and for every keyboard step: a
+  refused target shows no indicator. `confirmDrop(move)`, once at the drop, may return a promise; while it
+  is pending the item is `aria-busy` and cannot be picked up; `false` puts it back and is announced.
+- **Focus (S2).** A keyed re-render loses focus in every engine. After a move the engine refocuses the moved
+  element if it is still connected, otherwise the item at `to.index`.
+- **In Vue and Lit `move` is a DOM event that bubbles** (the directive fronts dispatch it on the element).
+  Nested lists listen with `@move.self`, or check the target.
 
 ### D3. Keyboard and announcements
 
-- **Within a list:** Alt+Arrow along the list's axis, Alt+Home and Alt+End. This is `reorderTarget`.
-- **To another list:** Alt+PageUp and Alt+PageDown move the item to the previous or next connected list, in
-  document order. It lands at the end of the previous list or the start of the next one (Q2).
-- **A collision to measure (S4).** Alt+Left and Alt+Right are the browser's Back and Forward on Windows and
-  Linux, and a horizontal list such as the button bar uses them. S4 checks that `preventDefault` on keydown
-  keeps the page.
-- **Announced:** every move, through a polite `Announcer`. For example: "Save moved to position 3 of 5 in
-  File". The strings come from a `messages` input (F10), and an `itemLabel` function names the item.
-- **ARIA.**
-  - The list is `role="list"` and each item `listitem`.
-  - The drag handle is a real `<button>`. One `aria-describedby` node holds the instructions, so each message
-    has one channel.
-  - No `aria-grabbed`: it is deprecated.
-- **No pick-up mode** (Space, the arrows, then Enter), unlike the dock and the tile manager (Q2). In the bar,
-  the customize mode's "Move to…" menu (D7) covers users who cannot use Alt chords.
+- **Chords:** Alt+Arrow along the list's axis, Alt+Home / Alt+End, and Alt+PageUp / Alt+PageDown to the
+  previous or next connected list in document order (landing at its end or its start). S4: every chord
+  reaches the page in three engines.
+- **Pick-up mode (Q2):** Space on a handle picks the item up; the arrows show where it would land (past an
+  end, into the neighbouring connected list); Enter or Space drops it; Escape puts it back. Each step is
+  announced; only the drop emits `move`.
+- **Announced** through a polite live region, every string from `messages` (`DEFAULT_SORTABLE_MESSAGES`),
+  the item named by `itemLabel` (default its text).
+- **ARIA.** The component is `role="list"` with `listitem`s. The instructions are one visually hidden node
+  every item points at with `aria-describedby`, written only once hydrated. No `aria-grabbed`.
 
-### D4. `sortable-list`
+### D4. `sortable-list` and the directives
 
-- **Inputs:**
-  - `items`, `itemKey`, `itemLabel`;
-  - `list` (the id) and `connect`;
-  - `orientation` (`vertical`, `horizontal` or `wrap`);
-  - `disabled`, `label`, `messages`, `canDrop`.
-- **Slots:** `item` (`{ item, index, list }`) and an optional `handle`.
+- **Inputs** (shared): `connect`, `orientation` (`vertical`, `horizontal`, `wrap`), `disabled`, `messages`,
+  `itemLabel`, `canDrop`, `confirmDrop`. The component adds `items`, `trackBy` and `list` (default `items`);
+  `[bsSortable]` takes the list as its own value; `[bsSortableItem]` the item.
+- **Slot:** `itemTemplate` (`{ item, index }`). Once hydrated each row gets a handle button.
 - **Output:** `move`.
-- Two levels means a `sortable-list` inside another's `item` slot. S2 and S3 prove that in the four fronts.
-- **No-JS: Tier 2.** The server renders the list. The handles and the instructions node appear only once the
-  list is hydrated.
-- Its own sheet is minimal, and it installs no Bootstrap partial: the items are the consumer's content.
+- **Fronts:** Angular `bs-sortable-list`, `[bsSortable]`, `[bsSortableItem]`, `[bsSortableHandle]`; React
+  `BsSortableList`, `useBsSortable`, `useBsSortableItem`, `useBsSortableHandle`; Vue `BsSortableList`,
+  `v-bs-sortable`, `v-bs-sortable-item`, `v-bs-sortable-handle`; Lit `mp-sortable-list`, `bsSortable()`, ….
+- **No-JS: Tier 2.** A plain readable list; no handle and no instructions until hydrated.
+- Its sheet styles the handle, the dragged item and the preview; it installs no Bootstrap partial.
 
 ### D5. The overflow core
 
-- **The math moves** to `ui-core/overflow`: `computeOverflowOrder` and `computeOverflowIds`. Priority-nav
-  imports it from there. Its behaviour does not change, and its existing specs guard that.
-- **A measurer** is extracted from `priority-nav.core.ts:198-243`. It uses a ResizeObserver, a
-  MutationObserver and a first animation frame, and writes state only when the result changes. It takes the
-  strip, item and "More" selectors, and an axis: width, or height for a vertical tray.
-- **The math gains what S5 shows it needs.** That is probably a leading gap per item, for group boundaries
-  and separators.
-- **The panel is not shared.** Priority-nav keeps its link disclosure (Tier 1). The bar uses a menu.
+- **The math moved** to `ui-core/overflow` (`computeOverflowOrder`, `computeOverflowIds`,
+  `SUBPIXEL_TOLERANCE`); `priority-nav` imports it from there and still re-exports it. Its behaviour did not
+  change; its specs moved with it.
+- **Groups (S5).** `OverflowLayout.groups: { of, sequence, gap }`: items of one group sit `gap` apart, two
+  groups the group gap apart, an empty group takes no room. Exact to 0px in three engines, provided an
+  overflowed item is **not rendered** in the strip. `moreGap` separates the More toggle;
+  `visibleStripWidth` is the width the visible rest takes.
+- **`observeOverflow(host, { targets, measure })`**, extracted from priority-nav: a ResizeObserver on the
+  targets, re-observed after every DOM change under the host, a window resize and one first animation frame.
+- **The panel is not shared.** Priority-nav keeps its link disclosure (Tier 1); the bar uses a menu.
 
 ### D6. The button bar
 
-- **Data.**
+- **Data: a catalog and placements.**
   ```ts
-  interface ButtonBarGroup { id: string; label: string; priority?: number; buttons: ButtonBarButton[] }
-  interface ButtonBarButton {
-    id: string; label: string; icon?: string;
-    pressed?: boolean; disabled?: boolean; hidden?: boolean; priority?: number;
-  }
+  interface ButtonBarCommand { id: string; label: string; icon?: string; category?: string; pressed?: boolean; disabled?: boolean }
+  interface ButtonBarButton { command: string; priority?: number }   // a placement of a command
+  interface ButtonBarGroup { label: string; buttons: readonly ButtonBarButton[] }   // and any field of the consumer's
   ```
-  - `label` is required, so an icon-only button always has an accessible name.
-  - `pressed` set means the button is a toggle. Absent means an action.
-  - `hidden` is the user's choice (D7). A hidden button is not rendered in use mode.
-- **Inputs:**
-  - `groups` (resolved: the preset plus the user's changes; the bar never merges);
-  - `label` (the toolbar's name);
-  - `layout` (`row` or `wrap`), `orientation` (`horizontal` or `vertical`, for vertical trays);
-  - `mode` (`use` or `customize`), `showLabels` (Q8);
-  - `messages`, `connect` and `list` (for moves between bars, D7), `moveTargets` (Q10).
-- **Slot:** `iconTemplate` (`{ button }`) for a rich icon. A plain `icon` string otherwise.
-- **Outputs:** `buttonClick` (`{ id }`) and `change` (D7).
-- **Markup.**
-  - Stock Bootstrap: a `.btn-toolbar` holding one `.btn-group` per group, with a separator between groups.
-  - The partials are `button-group` and `dropdown`. Buttons are in the page baseline.
-  - The look is Q8.
-- **ARIA.**
-  - `role="toolbar"` with `aria-label` (written once hydrated). Each group is `role="group"`, named by its
-    label.
-  - A toggle carries `aria-pressed` from the snapshot, so server HTML tells the truth.
-- **Keyboard.**
-  - One tab stop: Left and Right (Up and Down when vertical), Home and End.
-  - It roves over the visible buttons and the "More" button.
-  - Whether a disabled button stays focusable is Q7.
-- **Overflow (row layout only).**
-  - Single buttons overflow, lowest `priority` first. Ties go from the end (`computeOverflowOrder`). Q5 asks
-    about whole groups.
-  - "More" is the last button.
-  - The menu lists the overflowed buttons in bar order. Each group's label is a `.dropdown-header`, with a
-    divider between groups.
-  - In the menu, a toggle is a `menuitemcheckbox` with `aria-checked`, and a disabled button carries
-    `aria-disabled`.
-  - If the focused button moves into the menu, focus moves to "More".
-- **The menu** is a `dropdown-menu` in an overlay body host (the `[bsDropdown]` path, #458 §4.4), not
-  priority-nav's in-flow panel. So no toolbar body and no dock pane clips it (F7). S6 checks its layering
-  against floating windows.
-- **The `dropdown-menu` change:** keep an authored `menuitemcheckbox` or `menuitemradio` role instead of
-  overwriting it (F8).
-- **Wrap layout:** CSS only, with no menu and no measuring.
-- **No-JS: Tier 2.** A button's action is consumer JS, so a button cannot work without it. Buttons therefore
-  render disabled until hydrated, as the file manager's toolbar does. S7 measures what a one-row bar looks
-  like on the server and at hydration (Q16).
+  - `commands` is everything a bar may show (Visual Studio's Customize > Commands). A placement refers to a
+    command by `id`; two placements of Bold share its `pressed` state.
+  - `label` is always the accessible name, also when only the icon shows. `pressed` set makes a toggle.
+- **Inputs:** `commands`, `groups`, `mode` (two-way, `use` or `customize`), `variant` (default
+  `outline-secondary`), `display` (`icon`, `text`, `icon-text`), `orientation`, `wrap`, `connect`, `trackBy`,
+  `messages` (`DEFAULT_BUTTON_BAR_MESSAGES`). The toolbar's name is the consumer's `aria-label` on the bar.
+- **Slot:** `iconTemplate` (`{ command }`); without it `icon` shows as text.
+- **Outputs:** `buttonClick` (`{ command, button, group }`) and `customizeChange` (D7). `mode` is its own
+  change channel.
+- **Markup (Q8).** One joined `.btn-group` per group, a separator between groups, in a strip. Partials:
+  `button-group`, `dropdown`, `forms`.
+- **ARIA.** `role="toolbar"` (written once hydrated) with the consumer's `aria-label`; each group
+  `role="group"` named by its label; a toggle carries `aria-pressed` from the snapshot. A disabled command
+  stays focusable with `aria-disabled` and reports no click (Q7).
+- **Keyboard.** One tab stop, roving over the visible buttons and More: Left / Right (Up / Down when
+  vertical), Home, End. On More, Enter / Space open the menu, and in a horizontal bar Down / Up too.
+- **Overflow (Q5).** Single buttons, lowest priority first, from the end; a group with nothing left goes
+  with its separator; More is the last button. The widths come from a hidden, `inert` measure copy of every
+  button, so the visible strip renders only what fits (S5). If the focused button overflows, focus moves to
+  More.
+- **The More menu** is a `.dropdown-menu` in a body overlay (#458 §4.4), `position: fixed` beside More, so no
+  toolbar or dock pane clips it. Each group's label is a header, with a divider between groups. A toggle is
+  a `menuitemcheckbox` with `aria-checked`, and activating it keeps the menu open (Q6). The panel is kept
+  after its first open (#465).
+- **The `dropdown-menu` change:** an authored `menuitemcheckbox` or `menuitemradio` keeps its role.
+- **`wrap`:** CSS only, no menu, no measuring.
+- **No-JS: Tier 2 (Q16).** The server renders the bar wrapped, every button disabled. Hydrated, it measures
+  and goes to one row with More.
 
 ### D7. The customize mode
 
-- **What changes in `mode: 'customize'`.**
-  - The bar lays out as `wrap`, so every button can be reached and is a drop target.
-  - A button no longer emits `buttonClick`.
-  - Hidden buttons show, dimmed.
-  - **Each button** gets:
-    - a visibility toggle, a `<button aria-pressed>` named "Show Save" (from `messages`);
-    - a "Move to…" menu.
-  - **Each group** gets:
-    - a header with a drag handle;
-    - its label, which can be renamed inline;
-    - a "Remove group" button.
-  - **At the end** of the bar: "Add group", and "Reset".
-- **Two sortable levels in one bar.**
-  - Groups form the outer list, with `connect` key `<connect>:groups`.
-  - Each group's buttons form an inner list, with `<connect>:buttons`.
-  - Bars with the same `connect` exchange both. In Mercator, each tool pane has one bar.
-- **"Move to…"** lists target groups by label. It is the only way to move a button to another window on a
-  phone, where one window shows at a time. It is also the keyboard path to any group. The targets come from
-  the consumer, through `moveTargets: { list, label }[]`, because a window or tab that isn't mounted is in no
-  registry (Q10).
-- **Inline rename.** The file manager's rename editor is the pattern:
-  - Enter commits and Escape cancels.
-  - A refused name says why, in an `errorFeedback()` node (#481 D5).
-  - An empty label is refused.
-- **Events.** One `change` output, a discriminated union:
+- **What changes in `mode: 'customize'`.** The bar wraps, so everything is reachable; a button no longer
+  reports clicks.
+  - **Each button** opens a menu: Move to…, Move with the arrow keys (pick-up), Remove.
+  - **Each group** gets a header whose button opens: Rename, Move with the arrow keys, Move to…, Remove.
+    Renaming is inline (Enter commits, Escape cancels, an empty name is refused through `errorFeedback()`).
+    Removing a group that still has buttons asks first, inline in its header (Q9); an empty one goes at once.
+  - **Each group** ends in "Add a command": a **filterable picker** (Q catalog) — a search input over a
+    listbox of the catalog grouped by category, `aria-activedescendant`, Enter adds.
+  - **After the last group:** "Add a group" (an inline name editor), "Reset", "Done" (sets `mode` to `use`).
+- **Two sortable levels.** The strip is a list of groups (`<connect>:groups`); each group's box a list of
+  buttons (`<connect>:buttons`). Bars with the same `connect` exchange both; the default key is the bar's own.
+- **"Move to…" (Q10)** lists the groups of every mounted bar with the same `connect` key, through the
+  engine's registry. A bar's lists exist only in customize mode, so a connected bar appears there only while
+  it is in customize mode too: connected bars share one `mode` (the demos do).
+- **Events: one `customizeChange`, carrying the consumer's own objects (Q11):**
   ```ts
   type ButtonBarChange =
-    | { type: 'move'; kind: 'button' | 'group'; item: string;
-        from: { list: string; index: number }; to: { list: string; index: number } }
-    | { type: 'hide'; button: string }
-    | { type: 'show'; button: string }
-    | { type: 'group-add'; group: string; label: string; index: number }
-    | { type: 'group-rename'; group: string; label: string }
-    | { type: 'group-remove'; group: string }
+    | { type: 'move'; kind: 'button'; item: ButtonBarButton; from: { list: ButtonBarGroup; index }; to: { list: ButtonBarGroup; index } }
+    | { type: 'move'; kind: 'group'; item: ButtonBarGroup; from: { list: readonly ButtonBarGroup[]; index }; to: { list: …; index } }
+    | { type: 'button-add'; command: string; to: { list: ButtonBarGroup; index } }
+    | { type: 'button-remove'; item: ButtonBarButton; from: { list: ButtonBarGroup; index } }
+    | { type: 'group-add'; label: string; to: { list: readonly ButtonBarGroup[]; index } }
+    | { type: 'group-rename'; item: ButtonBarGroup; label: string }
+    | { type: 'group-remove'; item: ButtonBarGroup; from: { list: readonly ButtonBarGroup[]; index } }
     | { type: 'reset' };
   ```
-  - `move` keeps the sortable event's shape, so the consumer records one change per move.
-  - The `list` of a button move is a group id. The `list` of a group move is the bar's `list`.
-  - **New group ids.** `group-add` carries an id that the bar makes: `group-<n>`, the smallest `n` not in use.
-    It is deterministic, and the consumer can override it (Q11). The bar then opens the new group's rename
-    editor once the group appears.
-  - **What happens to a removed group's buttons** is Q9.
-- **A reducer:** `applyButtonBarChange(groups, change)` exported from `ui-core/button-bar` (Q12). The three
-  demos need it, and so does any consumer that keeps the resolved groups. Spark's library keeps its own model
-  of a diff over a preset.
-- **Announced:** each change (moved, hidden, shown, added, renamed, removed).
-- **Touch.** Customize controls are at least 24px (WCAG 2.2 2.5.8), and 44px on a coarse pointer. Drag starts
-  after the hold (S1). "Move to…" works by tapping.
+  No ids: the consumer creates a new group or placement itself, with an id if its storage needs one.
+- **`applyButtonBarChange(groups, change, create?)` (Q12)** applies one immutably: untouched groups keep
+  their identity, and a change that does not concern `groups` returns it unchanged, so the consumer gives
+  each change to every connected bar. `create(label)` builds a group in the consumer's shape. `reset` is the
+  consumer's: it restores its preset.
+- **Announced:** each move (the sortable messages). Focus follows the moved item.
 
 ### D8. Dock: `showDockPane`
 
@@ -383,94 +343,74 @@ Paths are relative to `libs/mintplayer-ui-core` unless stated.
 |---|---|
 | closed | `openDockPane(layout, pane, panes, where)` |
 | open, docked | its stack's `activePane` is the pane |
-| open, in a floating window | the stack's and the window's `activePane` are the pane; the window's `zIndex` is `max(others) + 2` (the dock's own rule, floor 12) |
+| open, in a floating window | the stack's and the window's `activePane` are the pane; the window's `zIndex` is `max(others) + 2`, at least 12 |
 | a toolbar in a tray | unchanged |
 | a toolbar in its own floating window | that window is raised |
 
-- It is pure and does not focus anything. React's front has no methods, and the consumer focuses its own
-  content.
-- `openDockPane` does not change. Its "already open stays where it is" rule is in its doc comment
-  (`closing.ts:133`) and tested ("leaves an open pane where it is", `closing.spec.ts:62`).
-- **The z-index growth (F3).** Normalize compacts the floating windows' `zIndex` to `10 + rank` when one
-  passes a ceiling below the overlays. The windows keep their order. A consumer's pinned order survives, but
-  not its absolute value (Q13).
-- It is re-exported from the four fronts' dock entries. Each front lists its exports explicitly.
+- It is pure and focuses nothing; the consumer focuses its own content.
+- **`zIndex` compaction (Q13, S6).** Floating windows share the root stacking context with body overlays
+  (1000 and up). Once one window's `zIndex` passes 500, normalize renumbers them `10 + 2 × rank`, order kept.
+- Re-exported from the four fronts' dock entries.
 
 ### D9. Dock: `reconcileDockLayout`
 
 ```ts
 reconcileDockLayout(saved: unknown, options: {
-  panes: readonly string[];                 // the panes the app has now
+  panes: readonly string[];                       // the panes the app has now
   place?: (pane: string) => 'closed' | DockPaneAnchor | readonly DockPaneAnchor[];
-  paneOptions?: DockPanesOptions;
+  paneOptions?: DockPanesOptions | null;
+  viewport?: { width: number; height: number };   // keeps floating windows inside it
 }): { layout: DockLayoutSnapshot; dropped: string[]; added: string[] }
 ```
 
-1. `toDockSnapshot` sanitises the input, and garbage becomes the empty layout.
-2. **Drop.** Every pane not in `panes` goes, from the tree, the floating windows, the trays and `closed`. So
-   does every repeat of a pane after its first place. Normalize then prunes what that empties.
-3. **Add.** Each pane in `panes` that is neither open nor closed goes where `place` says. The default is
-   `'closed'`.
-   - `'closed'` adds a closed entry carrying the given anchors, so a later `openDockPane` puts it there.
-   - Anchors open it through `openDockPane`. An anchor whose reference pane isn't open is skipped. When no
-     anchor is left, the pane floats at `openDockPane`'s fallback.
-4. **A pane the user cannot close** (`closable: false` in `paneOptions`) that the saved layout has closed is
-   reopened through `place` (Q14).
-5. No version field is needed. Pane-set changes are exactly what this handles.
+1. `toDockSnapshot` sanitises the input; garbage becomes the empty layout.
+2. **Drop.** Every pane not in `panes`, and every repeat of a pane after its first place, goes; normalize
+   prunes what that empties.
+3. **Add.** Each pane neither open nor closed goes where `place` says (default `'closed'`: a closed entry, so
+   a later `openDockPane` puts it there). An anchor to a pane that is not open is skipped; with none left
+   the pane floats.
+4. **A pane that may not close** (`closable: false`) that the saved layout has closed is reopened through
+   `place` (Q14).
+5. **`viewport`**, when given, clamps every floating window so its caption stays reachable.
 
-- `place` is a callback, not a map, because Mercator's default place depends on the screen size.
-- `dropped` and `added` let an app tell the user what changed.
-- Clamping floating bounds to the viewport stays Mercator's (Q14).
+### D10. The bar in a dock toolbar (Q15)
 
-### D10. The bar in a dock toolbar (item 3's "same menu")
-
-- **No dock-owned menu** (F6). A toolbar pane whose content is a `button-bar` gets the bar's "More" menu.
-  The dock's `overflowing` flag stays for any other content.
-- **The contract:**
-  - The bar's host has no `container-type`. A floating toolbar window is `max-content`, and a contained host
-    has zero intrinsic width there.
-  - Its strip has `min-width: 0`, so the dock's `flex-shrink` chain decides its width.
-  - In a vertical tray the bar is `orientation: 'vertical'`, and the measurer works on heights.
-- S6 measures all of this. The dock changes only if S6 shows that it must.
+- **No scrolling toolbars, no dock-owned menu.** A toolbar's content gets the toolbar's real size (#474's
+  `flex: 0 0 auto` pane content became shrinkable, S6), and the body clips. A `button-bar` there moves its
+  excess into its own More menu; any other content is clipped and gets the slot's `overflowing` flag.
+- **The contract:** the bar's host has no `container-type` (a floating toolbar is `max-content`); its strip
+  has `min-width: 0`; in a side tray the consumer passes the slot's `orientation`, and the bar measures
+  heights.
 
 ### D11. Accessibility
 
-- **Roles and names.**
-  - The bar is a toolbar with groups. The list is a list with button handles.
-  - Every customize control has a localized name that includes the target's label ("Remove group File").
-- **State.** `aria-pressed`, `aria-checked` and `aria-expanded` come from the snapshot.
-- **Keyboard and pointer.** Every pointer gesture has a keyboard equivalent: Alt+Arrow, Alt+PageUp/PageDown,
-  "Move to…". The demo pages document the keymap.
-- **Focus.**
-  - Focus survives the consumer's re-render, by key.
-  - It survives a button moving into the menu: focus goes to "More".
-  - A removed group sends focus to its neighbour.
-- **One message, one channel.**
-  - Moves and changes go to the live region.
-  - Instructions go to `aria-describedby`.
-  - A refused group name goes to `errorFeedback()`.
+- **Roles and names.** The bar is a toolbar of named groups; the list a list with named handle buttons;
+  the customize controls name their target ("Add a command to File").
+- **State** (`aria-pressed`, `aria-checked`, `aria-expanded`, `aria-invalid`) comes from the snapshot.
+- **Every pointer gesture has a keyboard path:** the Alt chords, pick-up mode, "Move to…", the picker.
+  The demo pages document the keymaps.
+- **Focus** survives the consumer's re-render (D2) and a button moving into More; Escape out of a menu
+  returns it to the menu's button.
+- **One message, one channel.** Moves go to the live region; instructions to `aria-describedby`; a refused
+  name to `errorFeedback()`; the picker's "no commands match" is plain text, not a live region.
 - **Reduced motion:** the preview's transitions honour `prefers-reduced-motion`.
 
 ## 5. API summary
 
 | Entry | New | Changed |
 |---|---|---|
-| `@mintplayer/ui-core/sortable` | `SortableController` (engine), `sortable-list`, `SortableMove`, `DEFAULT_SORTABLE_MESSAGES` | — |
-| `@mintplayer/ui-core/overflow` | `computeOverflowOrder`, `computeOverflowIds` (moved), `observeOverflow` | — |
+| `@mintplayer/ui-core/sortable` | `SortableList` (the engine), `sortable-list` and the `sortable`, `sortable-item` and `sortable-handle` directives, `SortableMove`, `applySortableMove`, `connectedSortableLists`, `DEFAULT_SORTABLE_MESSAGES` | — |
+| `@mintplayer/ui-core/overflow` | `computeOverflowOrder`, `computeOverflowIds`, `SUBPIXEL_TOLERANCE` (moved), `OverflowGroups`, `visibleStripWidth`, `observeOverflow` | — |
 | `@mintplayer/ui-core/priority-nav` | — | imports the math from `overflow`, and re-exports it |
-| `@mintplayer/ui-core/button-bar` | `button-bar`, `ButtonBarGroup`, `ButtonBarButton`, `ButtonBarChange`, `applyButtonBarChange`, `DEFAULT_BUTTON_BAR_MESSAGES` | — |
+| `@mintplayer/ui-core/button-bar` | `button-bar`, `ButtonBarCommand`, `ButtonBarButton`, `ButtonBarGroup`, `ButtonBarChange`, `ButtonBarClick`, `ButtonBarMode`, `applyButtonBarChange`, `DEFAULT_BUTTON_BAR_MESSAGES` | — |
 | `@mintplayer/ui-core/dropdown-menu` | — | keeps an authored `menuitemcheckbox` and `menuitemradio` role |
-| `@mintplayer/ui-core/dock` | `showDockPane`, `reconcileDockLayout` | normalize compacts `zIndex` |
-| four front entries | the generated `sortable-list` and `button-bar`, and the dock functions re-exported | — |
-
-Each front gets the components the compiler generates: Angular `bs-sortable-list` and `bs-button-bar`, React
-and Vue `SortableList` and `ButtonBar`, Lit `mp-sortable-list` and `mp-button-bar`.
+| `@mintplayer/ui-core/dock` | `showDockPane`, `reconcileDockLayout` | normalize compacts `zIndex`; toolbar content shrinks with its toolbar |
+| four front entries | the generated `sortable` and `button-bar` groups; the dock functions, `applySortableMove`, `applyButtonBarChange` and the message defaults re-exported | — |
 
 ## 6. No-JS
 
-- `sortable-list`: Tier 2. A plain readable list. No handle and no instructions until hydrated.
-- `button-bar`: Tier 2. All buttons are rendered, disabled until hydrated. S7 decides how a one-row bar looks
-  on the server: wrapped, or clipped with the "More" button hidden. Customize mode needs JS.
+- `sortable-list`: Tier 2. A plain readable list; no handle and no instructions until hydrated.
+- `button-bar`: Tier 2. Wrapped, every button disabled, until hydrated (Q16). Customize mode needs JS.
 - The dock functions are pure and also run on the server.
 
 ## 7. Demos
@@ -523,7 +463,7 @@ In each of the three demo apps (ng, React, Vue):
 
 ### 8.1 The owner's answers, round 1 (2026-12-11)
 
-These override the proposals above where they differ. §4 is rewritten from them once the spikes have run.
+These overrode the first proposals where they differed; §4 now describes the result.
 
 - **Q1.** Engine + `sortable-list` component + **directives**: `[bsSortable]` on the consumer's container
   (list value, connect, orientation, messages, `move` output) and `[bsSortableItem]` on each child (list,
@@ -589,7 +529,7 @@ The notes are in `docs/prd/spikes/issue-483/`.
     body's width.
   - Floating windows share the root stacking context with body overlays (1000 and up), so the `zIndex`
     compaction ceiling is 500. Above it, windows are renumbered `10 + 2 × rank`.
-- **S7** runs on the real bar in M6: the wrapped server render, and the shift at hydration.
+- **S7** (the wrapped server render, and the shift at hydration) is measured on the demo pages in M10.
 
 ## 9. Tests (written first, plan M1)
 
@@ -600,21 +540,21 @@ A test that fails for another reason does not count.
   - the insertion index in vertical, horizontal and wrapping lists, and across two connected lists;
   - the registry by `connect`, and innermost-first across two levels;
   - `to.index` after removal, and nothing emitted for a drop in place;
-  - `canDrop`;
-  - Alt+Arrow, Alt+Home/End and Alt+PageUp/PageDown;
-  - each `messages` string, Escape and `pointercancel`.
+  - `canDrop` and `confirmDrop`;
+  - Alt+Arrow, Alt+Home/End and Alt+PageUp/PageDown, and pick-up mode;
+  - each `messages` string, Escape and `pointercancel`;
+  - `applySortableMove`.
 - **`sortable-list`:** an `*.aria.spec.ts` per front (list roles, the handle's name, the instructions only when
   hydrated). Extend the conformance lists in the same commit: attribute and ARIA passthrough, scoping, and
   no custom elements in fronts.
-- **The overflow core:** priority-nav's `overflow.spec.ts` moves with the math. Add new cases for the leading
-  gap and the vertical axis.
+- **The overflow core:** priority-nav's `overflow.spec.ts` moves with the math. Add new cases for groups (the
+  inner and the outer gap, an emptied group) and `moreGap`.
 - **`button-bar`:**
   - the core: which buttons overflow, the menu's items, headers and dividers, roving, `aria-pressed`, and
     `menuitemcheckbox`;
   - focus moving to "More";
-  - every `change` event;
-  - `group-<n>`;
-  - `applyButtonBarChange`, one case per change.
+  - every `customizeChange`, the picker's filter, the inline rename and the inline confirm;
+  - `applyButtonBarChange`, one case per change, custom group fields kept.
 - **`dropdown-menu`:** an authored `menuitemcheckbox` keeps its role.
 - **The dock** (in `closing.spec.ts` and `snapshot.spec.ts`):
   - `showDockPane`'s five cases;
@@ -626,7 +566,7 @@ A test that fails for another reason does not count.
   - a touch-hold drag (Chromium touch emulation; S1 covers real devices);
   - a keyboard move and its announcement;
   - the bar at 390px, and its "More" menu;
-  - customize mode: hide, show, rename, add, remove, "Move to…", Reset;
+  - customize mode: add a command, rename, remove, "Move to…", Reset;
   - a dock toolbar's bar: its menu is not clipped;
   - `showDockPane` raises a floating window.
 
@@ -638,7 +578,7 @@ After the release, Mercator replaces:
 - `withToolPaneShown` with `showDockPane`, which also raises a floating window.
 - its tool windows' buttons with a `button-bar` per tool pane, and its toolbar rows with a `button-bar` per
   toolbar pane.
-- customize mode's `change` events, recorded by Spark's library as the diff over the preset.
+- customize mode's `customizeChange` events, recorded by Spark's library as the diff over the preset.
 - Reset with the preset's bars plus the preset's dock layout, put through `reconcileDockLayout`.
 
 ## 11. Risks

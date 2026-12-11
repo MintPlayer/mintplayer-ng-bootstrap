@@ -479,7 +479,8 @@ function pickerView(inputs: ButtonBarInputs, state: ButtonBarState, m: ButtonBar
   const optionId = (index: number) => `${id}-option-${index}`;
   const group = inputs.groups[state.menu?.group ?? -1];
   return {
-    root: { class: 'button-bar-picker', role: 'dialog', 'aria-label': m.addCommand(group?.label ?? '') },
+    // A `.dropdown-menu` box: Bootstrap defines the item padding and the hover and active colours there.
+    root: { class: 'dropdown-menu show button-bar-picker', role: 'dialog', 'aria-label': m.addCommand(group?.label ?? '') },
     input: {
       type: 'search',
       class: 'form-control form-control-sm',

@@ -1,0 +1,45 @@
+<h1 class="text-center">Sortable</h1>
+
+<p class="lead">
+  Lists the user reorders by dragging (a mouse after 4px, a finger after a 600 ms hold), by keyboard, or by picking an
+  item up. Connected lists exchange items. The list reports each move; your data stays yours.
+</p>
+
+<details class="mb-3" open>
+  <summary>Keyboard</summary>
+  <ul class="mb-0">
+    <li><kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> in a row) moves the focused item one place.</li>
+    <li><kbd>Alt</kbd>+<kbd>Home</kbd> / <kbd>End</kbd> moves it to either end; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next connected list.</li>
+    <li><kbd>Space</kbd> on a handle picks the item up: the arrows show where it will land, <kbd>Enter</kbd> or <kbd>Space</kbd> drops it, <kbd>Escape</kbd> puts it back.</li>
+  </ul>
+</details>
+
+<p class="small" data-testid="last-move" aria-live="off">Last move: {{ lastMove() ?? 'none' }}</p>
+
+<h2>One list</h2>
+<bs-sortable-list aria-label="Fruit" data-testid="fruit" [items]="fruits()" (move)="moveFruit($event)">
+  <span *bsSortableListItemTemplate="let fruit">{{ fruit }}</span>
+</bs-sortable-list>
+<bs-code-snippet [code]="snippetListHtml" [language]="'html'"></bs-code-snippet>
+
+<h2>Two connected lists</h2>
+<div class="sortable-demo__columns">
+  <bs-sortable-list aria-label="To do" data-testid="todo" connect="tasks" [items]="todo()" (move)="moveTask($event)"></bs-sortable-list>
+  <bs-sortable-list aria-label="Done" data-testid="done" connect="tasks" [items]="done()" (move)="moveTask($event)"></bs-sortable-list>
+</div>
+<bs-code-snippet [code]="snippetConnectedHtml" [language]="'html'"></bs-code-snippet>
+
+<h2>Two levels, your own markup</h2>
+<p>Lanes move by their handle; cards move inside a lane and between lanes.</p>
+<div class="sortable-demo__lanes" data-testid="lanes" [bsSortable]="lanes()" orientation="horizontal" aria-label="Lanes" (move)="moveLane($event)">
+  @for (lane of lanes(); track lane) {
+    <section class="sortable-demo__lane" [bsSortableItem]="lane">
+      <header class="sortable-demo__lane-header">
+        <button type="button" class="btn btn-sm btn-link" bsSortableHandle [attr.aria-label]="'Move lane ' + lane.name">⠿</button>
+        <span>{{ lane.name }}</span>
+      </header>
+      <bs-sortable-list connect="cards" [items]="lane.tasks" [attr.aria-label]="lane.name" (move)="moveCard($event)"></bs-sortable-list>
+    </section>
+  }
+</div>
+<bs-code-snippet [code]="snippetDirectiveHtml" [language]="'html'"></bs-code-snippet>

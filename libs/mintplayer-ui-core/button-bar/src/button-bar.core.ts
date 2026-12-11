@@ -306,7 +306,8 @@ function attachButtonBar(api: Api): () => void {
       const place = () => from && placeBeside(from, panel, vertical() ? 'end' : 'bottom', 2, 8, 'start');
       place();
       const untrack = trackBeside(panel, place);
-      const menu = panel.querySelector<HTMLElement>('.dropdown-menu');
+      // By role: the picker is a `.dropdown-menu` box too, but a dialog with a listbox, not a menu.
+      const menu = panel.querySelector<HTMLElement>('[role="menu"]');
       const detach = menu ? attachDropdownMenu(menu) : () => undefined;
       const input = panel.querySelector<HTMLInputElement>('input');
       if (input) {

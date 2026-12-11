@@ -52,13 +52,14 @@ Infrastructure the cores and fronts share:
 - `scoped-styles`: the registry that installs each component's rescoped sheet once per document.
 - `overlay`, `focus`, `roving`, `drag`, `virtual-window`, `announce`, `forms`, `theming`, `flags`,
   `phone-core`, `scheduler-core`, `swiper-core`.
+- `overflow`: the "More" menu math of the priority nav and the button bar (#483).
 
-Component cores: `accordion`, `calendar`, `card`, `carousel`, `checkbox`, `code-snippet`,
-`datatable`, `datepicker`, `datetime-picker`, `dock`, `dropdown-menu`, `file-manager`,
-`input-group`, `multi-range`, `navbar`, `otp-input`, `pagination`, `phone-input`,
-`query-builder`, `radio`, `ribbon`, `scheduler`, `select`, `shell`, `signature-pad`, `splitter`,
-`tab-control`, `tile-manager`, `timeline`, `timepicker`, `tree`, `tree-select`, `treeview`,
-`typeahead`.
+Component cores: `accordion`, `button-bar`, `calendar`, `card`, `carousel`, `checkbox`,
+`code-snippet`, `datatable`, `datepicker`, `datetime-picker`, `dock`, `dropdown-menu`,
+`file-manager`, `input-group`, `multi-range`, `navbar`, `otp-input`, `pagination`, `phone-input`,
+`priority-nav`, `query-builder`, `radio`, `ribbon`, `scheduler`, `select`, `shell`,
+`signature-pad`, `sortable`, `splitter`, `tab-control`, `tile-manager`, `timeline`, `timepicker`,
+`tree`, `tree-select`, `treeview`, `typeahead`.
 
 Each is imported as `@mintplayer/ui-core/<entry>`. Architecture: `docs/prd/headless-catalog-437.md`
 (the typeahead pilot was #436).
