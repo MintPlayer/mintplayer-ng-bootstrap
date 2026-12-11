@@ -529,7 +529,11 @@ The notes are in `docs/prd/spikes/issue-483/`.
     body's width.
   - Floating windows share the root stacking context with body overlays (1000 and up), so the `zIndex`
     compaction ceiling is 500. Above it, windows are renumbered `10 + 2 × rank`.
-- **S7** (the wrapped server render, and the shift at hydration) is measured on the demo pages in M10.
+- **S7** (measured in M10 on the ng demo's resizable 11-button bar, server render with JavaScript off
+  against the hydrated page): at 390px and 768px the server renders 3 rows (122px) and hydration takes the
+  bar to one row with More (38px), so content below moves up 84px once. At 1280px everything fits and
+  nothing moves. This is the cost of Q16's choice; a bar that must not shift needs `wrap`, or room for
+  every button.
 
 ## 9. Tests (written first, plan M1)
 
