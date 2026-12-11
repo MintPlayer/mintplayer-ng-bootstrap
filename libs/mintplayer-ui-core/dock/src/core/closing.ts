@@ -8,6 +8,7 @@ import {
   forEachStack,
   removePaneFromStack,
 } from './layout-tree';
+import { floatingZIndex } from './geometry';
 import { dockPaneAllows, dockPaneKind } from './panes';
 import { normalizeSizesArray } from './sizes';
 import { cloneDockSnapshot, dockPaneNames, fallbackFloating, normalizeDockSnapshot, toDockSnapshot, type DockLayoutLike } from './snapshot';
@@ -148,4 +149,131 @@ export function openDockPane(
     else snapshot.floating.push(fallbackFloating(pane));
   }
   return normalizeDockSnapshot(snapshot, panes);
+}
+
+/** Raises floating window `index` above the others, as the dock does on a press (`max + 2`, at least 12). */
+function raise(snapshot: DockLayoutSnapshot, index: number): void {
+  const others = snapshot.floating.reduce((max, window, i) => (i === index ? max : Math.max(max, floatingZIndex(window, i))), 0);
+  snapshot.floating[index].zIndex = Math.max(others + 2, 12);
+}
+
+/**
+ * Show `pane` (#483 D8): a closed pane opens as `openDockPane` opens it (at `where`, or where it last
+ * stood). An open one becomes the active pane of its stack, and its floating window, if it has one,
+ * comes to the top. A toolbar in a tray stays as it is. Pure, like the rest: nothing is focused; the
+ * consumer writes the result back into `layout` and focuses its own content.
+ */
+export function showDockPane(
+  layout: DockLayoutLike,
+  pane: string,
+  panes?: DockPanesOptions | null,
+  where?: DockPaneAnchor,
+): DockLayoutSnapshot {
+  const snapshot = intake(layout, panes);
+  if (!dockPaneNames(snapshot).includes(pane)) return openDockPane(snapshot, pane, panes, where);
+  const index = snapshot.floating.findIndex((window) => collectPaneNames(window.root).includes(pane));
+  const window = index >= 0 ? snapshot.floating[index] : null;
+  const stack = findStackContainingPane(window ? window.root : snapshot.root, pane);
+  if (stack) stack.activePane = pane;
+  if (window) {
+    window.activePane = pane;
+    raise(snapshot, index);
+  }
+  return normalizeDockSnapshot(snapshot, panes);
+}
+
+/** Where `reconcileDockLayout` puts a pane the saved layout does not hold. */
+export type DockPanePlacement = 'closed' | DockPaneAnchor | readonly DockPaneAnchor[];
+
+export interface DockReconcileOptions {
+  /** The panes the app has now. Every other pane in the saved layout is dropped. */
+  panes: readonly string[];
+  /** Where a pane the saved layout does not know goes. Default `'closed'`. */
+  place?: (pane: string) => DockPanePlacement;
+  /** The dock's `panes` input: kinds (a toolbar goes to a tray) and which panes may not close. */
+  paneOptions?: DockPanesOptions | null;
+  /** Keeps every floating window inside this box (the dock's size now), when given. */
+  viewport?: { width: number; height: number };
+}
+
+export interface DockReconcileResult {
+  layout: DockLayoutSnapshot;
+  /** Panes the saved layout held that the app no longer has. */
+  dropped: string[];
+  /** Panes the app has that the saved layout did not know. */
+  added: string[];
+}
+
+const anchorsOf = (placement: DockPanePlacement): DockPaneAnchor[] | null =>
+  placement === 'closed' ? null : Array.isArray(placement) ? [...placement] : [placement as DockPaneAnchor];
+
+/** The smallest part of a floating window kept inside the viewport, so its caption can be reached. */
+const VIEWPORT_GRIP = 48;
+
+function clampToViewport(snapshot: DockLayoutSnapshot, viewport: { width: number; height: number }): void {
+  snapshot.floating.forEach((window) => {
+    const b = window.bounds;
+    const width = b.width === undefined ? undefined : Math.min(b.width, viewport.width);
+    const height = b.height === undefined ? undefined : Math.min(b.height, viewport.height);
+    const left = Math.max(0, Math.min(b.left, viewport.width - Math.max(width ?? VIEWPORT_GRIP, VIEWPORT_GRIP)));
+    const top = Math.max(0, Math.min(b.top, viewport.height - Math.max(height ?? VIEWPORT_GRIP, VIEWPORT_GRIP)));
+    window.bounds = { ...b, left, top, ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) };
+  });
+}
+
+/** Keeps the first place of every pane: a later stack's copy of a pane is removed. */
+function dedupe(snapshot: DockLayoutSnapshot): void {
+  const seen = new Set<string>();
+  const keepFirst = (node: DockLayoutNode | null) =>
+    forEachStack(node, (stack) => {
+      stack.panes = stack.panes.filter((pane) => !seen.has(pane) && !!seen.add(pane));
+      if (stack.activePane && !stack.panes.includes(stack.activePane)) delete stack.activePane;
+    });
+  keepFirst(snapshot.root);
+  snapshot.floating.forEach((window) => keepFirst(window.root));
+}
+
+/**
+ * Match a saved layout to the panes the app has now (#483 D9), instead of keeping it or throwing it
+ * all away. Panes the app no longer has are dropped (and the stacks, splits, windows and tray rows
+ * that leaves empty with them), a pane saved twice keeps its first place, and a pane the layout does
+ * not know goes where `place` says: closed, or at an anchor (the first that holds wins; with none,
+ * where `openDockPane` puts a pane with nowhere to go). A pane that may not close (`closable: false`)
+ * is never left closed. Anything that is not a layout reads as an empty one.
+ */
+export function reconcileDockLayout(saved: unknown, options: DockReconcileOptions): DockReconcileResult {
+  const paneOptions = options.paneOptions ?? null;
+  const known = new Set(options.panes);
+  const layout = saved && typeof saved === 'object' ? (saved as DockLayoutLike) : null;
+  let snapshot = cloneDockSnapshot(toDockSnapshot(layout));
+  dedupe(snapshot);
+
+  const held = [...new Set([...dockPaneNames(snapshot), ...(snapshot.closed ?? []).map((entry) => entry.pane)])];
+  const dropped = held.filter((pane) => !known.has(pane));
+  dropped.forEach((pane) => removePane(snapshot, pane));
+  snapshot.closed = snapshot.closed?.filter((entry) => known.has(entry.pane));
+  snapshot = normalizeDockSnapshot(snapshot, paneOptions);
+
+  const open = new Set(dockPaneNames(snapshot));
+  const closed = new Set((snapshot.closed ?? []).map((entry) => entry.pane));
+  const added = options.panes.filter((pane) => !open.has(pane) && !closed.has(pane));
+  const required = (pane: string) => !dockPaneAllows(paneOptions, pane, 'closable');
+  const reopen = [...closed].filter(required);
+  // `place` once per pane: the consumer's callback may be costly, and must not be asked twice.
+  const placed = new Map([...added, ...reopen].map((pane) => [pane, anchorsOf(options.place?.(pane) ?? 'closed')] as const));
+
+  // Every pane to show is first recorded closed with its anchors (a reopened one with `place`'s, when
+  // it gives any, else its own), then opened from them: the first anchor that holds wins.
+  snapshot.closed = [
+    ...(snapshot.closed ?? []).map((entry) => {
+      const anchors = reopen.includes(entry.pane) ? placed.get(entry.pane) : null;
+      return anchors && anchors.length > 0 ? { pane: entry.pane, at: anchors } : entry;
+    }),
+    ...added.map((pane) => ({ pane, at: placed.get(pane) ?? [] })),
+  ];
+  const opening = [...added.filter((pane) => placed.get(pane) !== null || required(pane)), ...reopen];
+  snapshot = opening.reduce((next, pane) => openDockPane(next, pane, paneOptions), snapshot);
+
+  if (options.viewport) clampToViewport(snapshot, options.viewport);
+  return { layout: normalizeDockSnapshot(snapshot, paneOptions), dropped, added };
 }

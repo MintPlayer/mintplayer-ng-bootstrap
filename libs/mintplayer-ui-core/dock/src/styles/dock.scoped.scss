@@ -179,25 +179,30 @@
   outline-offset: -2px;
 }
 
-// A shrunk toolbar scrolls its content along the row; focusing a control
-// scrolls it into view. No scrollbar: Chromium's thin one grows the row.
+// A shrunk toolbar never scrolls (#483 Q15): its content gets the toolbar's
+// real size and handles what does not fit itself, as a button bar does with
+// its "More" menu. Anything else is clipped, and the slot's `overflowing`
+// says so. Focusing a clipped control still brings it into view.
 .dock-toolbar__body {
   flex: 1 1 auto;
   display: flex;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
 
 .dock-toolbar[data-orientation='vertical'] > .dock-toolbar__body {
   flex-direction: column;
 }
 
-// The toolbar's content keeps its own size, so the row can tell it no longer fits.
+// The content is as large as it wants while the row has room, and shrinks
+// with the toolbar when it has not (#483 S6): a content-sized box would keep
+// a button bar at its full width, so the bar could never overflow.
 /*! @mps-global */
 .dock-toolbar__body[data-mps=dock] > .dock-pane-content[data-mps=dock] {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 .dock-floating-layer {

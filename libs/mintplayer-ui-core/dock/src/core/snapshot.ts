@@ -8,6 +8,7 @@ import type {
   DockPanesOptions,
   DockToolbarTrays,
 } from '../dock-layout';
+import { floatingZIndex } from './geometry';
 import { cloneLayoutNode, collectPaneNames, findFirstPaneName, forEachStack, normalizeFloatingLayout, normalizeLayoutNode } from './layout-tree';
 import { dockPaneKind } from './panes';
 import { DOCK_TRAY_SIDES, cleanTrays, insertIntoTrays, removeFromTrays, trayPanes } from './trays';
@@ -107,6 +108,26 @@ export function floorFloatingBounds(bounds: DockFloatingPaneBounds, toolbar: boo
 }
 
 /**
+ * The highest `zIndex` a floating window keeps (#483 S6). The dock is not a stacking context, so its
+ * windows share the page's with Bootstrap's dropdowns (1000), its fixed navbar (1030) and the body
+ * overlays (1050 up). Each raise writes `max + 2` into the layout, and a saved layout keeps it, so
+ * after some 500 raises a window would cover them all.
+ */
+export const FLOATING_Z_CEILING = 500;
+
+/**
+ * Renumbers the windows' `zIndex` to `10 + 2 × rank`, in their current stacking order, once one
+ * passes `FLOATING_Z_CEILING`. A consumer's pinned window keeps its place in the order, not its
+ * number. Returns new window objects; the input is not touched.
+ */
+export function compactFloatingZIndex(windows: readonly DockFloatingStackLayout[]): DockFloatingStackLayout[] {
+  const z = windows.map((window, index) => floatingZIndex(window, index));
+  if (!z.some((value) => value > FLOATING_Z_CEILING)) return [...windows];
+  const rank = windows.map((_, index) => index).sort((a, b) => z[a] - z[b] || a - b);
+  return windows.map((window, index) => ({ ...window, zIndex: 10 + 2 * rank.indexOf(index) }));
+}
+
+/**
  * The canonical form:
  * - empty stacks pruned, 0/1-child splits collapsed, same-direction splits
  *   flattened, floating windows without content dropped, and every floating
@@ -116,7 +137,8 @@ export function floorFloatingBounds(bounds: DockFloatingPaneBounds, toolbar: boo
  * - every floating window's pixel sizes floored (`floorFloatingBounds`; a
  *   toolbar window, known only with `panes`, has no floor and no height);
  * - trays without empty rows or duplicates, and without a pane the tree holds;
- * - `closed` keeping one entry per pane that is not open (#474 D15).
+ * - `closed` keeping one entry per pane that is not open (#474 D15);
+ * - the windows' `zIndex` compacted once one passes `FLOATING_Z_CEILING` (#483).
  *
  * It mutates the snapshot's trees: hand it a copy.
  */
@@ -170,7 +192,7 @@ export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: Dock
     latest.delete(entry.pane);
     latest.set(entry.pane, entry);
   });
-  const result: DockLayoutSnapshot = { root, floating: windows };
+  const result: DockLayoutSnapshot = { root, floating: compactFloatingZIndex(windows) };
   if (trays) result.toolbars = trays;
   if (latest.size > 0) result.closed = [...latest.values()];
   return result;

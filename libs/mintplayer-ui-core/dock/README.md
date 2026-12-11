@@ -77,6 +77,46 @@ server, which is why they are functions rather than component methods (the React
 imperative handle). Every user close records its anchors through the same helper and fires
 `panesClosed` with the pane names.
 
+### Bring a pane to the front
+
+```ts
+layout = showDockPane(layout, 'properties', panes);
+```
+
+`openDockPane` leaves an open pane alone. `showDockPane` (#483) also opens a closed pane the same
+way, but when the pane is already open it makes it the active tab of its stack, and if it floats it
+raises its window above the others. A toolbar in a tray stays where it is. Focus is yours to move: the
+helper is pure, and only the app knows which control inside the pane should get it.
+
+Each raise writes `max + 2` into the window's `zIndex`, and a saved layout keeps that number. Once one
+passes 500 the layout renumbers every window `10 + 2 × rank`, keeping their order, so after a long
+session a window never covers Bootstrap's dropdowns (1000) or the page's overlays (1050 up).
+
+### Restore a saved layout
+
+```ts
+const { layout, dropped, added } = reconcileDockLayout(saved, {
+  panes: ['explorer', 'properties', 'output', 'draw'], // the panes the app has now
+  place: (pane) => (pane === 'output' ? { kind: 'beside', pane: 'explorer', zone: 'bottom', share: 0.3 } : 'closed'),
+  paneOptions: panes,                                  // kinds and closable flags
+  viewport: { width: host.clientWidth, height: host.clientHeight }, // optional
+});
+```
+
+A layout saved by an older version of the app still names panes that are gone, and does not know the
+ones added since. `reconcileDockLayout` drops the panes the app no longer has (and the stacks, splits,
+windows and tray rows that leaves empty), keeps the first place of a pane saved twice, and puts every
+pane it did not know where `place` says: `'closed'` (the default) or one or more anchors, the first
+that holds winning. A pane with `closable: false` is opened even if the layout had it closed. With a
+`viewport`, floating windows are moved and shrunk to stay inside it. Anything that is not a layout
+reads as an empty one, so a corrupt value in storage still gives a working dock.
+
+### Toolbars that do not fit
+
+A toolbar shrinks with its row. Its content gets the toolbar's real size: a `bs-button-bar` in it moves
+what does not fit into its own "More" menu, and anything else is clipped. The slot's `overflowing` is
+still true while the content is wider than the toolbar.
+
 ## Keyboard
 
 - **M on a tab, or Enter / Space / M on a tool caption's title:** pane move mode. T / R / B / L dock
@@ -95,3 +135,5 @@ imperative handle). Every user close records its anchors through the same helper
   (`contain-intrinsic-inline-size` also works).
 - **`overflowing` can oscillate** if a toolbar's content shrinks itself when it turns true (hiding
   labels, say) so far that it no longer overflows. Change the look, not the size, on overflow.
+- **A toolbar's content no longer scrolls** (#483). Content wider than its toolbar is clipped: give it
+  a way to fit, such as the button bar's "More" menu.

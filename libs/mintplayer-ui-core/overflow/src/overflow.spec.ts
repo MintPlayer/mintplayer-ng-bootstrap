@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeOverflowIds, computeOverflowOrder, SUBPIXEL_TOLERANCE } from './overflow';
+import { computeOverflowIds, computeOverflowOrder, SUBPIXEL_TOLERANCE, visibleStripWidth } from './overflow';
 
 const item = (id: number, priority: number | null) => ({ id, priority });
 
@@ -124,5 +124,39 @@ describe('computeOverflowIds in a shrink-wrapped host', () => {
       gap: random() < 0.5 ? 0 : 8,
     }));
     expect(cases.filter((c) => settle(c).overflowing.length > 0)).toEqual([]);
+  });
+});
+
+// #483 S5: joined button groups. Inside a group buttons overlap by a border (gap -1); between two groups
+// the distance is gap + separator + gap (9); an emptied group takes no room.
+describe('computeOverflowIds with groups (#483)', () => {
+  const widths = new Map([['a', 50], ['b', 50], ['c', 50], ['d', 40], ['e', 40]]);
+  const groups = { of: new Map<string, unknown>([['a', 1], ['b', 1], ['c', 1], ['d', 2], ['e', 2]]), sequence: ['a', 'b', 'c', 'd', 'e'], gap: 9 };
+  const base = { moreWidth: 30, gap: -1, widths, groups, moreGap: 4 };
+
+  it('measures within a group with the inner gap and between groups with the group gap', () => {
+    // 150 - 2 + 9 + 80 - 1
+    expect(visibleStripWidth({ ...base, order: [], stripWidth: 0 }, new Set())).toBe(236);
+  });
+
+  it('drops a whole group from the width, separator included, once its last item is gone', () => {
+    expect(visibleStripWidth({ ...base, order: [], stripWidth: 0 }, new Set(['d', 'e']))).toBe(148);
+  });
+
+  it('closes the gap where a middle item of a group goes', () => {
+    expect(visibleStripWidth({ ...base, order: [], stripWidth: 0 }, new Set(['b']))).toBe(236 - 50 + 1);
+  });
+
+  it('fits everything with no More toggle when the strip is wide enough', () => {
+    expect([...computeOverflowIds({ ...base, stripWidth: 236, order: ['e', 'd', 'c', 'b', 'a'] })]).toEqual([]);
+  });
+
+  it('kicks items in overflow order until the rest, the More gap and the toggle fit', () => {
+    // Without e: 236 - 40 + 1 = 197, + 4 + 30 = 231 > 220. Without d too: 148 + 4 + 30 = 182.
+    expect([...computeOverflowIds({ ...base, stripWidth: 220, order: ['e', 'd', 'c', 'b', 'a'] })]).toEqual(['e', 'd']);
+  });
+
+  it('gives nothing but the toggle when even one item does not fit beside it', () => {
+    expect([...computeOverflowIds({ ...base, stripWidth: 40, order: ['e', 'd', 'c', 'b', 'a'] })].sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 });

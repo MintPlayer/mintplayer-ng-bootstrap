@@ -32,6 +32,8 @@ import {
   findFirstPaneName,
   findInTrays,
   findParentSplit,
+  compactFloatingZIndex,
+  FLOATING_Z_CEILING,
   floatingZIndex,
   forEachStack,
   formatPath,
@@ -481,6 +483,11 @@ function attachDock(api: Api): () => void {
     if (!floating) return 0;
     const maxExisting = work.floating.reduce((max, layout, i) => (i === index ? max : Math.max(max, floatingZIndex(layout, i))), 0);
     floating.zIndex = Math.max(maxExisting + 2, 12);
+    // Past the ceiling the order is kept and the numbers start again from 10 (#483 S6). In place:
+    // callers hold the window objects.
+    if (floating.zIndex > FLOATING_Z_CEILING) {
+      compactFloatingZIndex(work.floating).map((compacted, i) => (work.floating[i].zIndex = compacted.zIndex));
+    }
     return floating.zIndex;
   };
 

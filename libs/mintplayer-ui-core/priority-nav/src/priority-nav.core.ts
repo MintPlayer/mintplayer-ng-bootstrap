@@ -1,7 +1,7 @@
 import { defineCore, type CoreBag } from '@mintplayer/ui-core/component';
 import { dismissStack } from '@mintplayer/ui-core/overlay';
+import { computeOverflowIds, computeOverflowOrder, observeOverflow } from '@mintplayer/ui-core/overflow';
 import { hydratedAttr } from '@mintplayer/ui-core/store';
-import { computeOverflowIds, computeOverflowOrder } from './overflow';
 import { isClosingActivation } from './overflow-activation';
 
 /**
@@ -225,23 +225,11 @@ export const priorityNavCore = defineCore<PriorityNavInputs, PriorityNavState, {
     };
 
     // Everything that can change a width: the host, the strip, the measured items (their row
-    // grows with any of them) and the More slot. Re-observed after each render, since the
-    // measure rows come and go with the items.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure());
-    const observe = () => {
-      if (!observer) return;
-      observer.disconnect();
-      [host, part(STRIP_ATTR), part(MORE_SLOT_ATTR), part(PRIORITY_NAV_MEASURE_ATTR)?.parentElement ?? null]
-        .filter((el): el is HTMLElement => !!el)
-        .forEach((el) => observer.observe(el));
-    };
-    const settle = () => {
-      observe();
-      measure();
-    };
-    const frame = win?.requestAnimationFrame?.(settle);
-    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => settle());
-    mutations?.observe(host, { childList: true, subtree: true });
+    // grows with any of them) and the More slot.
+    const unobserve = observeOverflow(host, {
+      targets: () => [host, part(STRIP_ATTR), part(MORE_SLOT_ATTR), part(PRIORITY_NAV_MEASURE_ATTR)?.parentElement ?? null],
+      measure,
+    });
 
     let token: symbol | null = null;
     const setOpen = (open: boolean) => {
@@ -275,21 +263,15 @@ export const priorityNavCore = defineCore<PriorityNavInputs, PriorityNavState, {
       if (event.key !== 'Escape' || !api.state().open || !token || !dismissStack.isTop(token)) return;
       setOpen(false);
     };
-    const onResize = () => measure();
-
     host.addEventListener('click', onClick);
     doc.addEventListener('click', onDocumentClick);
     doc.addEventListener('keydown', onKeyDown);
-    win?.addEventListener('resize', onResize);
     return () => {
-      if (frame !== undefined) win?.cancelAnimationFrame?.(frame);
-      observer?.disconnect();
-      mutations?.disconnect();
+      unobserve();
       if (token) dismissStack.release(token);
       host.removeEventListener('click', onClick);
       doc.removeEventListener('click', onDocumentClick);
       doc.removeEventListener('keydown', onKeyDown);
-      win?.removeEventListener('resize', onResize);
     };
   },
 });
