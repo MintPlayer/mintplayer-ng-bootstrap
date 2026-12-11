@@ -47,6 +47,8 @@ import '@mintplayer/web-components/scrollspy';
 import '@mintplayer/web-components/rating';
 import '@mintplayer/web-components/color-picker';
 import '@mintplayer/web-components/priority-nav';
+import '@mintplayer/web-components/button-bar';
+import '@mintplayer/web-components/sortable';
 import '@mintplayer/web-components/resizable';
 import '@mintplayer/web-components/file-upload';
 import '@mintplayer/web-components/modal';

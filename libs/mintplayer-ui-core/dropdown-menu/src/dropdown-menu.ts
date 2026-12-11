@@ -105,6 +105,9 @@ export function dropdownItemValue(item: HTMLElement): unknown {
   return prop !== undefined ? prop : item.dataset['value'];
 }
 
+/** Menu item roles a consumer may author on an item's control; anything else becomes `menuitem`. */
+const AUTHORED_ITEM_ROLES: ReadonlySet<string> = new Set(['menuitemcheckbox', 'menuitemradio']);
+
 /**
  * Assign roles, aria and the roving tabindex across the menu's current items.
  * `focused` is the index holding the tab stop; returns the index actually used
@@ -130,7 +133,9 @@ export function syncDropdownMenu(menu: HTMLElement, focused = 0, mode: DropdownM
     const control = dropdownItemControl(item);
     // The <li> is presentational when a real control carries the role.
     if (control !== item) item.setAttribute('role', 'presentation');
-    control.setAttribute('role', 'menuitem');
+    // An authored checkbox or radio item keeps its role, and its aria-checked with it (#483 F9: a
+    // toggle command in the button bar's "More" menu).
+    if (!AUTHORED_ITEM_ROLES.has(control.getAttribute('role') ?? '')) control.setAttribute('role', 'menuitem');
     const disabled = dropdownItemDisabled(item);
     if (disabled) control.setAttribute('aria-disabled', 'true');
     else control.removeAttribute('aria-disabled');

@@ -84,6 +84,8 @@ import { BsResizable } from '@mintplayer/react-bootstrap/resizable';
 import { BsFileUpload } from '@mintplayer/react-bootstrap/file-upload';
 import { BsColorPicker } from '@mintplayer/react-bootstrap/color-picker';
 import { BsPriorityNav } from '@mintplayer/react-bootstrap/priority-nav';
+import { BsButtonBar } from '@mintplayer/react-bootstrap/button-bar';
+import { BsSortableList } from '@mintplayer/react-bootstrap/sortable';
 import { BsModal } from '@mintplayer/react-bootstrap/modal';
 import { BsOffcanvas } from '@mintplayer/react-bootstrap/offcanvas';
 import { BsPopoverPanel } from '@mintplayer/react-bootstrap/popover';
@@ -208,6 +210,8 @@ const CASES: Case[] = [
   { ...bare('BsFileUpload', 'div.dropzone', BsFileUpload), fixedRole: 'region' },
   { ...bare('BsColorPicker', 'div.color-picker', BsColorPicker), fixedRole: 'group' },
   bare('BsPriorityNav', 'nav.priority-nav', BsPriorityNav),
+  { ...bare('BsButtonBar', 'div.button-bar', BsButtonBar), fixedRole: 'toolbar' },
+  { ...bare('BsSortableList', 'ul.sortable-list-items', BsSortableList), fixedRole: 'list' },
   bare('BsParallax', 'div.parallax-host', BsParallax),
   bare('BsModal', 'div.modal-host', BsModal),
   bare('BsOffcanvas', 'div.offcanvas-host', BsOffcanvas),

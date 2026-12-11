@@ -56,6 +56,20 @@ describe('syncDropdownMenu', () => {
     expect(controls(menu)[0].getAttribute('aria-disabled')).toBe('true');
   });
 
+  it('keeps an authored menuitemcheckbox or menuitemradio role and its aria-checked (#483 F9)', () => {
+    const menu = mount(
+      '<li class="dropdown-item"><button role="menuitemcheckbox" aria-checked="true">Bold</button></li>'
+        + '<li class="dropdown-item"><button role="menuitemradio" aria-checked="false">Left</button></li>'
+        + '<li class="dropdown-item"><button role="button">Plain</button></li>',
+    );
+    syncDropdownMenu(menu);
+    expect(controls(menu).map((c) => [c.getAttribute('role'), c.getAttribute('aria-checked')])).toEqual([
+      ['menuitemcheckbox', 'true'],
+      ['menuitemradio', 'false'],
+      ['menuitem', null],
+    ]);
+  });
+
   it('leaves the items of a nested menu to that menu', () => {
     const menu = mount('<li class="dropdown-item">A</li><li><ul class="dropdown-menu"><li class="dropdown-item">N</li></ul></li>');
     syncDropdownMenu(menu);
