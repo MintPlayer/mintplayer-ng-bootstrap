@@ -1,6 +1,6 @@
 // Bundles harness.ts (the real Lit dock and button bar, from source) and serves it on 127.0.0.1:4790.
 //   node docs/prd/spikes/issue-485/harness.mjs
-// Scenes: /#tabs  /#bar  /#captions  /#reconcile-fixed|wrapping|bar|row
+// Scenes: /#tabs  /#bar  /#captions  /#floating  /#reconcile-fixed|wrapping|bar|row
 // Needs the generated fronts: nx run mintplayer-ui-core:compile-components.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';

@@ -72,6 +72,11 @@ if (scene === 'captions') {
   const panes = { a: tool('Alpha'), b: tool('Beta', { movable: false }), c: { title: 'Gamma' } };
   dock(two('horizontal', { kind: 'stack', panes: ['a'] }, { kind: 'stack', panes: ['b'] }), panes, (pane) => `content ${pane}`);
 }
+if (scene === 'floating') {
+  const panes = { a: tool('Alpha'), b: tool('Beta', { movable: false }), c: { title: 'Gamma' } };
+  const win = (pane: string, left: number) => ({ bounds: { left, top: 40, width: 240, height: 200 }, root: { kind: 'stack', panes: [pane] } });
+  dock({ root: { kind: 'stack', panes: ['c'] }, floating: [win('a', 40), win('b', 400)] }, panes, (pane) => `content ${pane}`);
+}
 if (scene === 'bar') {
   document.getElementById('app')!.append(bar('c'));
 }

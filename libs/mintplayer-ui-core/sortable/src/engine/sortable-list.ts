@@ -1,5 +1,5 @@
 import { announceToPage } from '@mintplayer/ui-core/announce';
-import { DragGesture } from '@mintplayer/ui-core/drag';
+import { DRAGGING_ATTR, DragGesture } from '@mintplayer/ui-core/drag';
 import { followFocus, focusTarget } from './focus';
 import { indicatorAt, insertionIndex } from './hit-test';
 import { sortableKey } from './keyboard';
@@ -12,7 +12,7 @@ export const SORTABLE_LIST_ATTR = 'data-sortable';
 export const SORTABLE_ITEM_ATTR = 'data-sortable-item';
 export const SORTABLE_HANDLE_ATTR = 'data-sortable-handle';
 /** On the item being dragged or picked up, for the sheet. */
-export const SORTABLE_DRAGGING_ATTR = 'data-sortable-dragging';
+export const SORTABLE_DRAGGING_ATTR = DRAGGING_ATTR;
 
 /** A press on these inside an item edits text: it never starts a drag. */
 const TEXT_ENTRY = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-sortable-ignore]';

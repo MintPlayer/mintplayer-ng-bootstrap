@@ -14,6 +14,16 @@ with `movable: false`.
 - For a pane that may not move, the title has to stop being `disabled`. Mercator's workaround, a `click` listener on the
   dock, misses that pane too.
 
-**Not measured yet (plan, S5b):**
-- the title of a floating tool window, whose press starts the window drag at once;
-- Firefox, where a Space key prevented on `keydown` may still click on `keyup`.
+## S5b: a floating window's title, and Space
+
+Run 2026-12-12, scene `#floating` and `#captions`, `probe-titles.js` in headless Chromium, Firefox and WebKit. The three
+give the same answers.
+
+| Action | `click` event |
+|---|---|
+| A press on a floating title | on `.dock-floating__chrome`, not on the title: the window drag has captured the pointer |
+| **A drag of the window** | **the same one.** The click alone doesn't tell a press from a drag |
+| A press on the title of a window that may not move | none: the title is `disabled` |
+| Space or Enter on a docked caption | none, in Firefox too. A prevented `keydown` doesn't click on `keyup` |
+
+So the dock listens for the click on the chrome, and skips it when the window moved.

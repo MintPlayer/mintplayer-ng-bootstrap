@@ -14,8 +14,7 @@ Branch `fix/485-486-487-dock-tabs-button-bar`, from `master` f94aa76e2. One pull
 
 | Milestone | Scope | Needs |
 |---|---|---|
-| S1–S5 | Spikes, done | – |
-| S1b, S2b, S5b | Spikes, open | – |
+| S1–S5, S1b, S2b, S5b | Spikes, done | – |
 | M0 | The owner's answers (PRD §7), done | – |
 | M1 | Specs, red (unit mostly done, e2e open) | M0 |
 | M2 | Dock: ×, Delete, middle click, the last used tab, focus (D1, D2) | S1b |
@@ -37,39 +36,16 @@ Branch `fix/485-486-487-dock-tabs-button-bar`, from `master` f94aa76e2. One pull
 | S3 | Does a cloned button look right in the ghost? | Yes, once its drag marker is removed |
 | S4 | Does an auto-sized window stay off the screen? | No. One frame only |
 | S5 | What does a caption press send? | A normal `click`; nothing for a pane that may not move |
+| S1b | Does Chromium follow `aria-owns`? | Yes: the `tablist` holds exactly the tabs, each × stands beside it. Not checked: Firefox, WebKit, a screen reader |
+| S2b | Can the pane a drag started in be hidden instead of moved? | Yes, in Chromium, Firefox, WebKit and by touch in Chromium. The engine has to bring the focus along |
+| S5b | Where does a press on a floating title arrive? | On the window's chrome. **A drag of the window sends the same click,** so the dock has to know whether it moved |
 
-`harness.mjs` in that folder serves the real Lit dock and button bar from source within seconds. The open spikes can use
-it as well. The browser of the `playwright_node` tools has a window, so keep the real mouse still during a drag probe.
+`harness.mjs` in that folder serves the real Lit dock and button bar from source within seconds, and
+`probe-browsers.mjs` runs a probe against it in three headless browsers. The browser of the `playwright_node` tools has a window, so keep the real mouse still during a drag probe.
 
-### S1b: do browsers and screen readers follow `aria-owns`?
-- **Why:** axe only checks the rules. The tabs are in the DOM after an empty `tablist`, and each has a button behind it.
-- **Measure:**
-  - Chromium's accessibility tree (CDP `Accessibility.getFullAXTree`): are the tabs children of the `tablist`, with
-    the right position and count?
-  - The same in Firefox's accessibility inspector.
-- **The build doesn't wait for a screen reader.** The trees decide whether M2 starts. The owner checks NVDA, and
-  VoiceOver on a phone if there is one, in M8: "tab, 1 of 3, selected", and the × can be reached.
-- **If it fails:** the `tablist` stays on the strip and holds only tabs. The active tab's × then stands after it, as
-  one button at the end of the strip. That is a new question for the owner, because background tabs lose their ×.
-
-### S2b: the pane a drag started in
-- **Why:** D4 rests on one front and one browser. The captured element becomes hidden, and browsers differ in what
-  they do then.
-- **Build:** a scratch patch in `seatPaneHosts` that hides the host instead of parking it, while it holds
-  `[data-sortable-dragging]`.
-- **Measure,** for bars in two tabs of one stack:
-  - mouse in Chromium, Firefox and WebKit, in the four fronts;
-  - touch in Chromium, through CDP `Input.dispatchTouchEvent`;
-  - does the drop arrive, does the focus follow the button, and does the first pane's content keep its state?
-  - how the dock learns that the drag ended, also after Escape and `pointercancel`: an attribute observer on the item,
-    or an event from the engine.
-- **If the captured element can't be hidden:** the engine captures on the document's root element instead of the item.
-
-### S5b: the floating window's title, and Space in Firefox
-- **Why:** `beginFloatingDrag` takes the pointer on `pointerdown`, with no threshold. The click may land on another
-  element, as it does for a toolbar window (`captionPress`).
-- **Measure:** which element gets the `click` after a press without movement, in three browsers; and whether Space on a
-  caption also sends a `click` in Firefox, which would report twice.
+**The build doesn't wait for a screen reader.** The owner checks NVDA, and VoiceOver on a phone if there is one, in M8:
+"tab, 1 of 3, selected", and the × can be reached. **If that fails,** the `tablist` stays on the strip with only tabs in
+it, and the active tab's × stands after it. That is a new question for the owner, because background tabs lose their ×.
 
 ## Milestones
 

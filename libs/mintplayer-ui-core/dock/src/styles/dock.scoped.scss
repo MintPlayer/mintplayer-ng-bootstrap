@@ -753,6 +753,11 @@ button.dock-floating__title:focus-visible {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+
+  // Its pane went to the background while something was being dragged out of it.
+  &[hidden] {
+    display: none;
+  }
 }
 
 /*! @mps-global */

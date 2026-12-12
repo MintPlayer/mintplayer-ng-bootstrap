@@ -1,3 +1,9 @@
+/**
+ * On an item while it is dragged (`pointer`) or picked up (`keyboard`). It is here, and not with the
+ * sortable engine that writes it, so that a container can spare the item's home without importing the engine.
+ */
+export const DRAGGING_ATTR = 'data-sortable-dragging';
+
 export interface Point {
   x: number;
   y: number;

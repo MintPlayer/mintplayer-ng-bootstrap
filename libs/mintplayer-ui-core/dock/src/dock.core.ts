@@ -1,5 +1,6 @@
 import { Announcer } from '@mintplayer/ui-core/announce';
 import { defineCore, type CoreApi } from '@mintplayer/ui-core/component';
+import { DRAGGING_ATTR } from '@mintplayer/ui-core/drag';
 import { rovingTarget } from '@mintplayer/ui-core/roving';
 import { splitterControl, type SplitterResizeEventDetail, type SplitterResizeKey } from '@mintplayer/ui-core/splitter';
 import type {
@@ -2412,14 +2413,20 @@ function attachDock(api: Api): () => void {
 
   const parking = () => ownAll('.dock-parking')[0] ?? null;
 
-  /** Seat every pane host in the panel showing it; park the rest. */
+  /**
+   * Seat every pane host in the panel showing it; park the rest. A host the pointer is dragging
+   * something out of is hidden where it is until the drag ends: moving it would disconnect the list
+   * the item comes from, and the drag with it (#485).
+   */
   const seatPaneHosts = () => {
     const bodies = new Map<string, HTMLElement>();
     ownAll('[data-dock-pane-body]').forEach((body) => bodies.set(body.dataset['dockPaneBody'] ?? '', body));
     const park = parking();
     hosts.forEach((host, name) => {
-      const home = bodies.get(name) ?? park;
-      if (home && host.parentElement !== home) home.appendChild(host);
+      const body = bodies.get(name);
+      host.hidden = !body && host.isConnected && !!host.querySelector(`[${DRAGGING_ATTR}="pointer"]`);
+      const home = body ?? park;
+      if (!host.hidden && home && host.parentElement !== home) home.appendChild(host);
     });
   };
 
@@ -2524,11 +2531,14 @@ function attachDock(api: Api): () => void {
 
   const insideHost = (node: Node) => [...hosts.values()].some((host) => host.contains(node));
   const observer = new MutationObserver((records) => {
-    // Pane content changing is the consumer's business, not a relayout.
-    if (records.every((r) => insideHost(r.target))) return;
+    // Pane content changing is the consumer's business, not a relayout; unless the drag a hidden host waits for is over.
+    if (records.every((r) => insideHost(r.target))) {
+      if ([...hosts.values()].some((host) => host.hidden)) seatPaneHosts();
+      return;
+    }
     afterRender();
   });
-  observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dock-pane-body'] });
+  observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dock-pane-body', DRAGGING_ATTR] });
 
   const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
     const size = hostSize();

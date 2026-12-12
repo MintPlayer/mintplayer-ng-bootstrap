@@ -17,5 +17,16 @@ Run it with `node docs/prd/spikes/issue-485/axe-tablist-probe.cjs`.
 **Chosen: C2.** D and F pass, but they hide the × from every screen reader. The Delete key is then the only way to
 close, and a screen reader on a touch screen has no Delete key.
 
-**Not measured yet (plan, S1b):** what browsers and screen readers make of `aria-owns` here: "tab 1 of 3", the order
-of tab and ×, and the arrow keys. axe checks the rules, not the result.
+## S1b: what the browser makes of it
+
+Run 2026-12-12 on variant C2 as static markup, in Chromium, from its own accessibility tree
+(CDP `Accessibility.getFullAXTree`).
+
+- The `tablist` "Documents" holds exactly the three tabs, in order, with the right one selected.
+- The three × buttons stand after it, as siblings of the `tablist`.
+- The result is the same for an empty `tablist` without a size, one with `position: absolute`, and one with
+  `display: contents`.
+- The Tab key goes from the active tab to its ×, and then out of the strip.
+
+**Not checked:** Firefox and WebKit, whose trees Playwright doesn't expose, and what a screen reader says. The owner
+checks NVDA in Chrome and Firefox in M8.

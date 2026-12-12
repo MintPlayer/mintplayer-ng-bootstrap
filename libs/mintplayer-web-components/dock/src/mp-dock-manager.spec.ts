@@ -311,6 +311,23 @@ describe('closing a document from its tab (#487)', () => {
     expect(closed.map((d) => d.panes)).toEqual([['explorer']]);
   });
 
+  it('keeps a tab that may not close: no ×, and Delete and the middle button do nothing', async () => {
+    await mount(structuredClone(TABS));
+    dock.panes = { ...PANES, search: { title: 'Search', closable: false } };
+    await settle();
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    // Its neighbours in the same strip still have theirs.
+    expect(closeOf('Explorer')).not.toBeNull();
+    expect(closeOf('Search')).toBeNull();
+    tab('search').focus();
+    key(tab('search'), 'Delete');
+    tab('search').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    await settle();
+    expect(closed).toEqual([]);
+    expect(tab('search').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tab('search'));
+  });
+
   it('closes a tool tab with Delete too, though only its caption has a ×', async () => {
     await mount({ root: { kind: 'stack', panes: ['draw', 'modify'], activePane: 'modify' } });
     const closed = record<DockPanesClosedEventDetail>('panesclosed');
