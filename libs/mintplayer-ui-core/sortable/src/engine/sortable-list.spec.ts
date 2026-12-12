@@ -324,6 +324,56 @@ describe('SortableList: pointer', () => {
     pointer('pointermove', document, 10, 50);
     expect(f.container.children[0].hasAttribute('data-sortable-dragging')).toBe(false);
   });
+
+  /* ----- holding a drag over something that opens (#485) ----- */
+
+  /** A drag from the list, now over a hold target outside it; `held` collects what the target is told. */
+  function dragOverTarget() {
+    const f = mount(['a', 'b']);
+    layout(f);
+    const target = document.createElement('button');
+    target.setAttribute('data-mp-drag-hold', '');
+    document.body.append(target);
+    const held: EventTarget[] = [];
+    target.addEventListener('mp-drag-hold', (event) => held.push(event.target as EventTarget));
+    pointer('pointerdown', f.container.children[0], 10, 10);
+    pointer('pointermove', document, 10, 30);
+    document.elementFromPoint = () => target;
+    pointer('pointermove', document, 300, 10);
+    return { f, target, held };
+  }
+
+  it('tells a hold target once when a drag rests on it for half a second', () => {
+    const { target, held } = dragOverTarget();
+    vi.advanceTimersByTime(499);
+    expect(held).toEqual([]);
+    // A trembling hand stays on the same target, so the clock runs on.
+    pointer('pointermove', document, 301, 11);
+    vi.advanceTimersByTime(2);
+    expect(held).toEqual([target]);
+    vi.advanceTimersByTime(2000);
+    expect(held).toHaveLength(1);
+    pointer('pointerup', document, 301, 11);
+  });
+
+  it('tells a hold target nothing when the drag moves on, ends or is cancelled first', () => {
+    const moved = dragOverTarget();
+    document.elementFromPoint = () => moved.f.container;
+    pointer('pointermove', document, 10, 30);
+    vi.advanceTimersByTime(1000);
+    pointer('pointerup', document, 10, 30);
+    expect(moved.held).toEqual([]);
+
+    const dropped = dragOverTarget();
+    pointer('pointerup', document, 300, 10);
+    vi.advanceTimersByTime(1000);
+    expect(dropped.held).toEqual([]);
+
+    const cancelled = dragOverTarget();
+    pointer('pointercancel', document, 300, 10);
+    vi.advanceTimersByTime(1000);
+    expect(cancelled.held).toEqual([]);
+  });
 });
 
 describe('SortableList: registry', () => {

@@ -440,6 +440,16 @@ describe('removePaneFromStack', () => {
     expect(s.activePane).toBe('b');
   });
 
+  // #487: the tab that takes the closed one's place, not the first of the strip.
+  it('activates the next tab when the active one goes, or the previous one after the last', () => {
+    const middle: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c', 'd'], activePane: 'b' };
+    removePaneFromStack(middle, 'b');
+    expect(middle.activePane).toBe('c');
+    const last: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c'], activePane: 'c' };
+    removePaneFromStack(last, 'c');
+    expect(last.activePane).toBe('b');
+  });
+
   it('leaves a still-valid active tab alone', () => {
     const s: DockStackNode = { kind: 'stack', panes: ['a', 'b'], activePane: 'b' };
     removePaneFromStack(s, 'a');

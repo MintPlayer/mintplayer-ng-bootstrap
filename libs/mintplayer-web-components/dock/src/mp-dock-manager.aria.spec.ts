@@ -120,6 +120,38 @@ describe('the tool look (#474 D8)', () => {
   });
 });
 
+describe('close buttons on document tabs (#487)', () => {
+  const DOCS: Record<string, DockPaneOptions> = { one: { title: 'One' }, two: { title: 'Two' }, home: { title: 'Home', closable: false } };
+  const mountDocs = async () => {
+    await mount({ root: { kind: 'stack', panes: ['one', 'two', 'home'], activePane: 'two' } });
+    dock.panes = DOCS;
+    await settle();
+  };
+  const closeButtons = () => [...dock.querySelectorAll<HTMLButtonElement>('.dock-stack__strip button[aria-label^="Close "]')];
+
+  it('gives each closable document a named ×, and none to one that may not close', async () => {
+    await mountDocs();
+    expect(closeButtons().map((b) => b.getAttribute('aria-label'))).toEqual(['Close One', 'Close Two']);
+  });
+
+  it('keeps the × out of the tablist, whose tabs stay its own', async () => {
+    await mountDocs();
+    expect(closeButtons()).toHaveLength(2);
+    const tablist = dock.querySelector('[role="tablist"]')!;
+    const owned = (tablist.getAttribute('aria-owns') ?? '').split(/\s+/);
+    const tabs = [...dock.querySelectorAll('[role="tab"]')];
+    expect(tabs).toHaveLength(3);
+    expect(tabs.every((t) => tablist.contains(t) || owned.includes(t.id))).toBe(true);
+    // A tablist may only hold tabs (axe aria-required-children), and a button holds no button.
+    expect(closeButtons().some((b) => tablist.contains(b) || !!b.closest('[role="tab"]'))).toBe(false);
+  });
+
+  it('puts only the active tab and its × in the tab order', async () => {
+    await mountDocs();
+    expect(closeButtons().map((b) => b.tabIndex)).toEqual([-1, 0]);
+  });
+});
+
 describe('a tool window (#474 D8)', () => {
   const FLOATING: DockLayout = {
     root: { kind: 'stack', panes: ['drawing'] },

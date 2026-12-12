@@ -272,3 +272,92 @@ describe('a floating window holding a split (#474 gap 4)', () => {
     expect(dock.querySelector('[role="status"]')!.textContent).toContain('Explorer and Search');
   });
 });
+
+describe('closing a document from its tab (#487)', () => {
+  const TABS: DockLayout = { root: { kind: 'stack', panes: ['explorer', 'search', 'editor'], activePane: 'search' } };
+  const closeOf = (title: string) => dock.querySelector<HTMLButtonElement>(`.dock-stack__strip button[aria-label="Close ${title}"]`);
+
+  it('closes that pane only, and reports it', async () => {
+    await mount(structuredClone(TABS));
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    expect(closeOf('Editor')).not.toBeNull();
+    closeOf('Editor')!.click();
+    await settle();
+    expect(closed.map((d) => d.panes)).toEqual([['editor']]);
+    expect(tab('editor')).toBeNull();
+    // A tab in the background closes without the one in front changing.
+    expect(tab('search').getAttribute('aria-selected')).toBe('true');
+    expect(dock.querySelector('[role="status"]')!.textContent).toContain('Closed Editor.');
+  });
+
+  it('closes the focused tab with Delete, and focuses the next one', async () => {
+    await mount(structuredClone(TABS));
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    tab('search').focus();
+    key(tab('search'), 'Delete');
+    await settle();
+    expect(closed.map((d) => d.panes)).toEqual([['search']]);
+    expect(tab('editor').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tab('editor'));
+  });
+
+  it('closes a tab with the middle button', async () => {
+    await mount(structuredClone(TABS));
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    tab('explorer').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    // The right button opens the context menu, and closes nothing.
+    tab('editor').dispatchEvent(new MouseEvent('auxclick', { button: 2, bubbles: true, cancelable: true }));
+    await settle();
+    expect(closed.map((d) => d.panes)).toEqual([['explorer']]);
+  });
+});
+
+describe('a press on a caption (#486)', () => {
+  const TOOLS: DockLayout = {
+    root: {
+      kind: 'split',
+      direction: 'horizontal',
+      children: [
+        { kind: 'stack', panes: ['draw'] },
+        { kind: 'stack', panes: ['modify'] },
+      ],
+    },
+  };
+  const caption = (pane: string) => dock.querySelector<HTMLButtonElement>(`.dock-caption__title[data-pane="${pane}"]`)!;
+
+  it('reports the pane, as a press on a tab does', async () => {
+    await mount(structuredClone(TOOLS));
+    const activated = record<DockPaneActivatedEventDetail>('paneactivated');
+    caption('modify').click();
+    await settle();
+    expect(activated.map((d) => d.pane)).toEqual(['modify']);
+  });
+
+  it('reports a pane that may not move too', async () => {
+    await mount(structuredClone(TOOLS));
+    dock.panes = { ...PANES, modify: { title: 'Modify', kind: 'tool', movable: false } };
+    await settle();
+    const activated = record<DockPaneActivatedEventDetail>('paneactivated');
+    caption('modify').click();
+    await settle();
+    expect(activated.map((d) => d.pane)).toEqual(['modify']);
+  });
+});
+
+describe('a drag held over a tab (#485)', () => {
+  /** The tab, or whatever holds the tab and its ×: the element the drag engine tells. */
+  const target = (pane: string) => tab(pane).closest('[data-mp-drag-hold]');
+  const hold = (pane: string) => target(pane)!.dispatchEvent(new CustomEvent('mp-drag-hold', { bubbles: true }));
+
+  it('brings that pane to the front, and leaves the one in front alone', async () => {
+    await mount();
+    expect(target('search')).not.toBeNull();
+    hold('search');
+    await settle();
+    expect(tab('search').getAttribute('aria-selected')).toBe('true');
+    const activated = record<DockPaneActivatedEventDetail>('paneactivated');
+    hold('search');
+    await settle();
+    expect(activated).toEqual([]);
+  });
+});

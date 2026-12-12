@@ -549,6 +549,59 @@ describe('button bar: customize mode (D7)', () => {
     expect(h.events('customizeChange')).toEqual([{ type: 'group-add', label: 'View', to: { list: before, index: 2 } }]);
     h.dispose();
   });
+
+  /* ----- Delete and Backspace (#485) ----- */
+
+  const placed = (h: { q: (selector: string) => HTMLElement | null }, g: number, b: number) => h.q(`[data-bb-action="button-menu"][data-bb-group="${g}"][data-bb-button="${b}"]`)!;
+
+  it.each(['Delete', 'Backspace'])('removes the focused button with %s, as "Remove" in its menu does', async (key) => {
+    const h = await customize();
+    const format = h.inputs().groups[0];
+    placed(h, 0, 1).focus();
+    await h.key(placed(h, 0, 1), key);
+    expect(h.events('customizeChange')).toEqual([{ type: 'button-remove', item: format.buttons[1], from: { list: format, index: 1 } }]);
+    h.dispose();
+  });
+
+  it('moves focus to the next button after Delete, and to the previous one after the last', async () => {
+    const h = await customize();
+    const remove = async (g: number, b: number) => {
+      const count = h.events('customizeChange').length;
+      placed(h, g, b).focus();
+      await h.key(placed(h, g, b), 'Delete');
+      expect(h.events('customizeChange')).toHaveLength(count + 1);
+      h.setInputs({ groups: applyButtonBarChange(h.inputs().groups, h.events('customizeChange')[count] as ButtonBarChange) });
+      await h.settle();
+      return document.activeElement?.textContent;
+    };
+    expect(await remove(0, 0)).toContain('Italic');
+    expect(await remove(0, 1)).toContain('Italic');
+    h.dispose();
+  });
+
+  it('removes one button for one press, however long the key is held', async () => {
+    const h = await customize();
+    const press = (repeat: boolean) => {
+      placed(h, 0, 0).focus();
+      placed(h, 0, 0).dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', repeat, bubbles: true, cancelable: true }));
+    };
+    press(false);
+    press(true);
+    press(true);
+    await h.settle();
+    expect(h.events('customizeChange')).toHaveLength(1);
+    h.dispose();
+  });
+
+  it('leaves a group alone when Delete is pressed on its name', async () => {
+    const h = await customize();
+    const name = h.q('[data-bb-action="group-menu"][data-bb-group="0"]')!;
+    name.focus();
+    await h.key(name, 'Delete');
+    expect(h.events('customizeChange')).toEqual([]);
+    expect(h.q('.button-bar-confirm')).toBeNull();
+    h.dispose();
+  });
 });
 
 describe('filterCommands', () => {
