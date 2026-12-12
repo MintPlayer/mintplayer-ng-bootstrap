@@ -83,7 +83,8 @@ moveTask(move: SortableMove) {
 
 - <kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> in a row) moves the focused item
   one place; <kbd>Alt</kbd> + <kbd>Home</kbd> / <kbd>End</kbd> to either end; <kbd>Alt</kbd> +
-  <kbd>Page Up</kbd> / <kbd>Page Down</kbd> into the previous or next connected list.
+  <kbd>Page Up</kbd> / <kbd>Page Down</kbd> into the previous or next connected list. A chord with nowhere to
+  go (an item already at the end) is left to the browser.
 - <kbd>Space</kbd> on a handle picks the item up: the arrows show where it would land, <kbd>Enter</kbd> or
   <kbd>Space</kbd> drops it, <kbd>Escape</kbd> puts it back.
 - Every item is described by the list's instructions (`aria-describedby`), and every move is announced.

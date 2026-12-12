@@ -15,7 +15,7 @@ function mount(inner: string): HTMLElement {
   return menu;
 }
 
-const controls = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
+const controls = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[role^=menuitem]')];
 const press = (el: HTMLElement, key: string) =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 const flush = () => new Promise((resolve) => setTimeout(resolve));

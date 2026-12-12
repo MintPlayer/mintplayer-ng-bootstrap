@@ -297,8 +297,9 @@ export class SortableList<T = unknown, L = unknown> {
       if (!intent.keep) event.preventDefault();
       return;
     }
-    // preventDefault is enough for an outer list: it skips a handled key (S4: Alt+Arrow keeps the page).
-    event.preventDefault();
+    // A chord is cancelled below, once it has somewhere to go (S4); every other key is the engine's already.
+    const chord = !picked && intent.kind !== 'pick' && intent.kind !== 'drop';
+    if (!chord) event.preventDefault();
     const focused = this.#doc.activeElement instanceof HTMLElement && element.contains(this.#doc.activeElement) ? this.#doc.activeElement : null;
     if (intent.kind === 'pick') {
       this.pickUp(element);
@@ -318,6 +319,7 @@ export class SortableList<T = unknown, L = unknown> {
     const from = picked?.target ?? { list: this as SortableList, index: session.from.index };
     const next = this.#travel(session, from, intent, !!picked);
     if (!next) return;
+    event.preventDefault();
     if (picked) {
       picked.target = next;
       this.#showLine(picked);
