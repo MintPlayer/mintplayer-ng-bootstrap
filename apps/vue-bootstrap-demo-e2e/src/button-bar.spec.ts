@@ -107,7 +107,9 @@ test.describe('button bar (#483)', () => {
       const picker = page.getByRole('dialog', { name: 'Add a command to Format' });
       await expect(picker).toBeVisible();
       await picker.getByRole('combobox', { name: 'Filter commands' }).fill('comm');
-      await expect(picker.getByRole('option')).toHaveText(['Comment']);
+      // By its name: the icon beside it is hidden from the accessibility tree.
+      await expect(picker.getByRole('option')).toHaveCount(1);
+      await expect(picker.getByRole('option')).toHaveAccessibleName('Comment');
       await page.keyboard.press('Enter');
       await expect(button(group(standard, 'Format'), 'Comment')).toBeVisible();
       await expect(announced(page, 'Comment added to Format.')).toHaveCount(1);
@@ -161,18 +163,19 @@ test.describe('button bar (#483)', () => {
 
     test('the move keys show beside the bar for the keyboard only, as the text a button is described by', async ({ page }) => {
       const standard = bar(page, 'Standard');
-      const hint = standard.getByText(/^Press Enter for this item/);
+      // Beside the toolbar, not in it; every bar has its own, and only the open one is visible.
+      const hint = page.getByText("Press Enter for this item's options").filter({ visible: true });
       await button(group(standard, 'File'), 'New').click();
       await page.keyboard.press('Escape');
       await button(group(standard, 'File'), 'New').focus();
       await page.keyboard.press('ArrowRight');
       await expect(button(group(standard, 'File'), 'Open')).toBeFocused();
-      await expect(hint).toBeVisible();
+      await expect(hint).toHaveCount(1);
       await expect(button(group(standard, 'File'), 'Open')).toHaveAccessibleDescription(/Alt with an arrow key moves it/);
       await page.keyboard.press('Escape');
-      await expect(hint).toBeHidden();
+      await expect(hint).toHaveCount(0);
       await page.keyboard.press('ArrowRight');
-      await expect(hint).toBeHidden();
+      await expect(hint).toHaveCount(0);
     });
 
     test('focus follows a button moved by keyboard, and goes to the next one after a removal', async ({ page }) => {

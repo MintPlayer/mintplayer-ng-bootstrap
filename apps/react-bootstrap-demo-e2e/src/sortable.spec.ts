@@ -60,7 +60,7 @@ test.describe('sortable (#483)', () => {
 
   test('the keys show below the list while keyboard focus is inside, and Escape hides them', async ({ page }) => {
     // Every list has its own instructions; only the open one is visible.
-    const hint = page.getByText(/^To move this item, press Alt/).filter({ visible: true });
+    const hint = page.getByText('To move this item, press Alt').filter({ visible: true });
     await handle(page, 'Apple').click();
     await expect(hint).toHaveCount(0);
     await page.keyboard.press('Tab');
