@@ -12,6 +12,8 @@ export interface ButtonBarCommand {
   readonly id: string;
   /** Always the accessible name, also when only the icon shows. */
   readonly label: string;
+  /** The button's tooltip: a description, its shortcuts. Without one, an icon-only button shows its label. */
+  readonly title?: string | null;
   /** Shown by the `iconTemplate` slot, or as text (a glyph) without one. */
   readonly icon?: string | null;
   /** The heading it is listed under in the "Add command" picker. */

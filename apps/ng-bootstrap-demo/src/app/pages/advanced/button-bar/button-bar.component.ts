@@ -17,10 +17,10 @@ import { dedent } from 'ts-dedent';
 const COMMANDS: ButtonBarCommand[] = [
   { id: 'new', label: 'New', icon: '🗋', category: 'File' },
   { id: 'open', label: 'Open', icon: '📂', category: 'File' },
-  { id: 'save', label: 'Save', icon: '💾', category: 'File' },
+  { id: 'save', label: 'Save', icon: '💾', category: 'File', title: 'Save (Ctrl+S)' },
   { id: 'print', label: 'Print', icon: '🖶', category: 'File' },
-  { id: 'undo', label: 'Undo', icon: '↶', category: 'Edit' },
-  { id: 'redo', label: 'Redo', icon: '↷', category: 'Edit' },
+  { id: 'undo', label: 'Undo', icon: '↶', category: 'Edit', title: 'Undo (Ctrl+Z)' },
+  { id: 'redo', label: 'Redo', icon: '↷', category: 'Edit', title: 'Redo (Ctrl+Y)' },
   { id: 'cut', label: 'Cut', icon: '✂', category: 'Edit' },
   { id: 'copy', label: 'Copy', icon: '⎘', category: 'Edit' },
   { id: 'paste', label: 'Paste', icon: '📋', category: 'Edit' },
@@ -38,6 +38,27 @@ const STANDARD: ButtonBarGroup[] = [
 ];
 
 const REVIEW: ButtonBarGroup[] = [{ label: 'Review', buttons: [{ command: 'comment' }, { command: 'find' }] }];
+
+/** A tool window: one group of sixteen icon-only buttons, with tooltips that name the shortcut. */
+const TOOLS: ButtonBarCommand[] = [
+  { id: 'select', label: 'Select', icon: '⬚', title: 'Select (Esc)' },
+  { id: 'line', label: 'Line', icon: '╱', title: 'Line (L)' },
+  { id: 'polyline', label: 'Polyline', icon: '⌇', title: 'Polyline (P)' },
+  { id: 'rectangle', label: 'Rectangle', icon: '▭', title: 'Rectangle (R)' },
+  { id: 'circle', label: 'Circle', icon: '◯', title: 'Circle (C)' },
+  { id: 'arc', label: 'Arc', icon: '◠' },
+  { id: 'spline', label: 'Spline', icon: '∿' },
+  { id: 'point', label: 'Point', icon: '•' },
+  { id: 'text', label: 'Text', icon: 'T', title: 'Text (T)' },
+  { id: 'dimension', label: 'Dimension', icon: '↔' },
+  { id: 'hatch', label: 'Hatch', icon: '▨' },
+  { id: 'move', label: 'Move', icon: '✥', title: 'Move (M)' },
+  { id: 'rotate', label: 'Rotate', icon: '⟳' },
+  { id: 'mirror', label: 'Mirror', icon: '⇋' },
+  { id: 'scale', label: 'Scale', icon: '⤢' },
+  { id: 'trim', label: 'Trim', icon: '✂' },
+];
+const TOOL_WINDOW: ButtonBarGroup[] = [{ label: 'Drawing', buttons: TOOLS.map((tool) => ({ command: tool.id })) }];
 
 @Component({
   selector: 'demo-button-bar',
@@ -61,6 +82,8 @@ export class ButtonBarComponent {
   /** Does either bar differ from its preset? Reset asks first only then. */
   readonly changed = computed(() => this.standard() !== STANDARD || this.review() !== REVIEW);
   readonly mode = signal<ButtonBarMode>('use');
+  protected readonly tools = TOOLS;
+  protected readonly toolWindow = TOOL_WINDOW;
   readonly lastCommand = signal<string | null>(null);
 
   run(click: ButtonBarClick): void {
@@ -90,9 +113,9 @@ export class ButtonBarComponent {
   protected readonly snippetTs = dedent`
     import { applyButtonBarChange, type ButtonBarChange, type ButtonBarCommand, type ButtonBarGroup } from '@mintplayer/ng-bootstrap/button-bar';
 
-    // The catalog: every command, with its label (the accessible name), icon and category.
+    // The catalog: every command, with its label (the accessible name), icon, category and tooltip.
     readonly commands: ButtonBarCommand[] = [
-      { id: 'save', label: 'Save', icon: '💾', category: 'File' },
+      { id: 'save', label: 'Save', icon: '💾', category: 'File', title: 'Save (Ctrl+S)' },
       { id: 'bold', label: 'Bold', icon: '𝐁', category: 'Format', pressed: true },  // a toggle
     ];
     // The groups: placements of commands. A lower priority stays visible longer.

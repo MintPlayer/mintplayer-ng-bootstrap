@@ -18,6 +18,7 @@ import {
   INITIAL_STATE,
   positionKey,
   type ButtonBarInputs,
+  type ButtonBarLines,
   type ButtonBarMenuKind,
   type ButtonBarState,
   type ButtonBarView,
@@ -110,13 +111,32 @@ function attachButtonBar(api: Api): () => void {
       (element) => (g === undefined || indexOf(element, BUTTON_BAR_GROUP_ATTR) === g) && (b === undefined || indexOf(element, BUTTON_BAR_BUTTON_ATTR) === b),
     ) ?? null;
 
+  /** After the button at `g:b` went elsewhere: the next one, else the previous, else the group's "Add command". */
+  const focusAfterButton = (g: number, b: number, left: number) => focusSoon(left > 0 ? byAction('button-menu', g, Math.min(b, left - 1)) : byAction('add-command', g));
+  const focusAfterGroup = (g: number, left: number) => focusSoon(left > 0 ? byAction('group-menu', Math.max(0, g - 1)) : byAction('add-group'));
+
+  /* ----- measuring: where a wrapping bar's groups break into lines ----- */
+
+  const boxes = () => [...(strip()?.querySelectorAll<HTMLElement>(':scope > .button-bar-group > .button-bar-buttons') ?? [])];
+  const measureLines = (): ButtonBarLines[] => {
+    const across = vertical();
+    const lineOf = (element: Element) => Math.round(across ? element.getBoundingClientRect().left : element.getBoundingClientRect().top);
+    return boxes().flatMap((box) => {
+      const at = [...box.children].map(lineOf);
+      if (new Set(at).size < 2) return [];
+      return [{ group: indexOf(box.parentElement as HTMLElement, BUTTON_BAR_GROUP_ATTR), firstEnd: at.lastIndexOf(at[0]), lastStart: at.indexOf(at[at.length - 1]) }];
+    });
+  };
+  const lineKey = (lines: readonly ButtonBarLines[]) => lines.map((line) => [line.group, line.firstEnd, line.lastStart].join(':')).join(' ');
+
   /* ----- measuring (use mode, one row) ----- */
 
   const measure = () => {
     const state = api.state();
     const inputs = api.inputs();
     if (state.mode === 'customize' || inputs.wrap) {
-      if (state.overflow.length) api.setState({ overflow: [] });
+      const lines = measureLines();
+      if (state.overflow.length || lineKey(lines) !== lineKey(state.lines)) api.setState({ overflow: [], lines });
       return;
     }
     const row = strip();
@@ -160,7 +180,7 @@ function attachButtonBar(api: Api): () => void {
   };
 
   const unobserve = observeOverflow(host, {
-    targets: () => [host, strip(), host.querySelector(':scope > .button-bar-measure-wrapper > .button-bar-measure')],
+    targets: () => [host, strip(), ...boxes(), host.querySelector(':scope > .button-bar-measure-wrapper > .button-bar-measure')],
     measure,
   });
 
@@ -471,9 +491,15 @@ function attachButtonBar(api: Api): () => void {
         if (!target || !button || !owner || !into) return;
         close();
         const index = into.buttons.length;
+        const displayed = target.list.displayed;
         emit({ type: 'move', kind: 'button', item: button, from: { list: owner, index: mb }, to: { list: into, index } });
         const sortable = target.list.messages;
         say(sortable.moved({ item: commandOf(button)?.label ?? '', position: index + 1, count: index + 1, list: into.label, otherList: true }));
+        // Focus cannot follow into a bar that is not displayed (a background tab), so it stays here.
+        if (!displayed) {
+          focusAfterButton(mg, mb, owner.buttons.length - 1);
+          return;
+        }
         const bar = target.bar;
         const tg = indexOf(target.list.container, BUTTON_BAR_GROUP_ATTR);
         focusSoon(() => bar?.querySelector<HTMLElement>(`[${BUTTON_BAR_ACTION_ATTR}="button-menu"][${BUTTON_BAR_GROUP_ATTR}="${tg}"][${BUTTON_BAR_BUTTON_ATTR}="${index}"]`) ?? null);
@@ -484,8 +510,14 @@ function attachButtonBar(api: Api): () => void {
         const into = target?.list.list as readonly ButtonBarGroup[] | undefined;
         if (!target || !owner || !into) return;
         close();
+        const displayed = target.list.displayed;
+        const left = api.inputs().groups.length - 1;
         emit({ type: 'move', kind: 'group', item: owner, from: { list: api.inputs().groups, index: mg }, to: { list: into, index: into.length } });
         say(target.list.messages.moved({ item: owner.label, position: into.length + 1, count: into.length + 1, list: target.list.label, otherList: true }));
+        if (!displayed) {
+          focusAfterGroup(mg, left);
+          return;
+        }
         const bar = target.bar;
         focusSoon(() => bar?.querySelector<HTMLElement>(`[${BUTTON_BAR_ACTION_ATTR}="group-menu"][${BUTTON_BAR_GROUP_ATTR}="${into.length}"]`) ?? null);
         return;
@@ -510,9 +542,7 @@ function attachButtonBar(api: Api): () => void {
         close();
         emit({ type: 'button-remove', item: button, from: { list: owner, index: mb } });
         say(m().removed(commandOf(button)?.label ?? '', owner.label));
-        // The next button takes the place, else the previous, else the group's "Add command".
-        const left = owner.buttons.length - 1;
-        focusSoon(left > 0 ? byAction('button-menu', mg, Math.min(mb, left - 1)) : byAction('add-command', mg));
+        focusAfterButton(mg, mb, owner.buttons.length - 1);
         return;
       }
       case 'rename-group':
@@ -544,7 +574,7 @@ function attachButtonBar(api: Api): () => void {
     if (!group) return;
     emit({ type: 'group-remove', item: group, from: { list: groups, index: g } });
     say(m().groupRemoved(group.label));
-    focusSoon(groups.length > 1 ? byAction('group-menu', Math.max(0, g - 1)) : byAction('add-group'));
+    focusAfterGroup(g, groups.length - 1);
   }
 
   const onClick = (event: MouseEvent) => onAction(event, host);

@@ -20,8 +20,23 @@ const laneOrder = (page: Page) =>
     .getByRole('button', { name: /^Move lane / })
     .evaluateAll((buttons) => buttons.map((button) => (button.getAttribute('aria-label') ?? '').replace('Move lane ', '')));
 
+/** Puts `of` in the middle of the window: a drag near its edge scrolls the page under the pointer. */
+async function centred(of: Locator): Promise<void> {
+  await of.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  let last = '';
+  await expect
+    .poll(async () => {
+      const box = JSON.stringify(await of.boundingBox());
+      const still = box === last;
+      last = box;
+      return still;
+    })
+    .toBe(true);
+}
+
 /** Presses on `from`'s middle and releases on `to`'s upper or lower quarter: a mouse drags after 4px. */
 async function drag(page: Page, from: Locator, to: Locator, where: 'before' | 'after'): Promise<void> {
+  await centred(to);
   const a = (await from.boundingBox())!;
   const b = (await to.boundingBox())!;
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
@@ -123,12 +138,16 @@ test.describe('sortable (#483)', () => {
         return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * at) };
       };
 
+      await centred(fruit);
       const swipe = await centre('Apple');
       await touch('touchStart', swipe.x, swipe.y);
       for (const step of [10, 20, 30]) await touch('touchMove', swipe.x, swipe.y + step);
+      // Resting before it lifts, so the page does not scroll on.
+      await page.waitForTimeout(100);
       await touch('touchEnd');
       await expect(lastMove(page)).toHaveText('Last move: none');
 
+      await centred(fruit);
       const from = await centre('Apple');
       const to = await centre('Cherry', 0.75);
       await touch('touchStart', from.x, from.y);

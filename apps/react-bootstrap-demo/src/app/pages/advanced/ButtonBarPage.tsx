@@ -10,15 +10,16 @@ import {
 } from '@mintplayer/react-bootstrap/button-bar';
 import { BsCodeSnippet } from '@mintplayer/react-bootstrap/code-snippet';
 import { BsResizable } from '@mintplayer/react-bootstrap/resizable';
+import './ButtonBarPage.css';
 
 /** Every command a bar may show: the catalog "Add command" lists, by category. */
 const COMMANDS: ButtonBarCommand[] = [
   { id: 'new', label: 'New', icon: '🗋', category: 'File' },
   { id: 'open', label: 'Open', icon: '📂', category: 'File' },
-  { id: 'save', label: 'Save', icon: '💾', category: 'File' },
+  { id: 'save', label: 'Save', icon: '💾', category: 'File', title: 'Save (Ctrl+S)' },
   { id: 'print', label: 'Print', icon: '🖶', category: 'File', disabled: true },
-  { id: 'undo', label: 'Undo', icon: '↶', category: 'Edit' },
-  { id: 'redo', label: 'Redo', icon: '↷', category: 'Edit' },
+  { id: 'undo', label: 'Undo', icon: '↶', category: 'Edit', title: 'Undo (Ctrl+Z)' },
+  { id: 'redo', label: 'Redo', icon: '↷', category: 'Edit', title: 'Redo (Ctrl+Y)' },
   { id: 'cut', label: 'Cut', icon: '✂', category: 'Edit' },
   { id: 'copy', label: 'Copy', icon: '⎘', category: 'Edit' },
   { id: 'paste', label: 'Paste', icon: '📋', category: 'Edit' },
@@ -37,14 +38,35 @@ const STANDARD: ButtonBarGroup[] = [
 
 const REVIEW: ButtonBarGroup[] = [{ label: 'Review', buttons: [{ command: 'comment' }, { command: 'find' }] }];
 
+/** A tool window: one group of sixteen icon-only buttons, with tooltips that name the shortcut. */
+const TOOLS: ButtonBarCommand[] = [
+  { id: 'select', label: 'Select', icon: '⬚', title: 'Select (Esc)' },
+  { id: 'line', label: 'Line', icon: '╱', title: 'Line (L)' },
+  { id: 'polyline', label: 'Polyline', icon: '⌇', title: 'Polyline (P)' },
+  { id: 'rectangle', label: 'Rectangle', icon: '▭', title: 'Rectangle (R)' },
+  { id: 'circle', label: 'Circle', icon: '◯', title: 'Circle (C)' },
+  { id: 'arc', label: 'Arc', icon: '◠' },
+  { id: 'spline', label: 'Spline', icon: '∿' },
+  { id: 'point', label: 'Point', icon: '•' },
+  { id: 'text', label: 'Text', icon: 'T', title: 'Text (T)' },
+  { id: 'dimension', label: 'Dimension', icon: '↔' },
+  { id: 'hatch', label: 'Hatch', icon: '▨' },
+  { id: 'move', label: 'Move', icon: '✥', title: 'Move (M)' },
+  { id: 'rotate', label: 'Rotate', icon: '⟳' },
+  { id: 'mirror', label: 'Mirror', icon: '⇋' },
+  { id: 'scale', label: 'Scale', icon: '⤢' },
+  { id: 'trim', label: 'Trim', icon: '✂' },
+];
+const TOOL_WINDOW: ButtonBarGroup[] = [{ label: 'Drawing', buttons: TOOLS.map((tool) => ({ command: tool.id })) }];
+
 type Toggle = 'bold' | 'italic' | 'underline';
 const isToggle = (id: string): id is Toggle => id === 'bold' || id === 'italic' || id === 'underline';
 
 const SOURCE = `import { applyButtonBarChange, BsButtonBar, type ButtonBarCommand, type ButtonBarGroup } from '@mintplayer/react-bootstrap/button-bar';
 
-// The catalog: every command, with its label (the accessible name), icon and category.
+// The catalog: every command, with its label (the accessible name), icon, category and tooltip.
 const commands: ButtonBarCommand[] = [
-  { id: 'save', label: 'Save', icon: '💾', category: 'File' },
+  { id: 'save', label: 'Save', icon: '💾', category: 'File', title: 'Save (Ctrl+S)' },
   { id: 'bold', label: 'Bold', icon: '𝐁', category: 'Format', pressed: true },  // a toggle
 ];
 // The groups: placements of commands. A lower priority stays visible longer.
@@ -124,6 +146,36 @@ export function ButtonBarPage() {
       </section>
 
       <section className="mt-4">
+        <h2>Tool windows</h2>
+        <p>With <code>wrap</code>, a group wider than the bar wraps its own buttons too, and a vertical bar wraps into columns. Point at a button for its tooltip.</p>
+        <div className="button-bar-demo__tools">
+          <div className="button-bar-demo__tool-window" data-testid="tool-window">
+            <BsButtonBar
+              aria-label="Drawing"
+              display="icon"
+              wrap
+              commands={TOOLS}
+              groups={TOOL_WINDOW}
+              onButtonClick={run}
+              iconTemplate={({ command }) => <span className="button-bar-demo__icon">{command.icon}</span>}
+            />
+          </div>
+          <div className="button-bar-demo__tool-window button-bar-demo__tool-window--vertical" data-testid="tool-window-vertical">
+            <BsButtonBar
+              aria-label="Drawing, vertical"
+              display="icon"
+              orientation="vertical"
+              wrap
+              commands={TOOLS}
+              groups={TOOL_WINDOW}
+              onButtonClick={run}
+              iconTemplate={({ command }) => <span className="button-bar-demo__icon">{command.icon}</span>}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-4">
         <h2>Customize</h2>
         <p>
           Two connected bars: drag buttons and groups between them, or use each item's options. The groups live in this
@@ -173,10 +225,11 @@ export function ButtonBarPage() {
       <section className="mt-4">
         <h2>Data and options</h2>
         <ul>
-          <li><code>commands</code> is your catalog. A command's <code>label</code> is always its accessible name, also when only the icon shows. Set <code>pressed</code> to make it a toggle; a <code>disabled</code> command stays focusable and reports no click.</li>
+          <li><code>commands</code> is your catalog. A command's <code>label</code> is always its accessible name, also when only the icon shows. Its <code>title</code> is its tooltip, in the bar and in More; without one an icon-only button shows its label. Set <code>pressed</code> to make it a toggle; a <code>disabled</code> command stays focusable and reports no click.</li>
           <li><code>groups</code> places commands in the bar. A lower <code>priority</code> stays visible longer; buttons without one move into More first, from the end.</li>
           <li><code>display</code> is <code>icon</code>, <code>text</code> or <code>icon-text</code>, <code>variant</code> a Bootstrap button variant, and <code>orientation</code> horizontal or vertical.</li>
-          <li><code>connect</code>: bars with the same key exchange buttons and groups. "Move to…" lists the connected bars that are in customize mode too, so give them one <code>mode</code>.</li>
+          <li><code>wrap</code> takes more lines instead of moving buttons into More. A group wider than the bar wraps its own buttons too; a vertical bar wraps into columns.</li>
+          <li><code>connect</code>: bars with the same key exchange buttons and groups. "Move to…" lists the connected bars that are in customize mode too, so give them one <code>mode</code>. The keys skip a bar that is not displayed, such as one in a background tab; "Move to…" still lists it.</li>
           <li><code>changed</code> tells the bar whether its groups differ from your preset. Reset asks first, unless it is <code>false</code>.</li>
           <li><code>trackBy</code> gives each group and button a key. Without one they are matched by object identity.</li>
           <li><code>messages</code> replaces the English texts, the key hint and the Reset question included.</li>

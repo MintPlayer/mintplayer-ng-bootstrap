@@ -72,7 +72,7 @@ let stopFollowing: () => void = () => undefined;
 
 const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 
-/** The mounted lists sharing `connect`, in document order (#483 Q10: the button bar's "Move to"). */
+/** The mounted lists sharing `connect`, displayed or not, in document order (#483 Q10: the button bar's "Move to"). */
 export function connectedSortableLists(connect: string | null | undefined): SortableList[] {
   if (!connect) return [];
   return [...(registry.get(connect) ?? [])].sort((a, b) => before(a.container, b.container));
@@ -148,6 +148,12 @@ export class SortableList<T = unknown, L = unknown> {
     return this.#options.disabled?.() ?? false;
   }
 
+  /** Is the list on screen, or could it be scrolled there? Not while a background tab or a closed panel holds it. */
+  get displayed(): boolean {
+    const element = this.container;
+    return typeof element.checkVisibility === 'function' ? element.checkVisibility({ visibilityProperty: true }) : !element.closest('[hidden]');
+  }
+
   get label(): string {
     return this.#options.label?.() ?? this.container.getAttribute('aria-label') ?? '';
   }
@@ -194,10 +200,13 @@ export class SortableList<T = unknown, L = unknown> {
 
   /* ----- the moves ----- */
 
-  /** The lists an item of this list may go to, in document order: this one, or every connected one. */
+  /**
+   * The lists an item of this list may go to, in document order: this one, or every connected one that is
+   * enabled and displayed. In a hidden list the item would vanish, and focus cannot follow it there (#484).
+   */
   #peers(): SortableList[] {
     const key = this.connect;
-    return key ? connectedSortableLists(key).filter((list) => !list.disabled || list === (this as SortableList)) : [this as SortableList];
+    return key ? connectedSortableLists(key).filter((list) => list === (this as SortableList) || (!list.disabled && list.displayed)) : [this as SortableList];
   }
 
   /** How many places `list` offers an item of `session`: one more than its items, unless it already holds it. */

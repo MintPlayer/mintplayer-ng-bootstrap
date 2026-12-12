@@ -70,7 +70,8 @@ interface SortableMove<T, L> {
 **Only the list the item lands in reports the move**, so a move between two connected lists is reported
 once. Give the same handler to both, and let each list take its own half: `applySortableMove(list, move)`
 removes the item from `list` if it left it, inserts it if it joined it, and returns `list` itself when the
-move does not concern it.
+move does not concern it. Lists are matched by identity, so pass the array the list was given; the Vue front's
+`applySortableMove` also matches the proxy an ordinary `ref` hands out with the array behind it.
 
 ```ts
 moveTask(move: SortableMove) {
@@ -83,7 +84,8 @@ moveTask(move: SortableMove) {
 
 - <kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> in a row) moves the focused item
   one place; <kbd>Alt</kbd> + <kbd>Home</kbd> / <kbd>End</kbd> to either end; <kbd>Alt</kbd> +
-  <kbd>Page Up</kbd> / <kbd>Page Down</kbd> into the previous or next connected list.
+  <kbd>Page Up</kbd> / <kbd>Page Down</kbd> into the previous or next connected list. The keys skip a list
+  that is disabled or not displayed (in a background tab, say): the item and its focus would vanish there.
 - The list keeps its chords also when the item cannot move (it is at the end, or its last move still waits
   for `confirmDrop`), and announces where the item is. <kbd>Alt</kbd> + <kbd>←</kbd> is the browser's Back,
   so one press too many would otherwise leave the page. A disabled list, and an arrow that is not on the

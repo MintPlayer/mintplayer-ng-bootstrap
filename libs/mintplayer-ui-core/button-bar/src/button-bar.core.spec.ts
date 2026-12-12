@@ -1,4 +1,5 @@
 import { el, hostCore, patchBag } from '../../_conformance/host-core';
+import { SortableList } from '@mintplayer/ui-core/sortable';
 import { buttonBarCore } from './button-bar.core';
 import { applyButtonBarChange } from './reducer';
 import type { ButtonBarChange, ButtonBarCommand, ButtonBarGroup } from './types';
@@ -102,9 +103,13 @@ const markup = ({ view }: { view: ButtonBarView }, host: HTMLElement) => {
 
 /** Measure buttons 100px wide in a row, 10px between groups; More 60px; the strip `stripWidth`. */
 let stripWidth = 1000;
-const rect = (left: number, width: number) => ({ width, height: 30, left, top: 0, right: left + width, bottom: 30, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+/** A wrapping group breaks after this many buttons. */
+let perLine = Infinity;
+const rect = (left: number, width: number, top = 0) =>
+  ({ width, height: 30, left, top, right: left + width, bottom: top + 30, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
 beforeEach(() => {
   stripWidth = 1000;
+  perLine = Infinity;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const key = this.getAttribute('data-bb-measure');
     if (key === 'more') return rect(0, 60);
@@ -112,6 +117,10 @@ beforeEach(() => {
       const all = [...document.querySelectorAll('[data-bb-measure]')].filter((m) => m.getAttribute('data-bb-measure') !== 'more');
       const index = all.indexOf(this);
       return rect(index * 100 + Number(key.split(':')[0]) * 10, 100);
+    }
+    if (this.parentElement?.classList.contains('button-bar-buttons')) {
+      const index = [...this.parentElement.children].indexOf(this);
+      return rect((index % perLine) * 40, 40, perLine === Infinity ? 0 : Math.floor(index / perLine) * 30);
     }
     return this.classList.contains('button-bar-strip') ? rect(0, stripWidth) : rect(0, 0);
   });
@@ -152,6 +161,73 @@ const mount = (o: Partial<ButtonBarInputs> = {}) => {
 };
 
 const strip = (h: { host: HTMLElement }) => [...h.host.querySelectorAll('.button-bar-strip [data-bb-action="command"]')].map((b) => b.textContent);
+
+describe('button bar: a wrapping group over several lines (#484)', () => {
+  const corners = (h: { host: HTMLElement }) =>
+    [...h.host.querySelectorAll('.button-bar-strip [data-bb-group="0"] .btn')].map((b) => [...b.classList].filter((c) => c.startsWith('button-bar-corner-')).map((c) => c.slice(-2)).join(' '));
+  const five = [{ label: 'All', buttons: COMMANDS.map((command) => ({ command: command.id })) }];
+
+  it('rounds the four outer corners only, wherever the lines break', async () => {
+    perLine = 2;
+    const h = mount({ wrap: true, groups: five });
+    await h.settle();
+    expect(h.q('.button-bar-strip .button-bar-buttons')!.classList.contains('button-bar-lines')).toBe(true);
+    // Lines of 2, 2 and 1: the last button starts the last line and ends it.
+    expect(corners(h)).toEqual(['ss', 'se', '', '', 'es ee']);
+    h.dispose();
+  });
+
+  it('follows a resize, and leaves one line to Bootstrap', async () => {
+    perLine = 3;
+    const h = mount({ wrap: true, groups: five });
+    await h.settle();
+    expect(corners(h)).toEqual(['ss', '', 'se', 'es', 'ee']);
+    perLine = Infinity;
+    await h.resize(900);
+    expect(corners(h)).toEqual(['', '', '', '', '']);
+    expect(h.q('.button-bar-lines')).toBeNull();
+    h.dispose();
+  });
+
+  it('breaks a vertical bar into columns, so the first column ends at the bottom', async () => {
+    const h = mount({ wrap: true, orientation: 'vertical', groups: five });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const index = [...(this.parentElement?.children ?? [])].indexOf(this);
+      return this.classList.contains('btn') ? rect(Math.floor(index / 2) * 40, 40, (index % 2) * 30) : rect(0, 0);
+    });
+    await h.settle();
+    expect(corners(h)).toEqual(['ss', 'es', '', '', 'se ee']);
+    h.dispose();
+  });
+});
+
+describe('button bar: tooltips (#484)', () => {
+  const commands: ButtonBarCommand[] = [{ id: 'save', label: 'Save', icon: 'S', title: 'Save the drawing (Ctrl+S)' }, { id: 'open', label: 'Open', icon: 'O' }];
+  const only = [{ label: 'File', buttons: [{ command: 'save' }, { command: 'open' }] }];
+  const tips = (h: { host: HTMLElement }) => [...h.host.querySelectorAll('.button-bar-strip .btn')].map((b) => b.getAttribute('title'));
+
+  it('shows the title a command gives, else the label when only the icon shows', async () => {
+    const icons = mount({ commands, groups: only, display: 'icon' });
+    await icons.settle();
+    expect(tips(icons)).toEqual(['Save the drawing (Ctrl+S)', 'Open']);
+    // The name stays the label.
+    expect(icons.q('.button-bar-strip .btn')!.getAttribute('aria-label')).toBe('Save');
+    icons.dispose();
+    const both = mount({ commands, groups: only });
+    await both.settle();
+    expect(tips(both)).toEqual(['Save the drawing (Ctrl+S)', null]);
+    both.dispose();
+  });
+
+  it('keeps the title on the entry in More', async () => {
+    const h = mount({ commands, groups: only });
+    await h.settle();
+    await h.resize(70);
+    await h.click(h.q('[data-bb-action="more"]'));
+    expect([...document.querySelectorAll('#mp-test-panel [data-bb-action="command"]')].map((entry) => entry.getAttribute('title'))).toEqual(['Save the drawing (Ctrl+S)', null]);
+    h.dispose();
+  });
+});
 
 describe('button bar: server render (Q16, Q20)', () => {
   it('renders every button on one row, disabled, with no toolbar role and no tab stops', () => {
@@ -289,6 +365,28 @@ describe('button bar: customize mode (D7)', () => {
     expect(bold.getAttribute('aria-haspopup')).toBe('menu');
     expect(bold.hasAttribute('aria-pressed')).toBe(false);
     expect(h.q(`#${bold.getAttribute('aria-describedby')}`)?.textContent).toMatch(/arrow/i);
+    h.dispose();
+  });
+
+  it('keeps focus in the bar when "Move to…" sends a button to a bar that is not displayed', async () => {
+    const tab = document.body.appendChild(el('div'));
+    tab.hidden = true;
+    // What a bar in a background tab registers: a list of buttons under the same key.
+    const bar = tab.appendChild(el('div', { class: 'button-bar', 'aria-label': 'Review' }));
+    const box = bar.appendChild(el('div', { 'data-sortable': true }));
+    const hidden = new SortableList(box, { list: () => ({ label: 'Notes', buttons: [] }), item: () => undefined, connect: () => 'editor:buttons', label: () => 'Notes', move: () => undefined });
+    const h = await customize();
+    h.setInputs({ connect: 'editor' });
+    await h.settle();
+    await h.click(h.q('[data-bb-action="button-menu"][data-bb-group="0"][data-bb-button="0"]'));
+    const entry = [...document.querySelectorAll('[data-bb-action="move-to"]')].find((item) => item.textContent?.includes('Notes'));
+    await h.click(entry ?? null);
+    const [change] = h.events('customizeChange') as ButtonBarChange[];
+    expect(change).toMatchObject({ type: 'move', kind: 'button', item: { command: 'bold' } });
+    h.setInputs({ groups: applyButtonBarChange(h.inputs().groups, change) });
+    await h.settle();
+    expect((document.activeElement as HTMLElement).textContent).toContain('Italic');
+    hidden.destroy();
     h.dispose();
   });
 

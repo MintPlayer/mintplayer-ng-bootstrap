@@ -59,10 +59,21 @@ export interface ButtonBarTarget {
   readonly bar: string | null;
 }
 
+/** Where a group's buttons break into lines: rows, or the columns of a vertical bar. */
+export interface ButtonBarLines {
+  readonly group: number;
+  /** The last button of the first line. */
+  readonly firstEnd: number;
+  /** The first button of the last line. */
+  readonly lastStart: number;
+}
+
 export interface ButtonBarState extends PresenceState {
   mode: ButtonBarMode;
   /** The placements that do not fit, as `group:button` positions. */
   overflow: readonly string[];
+  /** The groups of a wrapping bar that take several lines. */
+  lines: readonly ButtonBarLines[];
   /** The roving tab stop. */
   active: string | null;
   /** The open (or last opened) menu and what it is for. */
@@ -85,6 +96,7 @@ export const INITIAL_STATE: ButtonBarState = {
   kept: false,
   mode: 'use',
   overflow: [],
+  lines: [],
   active: null,
   menu: null,
   targets: [],
@@ -214,6 +226,18 @@ export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState,
   const vertical = inputs.orientation === 'vertical';
   const commands = new Map(inputs.commands.map((command) => [command.id, command]));
   const overflow = new Set(measuring ? state.overflow : []);
+  const lines = new Map((hydrated && !measuring ? state.lines : []).map((group) => [group.group, group]));
+  // CSS cannot see where a group's lines break, and only the outer corners of its block are round.
+  const corners = (g: number, b: number, count: number): (string | false)[] => {
+    const at = lines.get(g);
+    if (!at) return [];
+    return [
+      b === 0 && 'button-bar-corner-ss',
+      b === (vertical ? at.lastStart : at.firstEnd) && 'button-bar-corner-se',
+      b === (vertical ? at.firstEnd : at.lastStart) && 'button-bar-corner-es',
+      b === count - 1 && 'button-bar-corner-ee',
+    ];
+  };
   const groupKeys = sortableKeys(inputs.groups, inputs.trackBy);
   const helpId = `${id}-help`;
   const panelId = `${id}-panel`;
@@ -251,7 +275,7 @@ export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState,
       ? { type: 'button', class: classes('btn', `btn-${inputs.variant}`), tabindex: '-1', [BUTTON_BAR_MEASURE_ATTR]: positionKey(g, b) }
       : {
           type: 'button',
-          class: classes('btn', `btn-${inputs.variant}`, command.pressed === true && 'active', command.disabled && !customize && 'disabled'),
+          class: classes('btn', `btn-${inputs.variant}`, command.pressed === true && 'active', command.disabled && !customize && 'disabled', ...corners(g, b, group.buttons.length)),
           ...position,
           [BUTTON_BAR_ACTION_ATTR]: customize ? 'button-menu' : 'command',
           // Tier 2: a command needs script, so no button works before hydration (Q16).
@@ -259,7 +283,7 @@ export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState,
           'aria-disabled': hydrated && command.disabled && !customize ? 'true' : null,
           'aria-pressed': toggle && !customize ? String(command.pressed) : null,
           'aria-label': showText ? null : command.label,
-          title: showText ? null : command.label,
+          title: command.title || (showText ? null : command.label),
           'aria-haspopup': customize ? 'menu' : null,
           'aria-expanded': customize ? String(opened('button', g, b)) : null,
           'aria-controls': customize && opened('button', g, b) ? `${panelId}-menu` : null,
@@ -334,7 +358,7 @@ export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState,
           }
         : null,
       box: {
-        class: classes(vertical ? 'btn-group-vertical' : 'btn-group', 'button-bar-buttons'),
+        class: classes(vertical ? 'btn-group-vertical' : 'btn-group', 'button-bar-buttons', !measure && lines.has(g) && 'button-bar-lines'),
         ...(customize && !measure ? { 'data-sortable': true, 'data-orientation': vertical ? 'vertical' : 'wrap', [BUTTON_BAR_GROUP_ATTR]: String(g) } : {}),
       },
       buttons,
@@ -474,6 +498,7 @@ function panelView(
               [BUTTON_BAR_GROUP_ATTR]: String(g),
               [BUTTON_BAR_BUTTON_ATTR]: String(b),
               role: toggle ? 'menuitemcheckbox' : 'menuitem',
+              title: command.title || null,
               'aria-checked': toggle ? String(command.pressed) : null,
               'aria-disabled': command.disabled ? 'true' : null,
             },

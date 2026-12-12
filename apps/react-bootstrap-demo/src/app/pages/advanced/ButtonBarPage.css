@@ -1,0 +1,26 @@
+/* A narrow tool window, and a short one for a vertical bar. */
+.button-bar-demo__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.button-bar-demo__tool-window {
+  width: 202px;
+}
+
+.button-bar-demo__tool-window--vertical {
+  width: auto;
+  height: 202px;
+}
+
+/* Icons of one size, so the buttons line up in columns. */
+.button-bar-demo__icon {
+  display: inline-block;
+  width: 1.25rem;
+  height: 1.25rem;
+  overflow: hidden;
+  line-height: 1.25rem;
+  text-align: center;
+}

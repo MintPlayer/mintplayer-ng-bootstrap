@@ -119,6 +119,37 @@ describe('SortableList: Alt chords', () => {
     expect(document.activeElement).toBe(button(fresh, 1));
   });
 
+  it('skips a connected list that is not displayed, such as one in a background tab', () => {
+    const first = mount(['a', 'b'], { connect: () => 'k' });
+    const tab = document.body.appendChild(document.createElement('div'));
+    tab.hidden = true;
+    const hidden = mount(['x'], { connect: () => 'k' }, tab);
+    const last = mount(['c'], { connect: () => 'k' });
+    // "Move to…" still lists it: only the keys skip it.
+    expect(connectedSortableLists('k')).toEqual([first.list, hidden.list, last.list]);
+
+    press(button(first, 1), 'PageDown', { altKey: true });
+    expect(last.moves).toEqual([{ item: 'b', from: { list: first.items, index: 1 }, to: { list: last.items, index: 0 } }]);
+
+    // Picked up, an arrow past the end skips it too.
+    press(button(first, 1), ' ');
+    press(button(first, 1), 'ArrowDown');
+    press(button(first, 1), 'Enter');
+    expect(last.moves).toHaveLength(2);
+    expect(hidden.moves).toEqual([]);
+  });
+
+  it('says where the item is when the only other list is not displayed', () => {
+    const first = mount(['a', 'b'], { connect: () => 'k' });
+    const tab = document.body.appendChild(document.createElement('div'));
+    tab.hidden = true;
+    const hidden = mount(['x'], { connect: () => 'k' }, tab);
+    expect(press(button(first, 1), 'PageDown', { altKey: true }).defaultPrevented).toBe(true);
+    expect(hidden.moves).toEqual([]);
+    expect(spoken()).toMatch(/^b, position 2 of 2/);
+    expect(document.activeElement).toBe(button(first, 1));
+  });
+
   it('keeps an unconnected list to itself', () => {
     const first = mount(['a']);
     const second = mount(['b']);

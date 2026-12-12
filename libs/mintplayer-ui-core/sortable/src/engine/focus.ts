@@ -36,7 +36,7 @@ export function followFocus(options: {
       return;
     }
     // A list that was replaced attaches with its front, which may be after this render: look again.
-    if (view && frame === undefined) frame = view.requestAnimationFrame(() => ((frame = undefined), check()));
+    if (view?.requestAnimationFrame && frame === undefined) frame = view.requestAnimationFrame(() => ((frame = undefined), check()));
   };
   const observer = new MutationObserver(check);
   observer.observe(focused.getRootNode(), { childList: true, subtree: true });

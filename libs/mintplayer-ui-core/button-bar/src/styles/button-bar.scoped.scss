@@ -28,6 +28,50 @@
   overflow: visible;
 }
 
+// A group wider than the bar wraps its own buttons too (#484). Bootstrap joins one line: each button pulls
+// itself over the previous one's border, so the first button of every next line would stick out. Here each
+// button pulls the *next* one over instead, along the line and across it, and the box keeps that pixel.
+.button-bar-wrap .button-bar-group {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.button-bar-wrap .button-bar-buttons {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  padding-inline-end: var(--bs-border-width, 1px);
+  padding-block-end: var(--bs-border-width, 1px);
+}
+
+.button-bar-wrap .button-bar-buttons > .btn {
+  margin-inline: 0 calc(-1 * var(--bs-border-width, 1px));
+  margin-block: 0 calc(-1 * var(--bs-border-width, 1px));
+}
+
+// Over several lines only the outer corners are round; the core marks them, since it depends on where the
+// lines break.
+.button-bar-lines > .btn {
+  border-radius: 0;
+}
+
+.button-bar-lines > .button-bar-corner-ss {
+  border-start-start-radius: var(--bs-btn-border-radius);
+}
+
+.button-bar-lines > .button-bar-corner-se {
+  border-start-end-radius: var(--bs-btn-border-radius);
+}
+
+.button-bar-lines > .button-bar-corner-es {
+  border-end-start-radius: var(--bs-btn-border-radius);
+}
+
+.button-bar-lines > .button-bar-corner-ee {
+  border-end-end-radius: var(--bs-btn-border-radius);
+}
+
 // A vertical bar overflows along its height, so it takes the height its context gives it.
 .button-bar-vertical {
   display: flex;
@@ -53,6 +97,48 @@
 .button-bar-group-vertical {
   flex-direction: column;
   align-items: stretch;
+}
+
+// A vertical group taller than the bar wraps into columns. The group runs in a vertical writing mode, so its
+// inline axis is the bar's height: a column flexbox that wraps does not grow with its columns, a vertical row
+// does, and so does a box around it that takes its width from the group. Not in customize mode, where a
+// vertical list of buttons is sorted as one column.
+.button-bar-vertical.button-bar-wrap:not(.button-bar-customize) {
+  > .button-bar-strip {
+    flex: none;
+    block-size: 100%;
+  }
+
+  .button-bar-group {
+    flex-direction: row;
+    writing-mode: vertical-lr;
+  }
+
+  // The columns run from the right. In a vertical line `rtl` means bottom to top, so only the buttons keep it.
+  .button-bar-group:dir(rtl) {
+    direction: ltr;
+    writing-mode: vertical-rl;
+  }
+
+  .button-bar-buttons {
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: stretch;
+    max-inline-size: 100%;
+  }
+
+  .button-bar-separator {
+    writing-mode: horizontal-tb;
+  }
+
+  .button-bar-buttons > .btn {
+    inline-size: auto;
+    writing-mode: horizontal-tb;
+  }
+
+  .button-bar-buttons > .btn:dir(rtl) {
+    direction: rtl;
+  }
 }
 
 .button-bar-separator {

@@ -216,7 +216,8 @@ the PRD's history; §8 records why each changed.
   old place. A drop where the item started emits nothing. **Only the target list reports a move**, so a
   move between lists is reported once; the consumer gives both lists the same handler, and
   `applySortableMove(list, move)` lets each take its own half (and returns `list` itself when the move does
-  not concern it).
+  not concern it). A Vue `ref` hands out a proxy of the array the list works with, so the Vue front exports its
+  own `applySortableMove` and `applyButtonBarChange`, which compare what the proxies stand for.
 - **Veto (Q4).** `canDrop(item, from, to)`, synchronous, while hovering and for every keyboard step: a
   refused target shows no indicator. `confirmDrop(move)`, once at the drop, may return a promise; while it
   is pending the item is `aria-busy` and cannot be picked up; `false` puts it back and is announced.
@@ -230,6 +231,9 @@ the PRD's history; §8 records why each changed.
 - **Chords:** Alt+Arrow along the list's axis, Alt+Home / Alt+End, and Alt+PageUp / Alt+PageDown to the
   previous or next connected list in document order (landing at its end or its start). S4: every chord
   reaches the page in three engines.
+- **The keys skip a connected list that is disabled or not displayed** (the dock parks a background tab's
+  content in a hidden element): the item would vanish, and focus cannot follow it. That covers Alt+PageUp /
+  Alt+PageDown and a pick-up's arrow past the end. "Move to…" (D7) keeps listing it.
 - **A chord is always the list's (Q17)**, also when the item cannot move: it is at the end, or its last move
   still waits for `confirmDrop`. The list cancels the key and announces the item's position. Alt+Left is the
   browser's Back and Alt+Home its home page, so a press too many would otherwise leave the page. A disabled
@@ -278,13 +282,14 @@ the PRD's history; §8 records why each changed.
 
 - **Data: a catalog and placements.**
   ```ts
-  interface ButtonBarCommand { id: string; label: string; icon?: string; category?: string; pressed?: boolean; disabled?: boolean }
+  interface ButtonBarCommand { id: string; label: string; title?: string; icon?: string; category?: string; pressed?: boolean; disabled?: boolean }
   interface ButtonBarButton { command: string; priority?: number }   // a placement of a command
   interface ButtonBarGroup { label: string; buttons: readonly ButtonBarButton[] }   // and any field of the consumer's
   ```
   - `commands` is everything a bar may show (Visual Studio's Customize > Commands). A placement refers to a
     command by `id`; two placements of Bold share its `pressed` state.
   - `label` is always the accessible name, also when only the icon shows. `pressed` set makes a toggle.
+  - `title` is the tooltip, in the bar and in More. Without one, an icon-only button shows its label.
 - **Inputs:** `commands`, `groups`, `mode` (two-way, `use` or `customize`), `variant` (default
   `outline-secondary`), `display` (`icon`, `text`, `icon-text`), `orientation`, `wrap`, `connect`, `changed` (D7),
   `trackBy`, `messages` (`DEFAULT_BUTTON_BAR_MESSAGES`). The toolbar's name is the consumer's `aria-label` on the bar.
@@ -307,7 +312,11 @@ the PRD's history; §8 records why each changed.
   a `menuitemcheckbox` with `aria-checked`, and activating it keeps the menu open (Q6). The panel is kept
   after its first open (#465).
 - **The `dropdown-menu` change:** an authored `menuitemcheckbox` or `menuitemradio` keeps its role.
-- **`wrap`:** CSS only, no menu, no measuring.
+- **`wrap`:** no menu. The groups wrap, and a group wider than the bar wraps its own buttons too, so a narrow
+  tool window shows one group as a grid; a vertical bar wraps a group taller than itself into columns. The
+  wrapping is CSS. The core measures only where a group's lines break, because the four outer corners of the
+  joined block are round and CSS cannot tell which buttons those are. Customize mode wraps the same way, except
+  that a vertical group stays one column: the engine sorts it along one axis.
 - **No-JS: Tier 2 (Q16, Q20).** The server renders every button disabled, on one row clipped at the bar's
   edge: the height the hydrated bar keeps. Hydrated, it measures and adds More. A bar with `wrap` renders
   wrapped from the start.
@@ -333,7 +342,8 @@ the PRD's history; §8 records why each changed.
   buttons (`<connect>:buttons`). Bars with the same `connect` exchange both; the default key is the bar's own.
 - **"Move to…" (Q10)** lists the groups of every mounted bar with the same `connect` key, through the
   engine's registry. A bar's lists exist only in customize mode, so a connected bar appears there only while
-  it is in customize mode too: connected bars share one `mode` (the demos do).
+  it is in customize mode too: connected bars share one `mode` (the demos do). A bar in a background tab is
+  listed too; focus cannot follow into it, so it goes where a removal would leave it.
 - **Events: one `customizeChange`, carrying the consumer's own objects (Q11):**
   ```ts
   type ButtonBarChange =
@@ -580,11 +590,11 @@ The tests were written with each milestone (plan M1), and the e2e after the demo
   - the registry by `connect`, and innermost-first across two levels;
   - `to.index` after removal, and nothing emitted for a drop in place;
   - `canDrop` and `confirmDrop`;
-  - Alt+Arrow, Alt+Home/End and Alt+PageUp/PageDown, and pick-up mode;
+  - Alt+Arrow, Alt+Home/End and Alt+PageUp/PageDown, and pick-up mode, also past a list that is not displayed;
   - a chord with nowhere to go, and one on an item that is busy (Q17);
   - the key hint: keyboard focus only, kept while focus moves inside, Escape, one at a time (Q18);
   - each `messages` string, Escape and `pointercancel`;
-  - `applySortableMove`.
+  - `applySortableMove`, and the Vue front's with the proxies of an ordinary `ref`.
 - **`sortable-list`:** `sortable.aria.spec.ts`, on the core, where the four fronts' ARIA is written: list roles,
   the handle's name, the instructions as one node that is no live region, and neither before hydration. The
   conformance lists gain both components: attribute passthrough (React, Vue) and scoping.
@@ -594,6 +604,7 @@ The tests were written with each milestone (plan M1), and the e2e after the demo
   - the core: which buttons overflow, the menu's items, headers and dividers, roving, `aria-pressed`, and
     `menuitemcheckbox`;
   - focus moving to "More";
+  - the outer corners of a group over several lines, and the tooltips;
   - every `customizeChange`, the picker's filter, the inline rename, and the inline confirms (a group, Reset with
     and without `changed`);
   - `applyButtonBarChange`, one case per change, custom group fields kept;
@@ -610,6 +621,8 @@ The tests were written with each milestone (plan M1), and the e2e after the demo
   - a touch-hold drag (Chromium touch emulation; S1 covers real devices);
   - a keyboard move and its announcement, a chord with nowhere to go, pick-up mode, and the key hint;
   - the bar at 390px, its "More" menu, and focus moving to More;
+  - a group wider than its bar, and a vertical group taller than its bar: every button inside, lined up;
+  - the keys skipping a bar that is not displayed, and "Move to…" into it;
   - customize mode: add a command, add a group and move it to the other bar, rename, remove, "Move to…", Reset,
     and where focus goes after each;
   - the server render: disabled buttons on one clipped row;

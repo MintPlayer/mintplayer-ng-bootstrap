@@ -94,6 +94,69 @@ test.describe('button bar (#483)', () => {
     await expect(button(wrapped, 'Underline')).toBeVisible();
   });
 
+  /** Every button's box within `of`, in whole pixels, and its outer corners that are round. */
+  const layout = (of: Locator) =>
+    of.evaluate((element) => {
+      const outer = element.getBoundingClientRect();
+      const buttons = [...element.querySelectorAll<HTMLElement>('[role="toolbar"] button')].map((b) => {
+        const box = b.getBoundingClientRect();
+        const style = getComputedStyle(b);
+        const round = (corner: string) => parseFloat(corner) > 0;
+        return {
+          name: b.getAttribute('aria-label'),
+          left: Math.round(box.left - outer.left),
+          top: Math.round(box.top - outer.top),
+          outside: box.left < outer.left - 0.5 || box.top < outer.top - 0.5 || box.right > outer.right + 0.5 || box.bottom > outer.bottom + 0.5,
+          corners: [
+            round(style.borderTopLeftRadius) && 'top left',
+            round(style.borderTopRightRadius) && 'top right',
+            round(style.borderBottomLeftRadius) && 'bottom left',
+            round(style.borderBottomRightRadius) && 'bottom right',
+          ].filter((corner) => !!corner),
+        };
+      });
+      const starts = (key: 'left' | 'top') => [...new Set(buttons.map((b) => b[key]))].sort((a, b) => a - b);
+      return { count: buttons.length, outside: buttons.filter((b) => b.outside).map((b) => b.name), lefts: starts('left'), tops: starts('top'), corners: buttons.flatMap((b) => b.corners.map((corner) => `${b.name}: ${corner}`)) };
+    });
+
+  test('a group wider than the bar wraps its own buttons into a grid', async ({ page }) => {
+    const box = page.getByTestId('tool-window');
+    await expect(bar(page, 'Drawing').getByRole('button')).toHaveCount(16);
+    // Four columns of buttons in 202px, joined: only the corners of the whole block are round.
+    await expect.poll(() => layout(box)).toMatchObject({
+      count: 16,
+      outside: [],
+      corners: ['Select: top left', 'Rectangle: top right', 'Rotate: bottom left', 'Trim: bottom right'],
+    });
+    const { lefts, tops } = await layout(box);
+    expect(lefts).toHaveLength(4);
+    expect(tops).toHaveLength(4);
+    // One tab stop still, and the arrows follow the order of the buttons over the lines.
+    await button(bar(page, 'Drawing'), 'Rectangle').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(button(bar(page, 'Drawing'), 'Circle')).toBeFocused();
+  });
+
+  test('a vertical group taller than the bar wraps into columns', async ({ page }) => {
+    const box = page.getByTestId('tool-window-vertical');
+    await expect.poll(async () => (await layout(box)).corners.length).toBe(4);
+    const { count, outside, lefts, tops } = await layout(box);
+    expect(count).toBe(16);
+    expect(outside).toEqual([]);
+    expect(lefts.length).toBeGreaterThan(1);
+    expect(lefts.length * tops.length).toBeGreaterThanOrEqual(16);
+    expect((lefts.length - 1) * tops.length).toBeLessThan(16);
+  });
+
+  test('a command shows its title as the tooltip, else its label when only the icon shows', async ({ page }) => {
+    const drawing = bar(page, 'Drawing');
+    await expect(button(drawing, 'Line')).toHaveAttribute('title', 'Line (L)');
+    await expect(button(drawing, 'Arc')).toHaveAttribute('title', 'Arc');
+    const formatting = bar(page, 'Formatting');
+    await expect(button(formatting, 'Save')).toHaveAttribute('title', 'Save (Ctrl+S)');
+    await expect(button(formatting, 'New')).not.toHaveAttribute('title');
+  });
+
   test.describe('customize mode', () => {
     test.beforeEach(async ({ page }) => {
       await page.getByTestId('customize').click();
@@ -195,6 +258,24 @@ test.describe('button bar (#483)', () => {
       await button(standard, 'Undo').click();
       await menu(page).getByRole('menuitem', { name: /^Move to Review/ }).click();
       await expect(button(group(review, 'Review'), 'Undo')).toBeFocused();
+    });
+
+    test('the keys skip a bar that is not displayed; "Move to…" lists it, and focus stays', async ({ page }) => {
+      const standard = bar(page, 'Standard');
+      // What a background tab of the dock does with its content.
+      const hide = (hidden: boolean) => page.getByTestId('review-bar').evaluate((element, off) => element.style.setProperty('display', off ? 'none' : ''), hidden);
+      await hide(true);
+      await button(group(standard, 'Format'), 'Italic').focus();
+      await page.keyboard.press('Alt+PageDown');
+      await expect(announced(page, 'Italic, position 2 of 3')).toHaveCount(1);
+      await expect(button(group(standard, 'Format'), 'Italic')).toBeFocused();
+
+      await page.keyboard.press('Enter');
+      await menu(page).getByRole('menuitem', { name: /^Move to Review/ }).click();
+      await expect(button(group(standard, 'Format'), 'Italic')).toHaveCount(0);
+      await expect(button(group(standard, 'Format'), 'Underline')).toBeFocused();
+      await hide(false);
+      await expect(button(bar(page, 'Review'), 'Italic')).toBeVisible();
     });
 
     test('Reset puts the preset back, and Done leaves customize mode in both bars', async ({ page }) => {

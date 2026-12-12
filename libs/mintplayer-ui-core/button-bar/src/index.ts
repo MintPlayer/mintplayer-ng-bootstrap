@@ -19,6 +19,7 @@ export type {
   ButtonBarEntry,
   ButtonBarGroupView,
   ButtonBarInputs,
+  ButtonBarLines,
   ButtonBarMenuKind,
   ButtonBarPickerView,
   ButtonBarState,

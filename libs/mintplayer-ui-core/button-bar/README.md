@@ -15,8 +15,10 @@ between connected bars. **The bar reports every change and applies none**: your 
 
 ## Data
 
-- **`commands`**: the catalog, every command a bar may show: `{ id, label, icon?, category?, pressed?, disabled? }`.
+- **`commands`**: the catalog, every command a bar may show: `{ id, label, title?, icon?, category?, pressed?, disabled? }`.
   - `label` is always the button's accessible name, also when only the icon shows.
+  - `title` is its tooltip, in the bar and in More: a description, its shortcuts. Without one, an icon-only
+    button shows its label.
   - `category` is its heading in the "Add command" picker.
   - Setting `pressed` (`true` or `false`) makes it a toggle (`aria-pressed`, and `menuitemcheckbox` in More).
     The app owns the state: flip it in your `buttonClick` handler.
@@ -38,7 +40,7 @@ are rebuilt from storage on every change.
 | `variant` | `'outline-secondary'` | The Bootstrap button variant of every button. |
 | `display` | `'icon-text'` | `icon`, `text` or `icon-text`. |
 | `orientation` | `'horizontal'` | `horizontal` or `vertical` (a side tray of the dock). |
-| `wrap` | `false` | Take more lines instead of moving buttons into More. |
+| `wrap` | `false` | Take more lines instead of moving buttons into More (below). |
 | `connect` | this bar | Bars with the same key exchange groups and buttons. |
 | `changed` | `true` | Do the groups differ from your preset? "Reset" asks first while they do. |
 | `trackBy` | identity | A key per group or button. |
@@ -50,6 +52,15 @@ are rebuilt from storage on every change.
 | `customizeChange` | A `ButtonBarChange` (below). |
 
 The icon is a slot (`iconTemplate`) given the command; without one, `icon` shows as text (a glyph).
+
+## Wrapping
+
+With `wrap` the groups take as many lines as they need. A group wider than the bar wraps its own buttons too,
+so a narrow tool window shows one large group as a grid; give the buttons icons of one size and they line up in
+columns. The buttons stay joined, and only the outer corners of the whole block are round. A vertical bar wraps
+a group taller than itself into columns; when it holds several groups, give the box around it a width, because
+only Chromium makes such a box as wide as all the columns. Customize mode always wraps; there a vertical group
+stays one column.
 
 ## Customize mode
 
@@ -102,7 +113,8 @@ customize(change: ButtonBarChange) {
 ```
 
 "Move to…" lists the groups of the connected bars **that are in customize mode too**; give them one shared
-`mode` (the demo's "Customize toolbars" button does).
+`mode` (the demo's "Customize toolbars" button does). It also lists a bar that is not displayed, such as one in
+a background tab of the dock; focus then stays in the bar the button left. The keys skip such a bar.
 
 ## Keyboard
 
