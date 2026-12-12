@@ -440,7 +440,21 @@ describe('removePaneFromStack', () => {
     expect(s.activePane).toBe('b');
   });
 
-  // #487: the tab that takes the closed one's place, not the first of the strip.
+  // #487: back to where the user came from, when the stack remembers it.
+  it('activates the most recently used tab when the active one goes, and forgets the one that went', () => {
+    const s: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c', 'd'], activePane: 'b', recent: ['b', 'd', 'c'] };
+    removePaneFromStack(s, 'b');
+    expect(s.activePane).toBe('d');
+    expect(s.recent).toEqual(['d', 'c']);
+  });
+
+  it('skips a remembered tab the stack no longer holds', () => {
+    const s: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c'], activePane: 'b', recent: ['b', 'gone', 'c'] };
+    removePaneFromStack(s, 'b');
+    expect(s.activePane).toBe('c');
+  });
+
+  // Without a history (an older saved layout, one an app built): its place in the strip decides.
   it('activates the next tab when the active one goes, or the previous one after the last', () => {
     const middle: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c', 'd'], activePane: 'b' };
     removePaneFromStack(middle, 'b');

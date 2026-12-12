@@ -593,13 +593,26 @@ describe('button bar: customize mode (D7)', () => {
     h.dispose();
   });
 
-  it('leaves a group alone when Delete is pressed on its name', async () => {
+  it('asks before Delete on a group\'s name removes a group with buttons, with focus on Cancel', async () => {
     const h = await customize();
     const name = h.q('[data-bb-action="group-menu"][data-bb-group="0"]')!;
     name.focus();
     await h.key(name, 'Delete');
+    expect(h.q('.button-bar-confirm')).not.toBeNull();
+    expect(document.activeElement?.getAttribute('data-bb-action')).toBe('cancel-remove');
     expect(h.events('customizeChange')).toEqual([]);
-    expect(h.q('.button-bar-confirm')).toBeNull();
+    h.dispose();
+  });
+
+  it('removes an empty group at once with Delete on its name', async () => {
+    const h = await customize();
+    const before: ButtonBarGroup[] = [...groups(), { label: 'Empty', buttons: [] }];
+    h.setInputs({ groups: before });
+    await h.settle();
+    const name = h.q('[data-bb-action="group-menu"][data-bb-group="2"]')!;
+    name.focus();
+    await h.key(name, 'Delete');
+    expect(h.events('customizeChange')).toEqual([{ type: 'group-remove', item: before[2], from: { list: before, index: 2 } }]);
     h.dispose();
   });
 });

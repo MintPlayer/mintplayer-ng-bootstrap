@@ -310,6 +310,46 @@ describe('closing a document from its tab (#487)', () => {
     await settle();
     expect(closed.map((d) => d.panes)).toEqual([['explorer']]);
   });
+
+  it('closes a tool tab with Delete too, though only its caption has a ×', async () => {
+    await mount({ root: { kind: 'stack', panes: ['draw', 'modify'], activePane: 'modify' } });
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    expect(dock.querySelector('.dock-stack__strip button[aria-label^="Close "]')).toBeNull();
+    tab('modify').focus();
+    key(tab('modify'), 'Delete');
+    await settle();
+    expect(closed.map((d) => d.panes)).toEqual([['modify']]);
+  });
+
+  it('goes back to the tab used before the closed one, and keeps that order in the layout', async () => {
+    // Neither the first tab nor the neighbour: only the history leads to "search".
+    await mount({ root: { kind: 'stack', panes: ['explorer', 'search', 'editor', 'output'], activePane: 'explorer' } });
+    tab('search').click();
+    await settle();
+    tab('output').click();
+    await settle();
+    expect(dock.captureLayout().root).toMatchObject({ recent: ['output', 'search', 'explorer'] });
+    tab('output').focus();
+    key(tab('output'), 'Delete');
+    await settle();
+    expect(tab('search').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('reports the tab that came forward after the close, and only then', async () => {
+    await mount(structuredClone(TABS));
+    const seen: string[] = [];
+    dock.addEventListener('panesclosed', (e) => seen.push(`closed ${(e as CustomEvent<DockPanesClosedEventDetail>).detail.panes}`));
+    dock.addEventListener('paneactivated', (e) => seen.push(`activated ${(e as CustomEvent<DockPaneActivatedEventDetail>).detail.pane}`));
+    tab('search').focus();
+    key(tab('search'), 'Delete');
+    await settle();
+    expect(seen).toEqual(['closed search', 'activated editor']);
+    // "explorer" stands in the background: nothing comes forward.
+    expect(closeOf('Explorer')).not.toBeNull();
+    closeOf('Explorer')!.click();
+    await settle();
+    expect(seen).toEqual(['closed search', 'activated editor', 'closed explorer']);
+  });
 });
 
 describe('a press on a caption (#486)', () => {
@@ -341,6 +381,102 @@ describe('a press on a caption (#486)', () => {
     caption('modify').click();
     await settle();
     expect(activated.map((d) => d.pane)).toEqual(['modify']);
+  });
+});
+
+describe('a caption from the keyboard, and as a window (#486)', () => {
+  it.each(['Enter', ' '])('reports the pane with "%s", then starts move mode as before', async (name) => {
+    await mount({ root: { kind: 'stack', panes: ['draw'] } });
+    const activated = record<DockPaneActivatedEventDetail>('paneactivated');
+    key(dock.querySelector('.dock-caption__title')!, name);
+    await settle();
+    expect(activated.map((d) => d.pane)).toEqual(['draw']);
+    expect(dock.querySelector('[role="status"]')!.textContent).toMatch(/Move mode for pane Draw/);
+  });
+
+  it("reports a floating tool window's pane on a press on its title", async () => {
+    await mount({ root: { kind: 'stack', panes: ['editor'] }, floating: [{ bounds: { left: 10, top: 10, width: 200, height: 200 }, root: { kind: 'stack', panes: ['draw'] } }] });
+    const activated = record<DockPaneActivatedEventDetail>('paneactivated');
+    floating()[0].querySelector<HTMLElement>('.dock-floating__title')!.click();
+    await settle();
+    expect(activated.map((d) => d.pane)).toEqual(['draw']);
+  });
+});
+
+describe('back and forward through the panes (#487, the trail)', () => {
+  const WIDE: DockLayout = {
+    root: {
+      kind: 'split',
+      direction: 'horizontal',
+      children: [
+        { kind: 'stack', panes: ['explorer', 'search', 'output'], activePane: 'explorer' },
+        { kind: 'stack', panes: ['editor', 'preview'], activePane: 'editor' },
+      ],
+    },
+  };
+  /** The same layout with these panes in front: what an app writes to `layout`. */
+  const inFront = (left: string, right: string): DockLayout => ({
+    root: { kind: 'split', direction: 'horizontal', children: [{ kind: 'stack', panes: ['explorer', 'search', 'output'], activePane: left }, { kind: 'stack', panes: ['editor', 'preview'], activePane: right }] },
+  });
+  const go = async (way: 'goBack' | 'goForward') => {
+    (dock as unknown as Record<typeof way, () => void>)[way]();
+    await settle();
+  };
+  const visit = async (...panes: string[]) => {
+    for (const pane of panes) {
+      tab(pane).click();
+      await settle();
+    }
+  };
+  const front = () => [...dock.querySelectorAll<HTMLElement>('.dock-tab[aria-selected="true"]')].map((t) => t.dataset['pane']);
+
+  it('walks back over the stacks to where the user began, and forward again, reporting each pane', async () => {
+    await mount(structuredClone(WIDE));
+    await visit('search', 'preview');
+    const activated = record<DockPaneActivatedEventDetail>('paneactivated');
+    await go('goBack');
+    await go('goBack');
+    expect(front()[0]).toBe('explorer');
+    await go('goForward');
+    expect(front()[0]).toBe('search');
+    expect(activated.map((d) => d.pane)).toEqual(['search', 'explorer', 'search']);
+  });
+
+  it('says which way is open, and drops the way forward when the user goes elsewhere', async () => {
+    await mount(structuredClone(WIDE));
+    const ways = record<{ back: boolean; forward: boolean }>('historychange');
+    await visit('search');
+    await go('goBack');
+    await visit('output');
+    expect(ways).toEqual([
+      { back: true, forward: false },
+      { back: false, forward: true },
+      { back: true, forward: false },
+    ]);
+  });
+
+  it('skips a pane that was closed since', async () => {
+    await mount(structuredClone(WIDE));
+    await visit('search', 'output');
+    // "search" goes while it is in the background, so no pane comes forward and no step is added.
+    dock.layout = { root: { kind: 'split', direction: 'horizontal', children: [{ kind: 'stack', panes: ['explorer', 'output'], activePane: 'output' }, { kind: 'stack', panes: ['editor', 'preview'], activePane: 'editor' }] } };
+    await settle();
+    await go('goBack');
+    expect(tab('search')).toBeNull();
+    expect(front()[0]).toBe('explorer');
+  });
+
+  it('counts a pane the app brings forward, and not a layout that changes several stacks', async () => {
+    await mount(structuredClone(WIDE));
+    const ways = record<{ back: boolean; forward: boolean }>('historychange');
+    dock.layout = inFront('search', 'preview');
+    await settle();
+    expect(ways).toEqual([]);
+    dock.layout = inFront('output', 'preview');
+    await settle();
+    expect(ways).toEqual([{ back: true, forward: false }]);
+    await go('goBack');
+    expect(front()).toEqual(['search', 'preview']);
   });
 });
 

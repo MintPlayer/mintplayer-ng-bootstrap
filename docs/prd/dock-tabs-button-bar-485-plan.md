@@ -2,8 +2,8 @@
 
 PRD: [dock-tabs-button-bar-485.md](./dock-tabs-button-bar-485.md)
 
-Status: **Draft, 2026-12-12. The investigations and spikes S1–S5 are done, and M1's unit specs are written and red. M0
-waits for the owner.**
+Status: **Accepted, 2026-12-12. The investigations, spikes S1–S5 and M0 are done, and M1's unit specs are written and
+red. Next: the open spikes, then M2.**
 
 Branch `fix/485-486-487-dock-tabs-button-bar`, from `master` f94aa76e2. One pull request for the three issues.
 
@@ -16,14 +16,14 @@ Branch `fix/485-486-487-dock-tabs-button-bar`, from `master` f94aa76e2. One pull
 |---|---|---|
 | S1–S5 | Spikes, done | – |
 | S1b, S2b, S5b | Spikes, open | – |
-| M0 | The owner's answers to PRD §7 | – |
-| M1 | Specs, red (unit done, e2e open) | M0 |
-| M2 | Dock: ×, Delete, middle click, neighbour, focus (D1, D2) | Q1–Q4, S1b |
-| M3 | Dock: caption presses (D3) | Q5, S5b |
-| M4 | Button bar: the keys and `note` (D6, D7) | Q6, Q7 |
+| M0 | The owner's answers (PRD §7), done | – |
+| M1 | Specs, red (unit mostly done, e2e open) | M0 |
+| M2 | Dock: ×, Delete, middle click, the last used tab, focus (D1, D2) | S1b |
+| M3 | Dock: caption presses (D3), Back and Forward (D10) | S5b, M2 |
+| M4 | Button bar: the keys and `note` (D6, D7) | – |
 | M5 | Engine and button bar: the ghost (D8) | – |
-| M6 | Engine and dock: the hold, and the pane that stays (D4, D5) | Q8, S2b, M2 |
-| M7 | Auto-sized windows (D9), demos, docs | Q9 |
+| M6 | Engine and dock: the hold, and the pane that stays (D4, D5) | S2b, M2 |
+| M7 | Auto-sized windows (D9), demos, docs | – |
 | M8 | One sweep, one push, the pull request | all |
 
 ## Spikes
@@ -47,8 +47,8 @@ it as well. The browser of the `playwright_node` tools has a window, so keep the
   - Chromium's accessibility tree (CDP `Accessibility.getFullAXTree`): are the tabs children of the `tablist`, with
     the right position and count?
   - The same in Firefox's accessibility inspector.
-  - With the owner: NVDA in Chrome and Firefox, and VoiceOver on a phone if there is one. "Tab, 1 of 3, selected", and
-    the × can be reached.
+- **The build doesn't wait for a screen reader.** The trees decide whether M2 starts. The owner checks NVDA, and
+  VoiceOver on a phone if there is one, in M8: "tab, 1 of 3, selected", and the × can be reached.
 - **If it fails:** the `tablist` stays on the strip and holds only tabs. The active tab's × then stands after it, as
   one button at the end of the strip. That is a new question for the owner, because background tabs lose their ×.
 
@@ -73,35 +73,43 @@ it as well. The browser of the `playwright_node` tools has a window, so keep the
 
 ## Milestones
 
-### M0: the owner's answers
-- Nine questions in PRD §7, each with a recommendation. The decisions they change are rewritten, and the PRD's status
-  becomes Accepted.
+### M0: the owner's answers (done, 2026-12-12)
+- Fifteen questions, one at a time (PRD §7). Two answers differ from the recommendation: the last used tab follows a
+  closed one (Q3), and Delete works on a group's name (Q10). The owner added Back and Forward (Q13).
 
 ### M1: specs, red
-- **Done:** 17 red unit tests, with their messages (PRD §8).
+- **Done:** 31 red unit tests, with their messages (PRD §8).
 - **Open:** the unit tests listed under "Still to write", and the e2e specs. The e2e specs need the demo changes of M7,
   so those demo parts move forward to here.
 - Each new test is run once on its own and fails on the missing behaviour.
 
 ### M2: the dock's tabs (D1, D2)
-- `dock/src/core/layout-tree.ts`: `removePaneFromStack` activates the neighbour.
+- `dock/src/dock-layout.ts`: `DockStackNode.recent`.
+- `dock/src/core/layout-tree.ts`: one function that makes a pane active and moves it to the front of `recent`, used
+  wherever `activePane` is written today (PRD F9). `removePaneFromStack` follows `recent`, then the neighbour.
+- `dock/src/core/snapshot.ts`: normalize cleans `recent`.
 - `dock/src/dock.ts`: `stackView` returns the `tablist` bag with `aria-owns`, an item bag per tab, and a close bag.
 - `templates/dock-node.view.vue`: the markup of D1. Then `compile-components`.
 - `dock/src/dock.core.ts`:
   - `onClick`, `auxclick`, and Delete in the tab's keydown, all through `closePanes`;
   - the focus after a close: the active tab of the same stack;
+  - `paneActivated` after `panesClosed`, for the pane that came forward;
   - **everything that assumes a tab's parent is the strip:** `onTabKeyDown` (`tab.parentElement.children`), the header
     drop index, the placeholder's width, and the touch scroll of the strip.
 - `dock.scoped.scss`: the tab's frame moves to `.dock-tab-item`; the ×, its focus ring and its place in the
   reduced-motion list; logical properties for right-to-left.
 
-### M3: caption presses (D3)
+### M3: caption presses, Back and Forward (D3, D10)
 - `stackView` and `floatingView`: the title's `disabled` and its name.
 - `dock.core.ts`: `paneActivated` from a caption's click, from a floating tool window's title, and from Enter and Space.
-- `dock.component.ts`: the event's documentation.
+- New `dock/src/core/trail.ts`: the trail as pure functions (add a step, back, forward, skip what isn't open), with its
+  own spec. `dock.core.ts` feeds it from `paneActivated` and from a new `layout` input that changes one stack's front.
+- `dock.component.ts`: `goBack` and `goForward` under `methods`, the `historyChange` output, and the documentation of
+  `paneActivated`.
 
 ### M4: the keys and the note (D6, D7)
-- `button-bar.core.ts`: `removeButton`, used by the menu and by `onKeyDown`.
+- `button-bar.core.ts`: `removeButton`, used by the menu and by `onKeyDown`; the same for "Remove group" with its
+  question.
 - `types.ts`, `view.ts`, the template and the sheet: `note`.
 - `messages.ts`: the default `instructions`.
 
@@ -132,7 +140,8 @@ it as well. The browser of the `playwright_node` tools has a window, so keep the
 
 | Risk | What limits it |
 |---|---|
-| A screen reader ignores `aria-owns` | S1b runs before M2, and has a fallback |
+| A screen reader ignores `aria-owns` | S1b checks the browsers' trees before M2, and has a fallback. NVDA is only checked in M8, so a failure there means changing M2's markup late |
+| An app's own layout write is taken for a step, or the dock's own write-back is | The trail compares with the last layout the dock published, and one test covers each case |
 | Hiding the captured element ends the drag in some browser | S2b runs before M6, and has a fallback. The case from a third window doesn't depend on it |
 | A consumer's CSS depends on the old strip | Listed as breaking (PRD §6). No Mercator style or script uses `.dock-stack__strip` or `.dock-tab` (searched 2026-12-12) |
 | The header drop index is wrong with the new wrapper: `headerIndexAt` reads the strip's direct children | jsdom can't show it, and no e2e spec was found that reorders tabs. M1 adds one |

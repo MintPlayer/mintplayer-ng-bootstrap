@@ -4,9 +4,10 @@ Issues: [#485](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/485)
 [#486](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/486) ·
 [#487](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/487) · Plan:
 [dock-tabs-button-bar-485-plan.md](./dock-tabs-button-bar-485-plan.md) · Spikes: `docs/prd/spikes/issue-485/` ·
-Status: **Draft, 2026-12-12. §7 holds the owner's questions. Nothing is built; the unit specs are written and red (§8).**
+Status: **Accepted, 2026-12-12: the owner answered fifteen questions (§7). Nothing is built; the unit specs are written
+and red (§8).**
 
-- One pull request for the three issues.
+- One pull request for the three issues, and for Back and Forward (G8), which the owner added while answering.
 - Three read-only investigations read `master` f94aa76e2. The main session checked their key facts against the source
   and measured the rest in a browser (S1–S5).
 
@@ -23,6 +24,7 @@ Mercator (MintPlayer.Spark) uses the dock and the button bar of #474 and #483. S
 | G5 | "Add a command" doesn't show where a command already stands (#485.3) | button bar |
 | G6 | The ghost of an icon button shows "C…" (#485.4) | sortable engine, button bar |
 | G7 | `reconcileDockLayout` stores an auto-sized window at the viewport's width minus 48 (#485.5) | dock |
+| G8 | No way back to the pane the user was in before (the owner, 2026-12-12) | dock |
 
 ## 2. What the code does today (read at `master` f94aa76e2)
 
@@ -60,11 +62,19 @@ All seven gaps exist. Four claims need a correction:
 - **F7. Removing a button needs an open menu today.** `case 'remove-button'` (`button-bar.core.ts:540`) reads the
   position from the menu's state. Its change, announcement and focus can be reused as they are.
 
+- **F8. Mercator's active layout hangs on `paneActivated`.** Its handler calls `openLayout(...)` with the pane's layout
+  (`editor.component.ts:402`). Its `panesClosed` handler only looks at the Customize window (`:444`). So a tab that
+  comes forward after a close has to be reported (D2).
+- **F9. The active pane of a stack is written in a dozen places** in `dock.core.ts` and `closing.ts`. `recent` (D2) and
+  the trail (D10) need one.
+
 ## 3. Goals and non-goals
 
-**Goals:** G1–G7 in all four fronts, by pointer, touch and keyboard, with the ARIA rules of CLAUDE.md.
+**Goals:** G1–G8 in all four fronts, by pointer, touch and keyboard, with the ARIA rules of CLAUDE.md.
 
 **Will not have:**
+- "Reopen closed tab", or any other undo for a close. The dock remembers where a pane stood; the app offers reopening;
+- keys for Back and Forward (D10);
 - a cancellable close (`paneClosing`), still #474 Q1;
 - a hold that opens other things (the tab control, the accordion, the file manager's folders). D5's marker and event
   make that possible later;
@@ -97,8 +107,6 @@ All seven gaps exist. Four claims need a correction:
 - **Target size:** at least 24 × 24 px (WCAG 2.5.8).
 - **Server render:** the × is `disabled` until the dock is live, as the tabs and the caption's × are (Tier 2).
 - **A press on the × starts no drag:** `.dock-tab__close` joins the early return in `onPointerDown`.
-- **A middle click** (`auxclick`, button 1) on a closable tab closes it. The browser's autoscroll on that press is
-  prevented.
 
 Not chosen:
 - **An `aria-hidden` × in or beside the tab:** axe accepts it, but a screen reader on a touch screen then has no way
@@ -108,20 +116,35 @@ Not chosen:
 - **An option to turn the × on:** `closable` already says it (`false`: "no × closes it"). A second option would mean a
   closable pane that can't be closed.
 
-### D2. Delete closes the focused tab, and the neighbour follows (G1, F2, F3)
+### D2. Delete and middle click close a tab, and the last used one follows (G1, F2, F3, F8)
 
-- **`Delete` on a focused closable tab** closes it, as the ARIA tabs pattern allows. It works on tool tabs too. A pane
-  that may not close ignores it. Not in move mode, and not with a modifier or a repeated key.
-- **The next tab becomes active,** or the previous one after the last. `removePaneFromStack` decides this, so it also
-  applies to a tool caption's × and to a tab dragged out of its stack.
+- **`Delete` on a focused closable tab** closes it, as the ARIA tabs pattern allows. Not in move mode, and not with a
+  modifier or a repeated key.
+- **A middle click** (`auxclick`, button 1) closes it too. The browser's autoscroll on that press is prevented.
+- **Both work on every closable tab,** also on a tool stack's tabs, which have no × of their own. A pane that may not
+  close ignores them.
+- **The most recently used tab of the stack becomes active.**
+  - `DockStackNode` gains `recent?: string[]`: the stack's panes, newest first, the active one included. Each
+    activation moves its pane to the front.
+  - It is part of the layout, so it survives a reload, and `closeDockPane` called by the app follows the same rule.
+  - **Without it** (an older saved layout, or a stack the app built) the next tab becomes active, or the previous one
+    after the last.
+  - A name the stack no longer holds is skipped, and `normalizeDockSnapshot` removes it.
+  - `removePaneFromStack` applies the rule, so it holds for a tool caption's × and a tab dragged out of its stack too.
+- **The close is reported in two steps:** `panesClosed`, then `paneActivated` for the pane that came forward. Closing a
+  tab in the background emits `panesClosed` only. So does closing the last pane of a stack: with two layouts side by
+  side nothing comes forward, and the README says that an app handles `panesClosed` for that case.
 - **The focus goes to the active tab of the same stack.** When the stack is gone, today's fallback applies.
-- `paneActivated` does not fire for the neighbour: it reports what the user pressed. `panesClosed` and the layout say
-  the rest.
+
+Not chosen:
+- **The neighbour as the only rule:** simpler, but "open, look, close" then doesn't bring the user back.
+- **The history in the dock's memory:** a close from the app's menu would then bring forward another tab than the ×.
 
 ### D3. `paneActivated` for a caption too (G2)
 
 - **`paneActivated` fires for a press on a pane's caption** that didn't become a drag, as it does for a tab. Its
-  documentation becomes "The user pressed a pane's tab or caption".
+  documentation becomes "The user made this pane the active one: by its tab or caption, by closing the tab in front of
+  it, or by going back or forward". A press on the pane's content is still not reported.
 - **Also for the title of a floating tool window,** which is that pane's caption (#474 D8). S5b checks how that press
   arrives, because it starts the window drag at once.
 - **Also from the keyboard:** Enter or Space on a caption reports the pane and then starts move mode, as today. Every
@@ -164,8 +187,10 @@ Not chosen:
 - On a focused button both keys do what "Remove" in its menu does: the same `button-remove`, the same announcement,
   and focus on the next button, else the previous one, else the group's "Add a command".
 - `removeButton(group, button)` becomes the one path for the menu and the keys (F7).
-- **Nothing happens** on a group's name, on the bar's other controls, during a keyboard move, with a modifier, or for a
-  repeated key. Holding the key would otherwise empty the group.
+- **On a group's name** both keys do what "Remove group" in its menu does. An empty group goes at once. A group with
+  buttons asks first, with the focus on Cancel.
+- **Nothing happens** on the bar's other controls, during a keyboard move, with a modifier, or for a repeated key.
+  Holding the key would otherwise empty the bar.
 - `messages.instructions` gains "Delete removes it." An app with its own `instructions` adds that itself; the README
   says so.
 
@@ -177,6 +202,8 @@ Not chosen:
 - The filter doesn't search it. Typing "draw" should find the commands about drawing, not everything that stands in
   Draw.
 - It shows in the picker only, not on the buttons or in "More".
+- It is the app's text, so it goes stale after a change. The README says to build the commands again after each
+  `customizeChange`, for every connected bar.
 
 Not chosen: a function input (a second way to describe a command), and a slot (four ways to render one line of text).
 
@@ -207,6 +234,33 @@ Not chosen:
 - **Writing the measured place back:** a layout change the user didn't make. The floating-bounds PRD forbids it ("keep
   intent, derive render").
 
+### D10. Back and Forward (G8)
+
+- **The dock keeps a trail** of the panes the user was in, over all stacks, with a place in it. It lives in memory and
+  is gone after a reload. It is not `recent`: a trail has every step in order, also the same pane twice.
+- **What is a step:**
+  - everything that fires `paneActivated`, except Back and Forward themselves;
+  - a new `layout` from the app that changes the front pane of exactly **one** stack. A layout that changes several, such
+    as a reset or a loaded one, adds no step;
+  - a walk along the tabs with the arrow keys is one step: the tab where it stops.
+- **The first step also records where the user was,** so Back can return there.
+- **`goBack()` and `goForward()`** bring the pane to the front of its stack, raise its window if it floats, and fire
+  `layoutChange` and `paneActivated`. At the end of the trail they do nothing.
+- **A pane that isn't open any more is skipped.** Opened again later, it is a new step.
+- **A new step after going back drops the way forward,** as in a browser. The trail keeps the last 50 steps.
+- **`historyChange` `{ back, forward }`** fires when either answer changes, so that the app can disable its buttons.
+- **The dock draws no buttons and takes no keys.** Ctrl+Tab, Ctrl+- and Alt+Left belong to the browser.
+- **Focus** stays on the app's button. If it was inside the pane that went to the background, it goes to the new pane's
+  tab or caption.
+
+**Known effect:** with two stacks side by side, a step may lead to a pane that is in front already. Nothing in the dock
+then changes on the screen. `paneActivated` fires, so an app that marks its active pane shows the step.
+
+Not chosen:
+- **Reopening a closed pane,** as Visual Studio does: three tabs closed on purpose would come back one by one, and the
+  app has no event for an opened pane.
+- **Only a switch to the last used tab:** it goes between two tabs of one stack, not between stacks.
+
 ## 5. Accessibility
 
 | What | Role and name | Keyboard | State |
@@ -224,65 +278,89 @@ A close is announced once ("Closed One."), through the dock's live region, as to
 - **Every closable document tab gets a ×.** An app that doesn't want it sets `closable: false`.
 - **The strip's markup changes.** `.dock-stack__strip` has no role any more, and a tab's parent is `.dock-tab-item`. A
   rule such as `.dock-stack__strip > .dock-tab` no longer matches.
-- **Closing the active tab activates its neighbour,** not the first tab.
-- **`paneActivated` fires for captions.**
+- **Closing the active tab activates the tab used before it,** not the first one. This also goes for tool stacks.
+- **The layout carries `recent`** on a stack the user switched tabs in. An older saved layout needs no change.
+- **`paneActivated` fires more often:** for captions, after a close, and for Back and Forward.
 - **A caption that may not move is no longer `disabled`.**
 
-## 7. Questions for the owner
+## 7. The owner's answers (2026-12-12)
 
-| # | Question | Recommendation |
-|---|---|---|
-| Q1 | A × on every closable document tab by default? It reverses #474 Q3 | **Yes.** `closable` already documents it, and #487 expects it |
-| Q2 | The × always visible, or only on the active tab and on hover? | **Always,** dimmed in the background. Hover doesn't exist on touch |
-| Q3 | Middle click closes a tab? | **Yes.** It is what browsers and VS Code do |
-| Q4 | The neighbour becomes active after a close, also for tool stacks and for a tab dragged away? | **Yes.** One rule for every way a pane leaves |
-| Q5 | `paneActivated` for captions, or an event of its own? And from Enter and Space too? | **`paneActivated`,** also from the keyboard |
-| Q6 | Delete on a group's name: nothing, or the "Remove group" question? | **Nothing.** A press meant for a button would otherwise start removing a whole group |
-| Q7 | The catalog text as a `note` field on the command, not searched by the filter? | **Yes** |
-| Q8 | After a cancelled drag, does the pane that came forward stay? | **Yes** |
-| Q9 | #485.5 without a new option, with only the first frame fixed? | **Yes.** Mercator can then drop its own clamp, once that is checked in the real app |
+| # | Question | Answer | What it accepts |
+|---|---|---|---|
+| Q1 | A × on every closable document tab by default? Reverses #474 D7 and Q3 | **Yes** | An app gets the × by updating, before it thought about closing (§10) |
+| Q2 | When is the × visible? | **Always,** dimmed on background tabs | A press meant to switch tabs may close one. Tabs are wider |
+| Q3 | Which tab follows a closed one? | **The most recently used** (the recommendation was the neighbour) | The dock has to keep a history |
+| Q4 | Where does that history live? | **In the layout,** `recent` per stack | Part of a saved format. An app that builds its own stacks loses it |
+| Q5 | Is the tab that came forward reported? | **Yes:** `panesClosed`, then `paneActivated` | Side by side nothing comes forward, so an app needs `panesClosed` as well |
+| Q6 | Delete and middle click? | **Both, on every closable tab,** tool tabs too | Both are invisible and have no undo |
+| Q7 | How is a caption press reported? | **`paneActivated`,** docked and floating | It fires often for a pane that is in front already |
+| Q8 | And from the keyboard? | **Enter and Space report,** then start move mode as today | Who only wants to activate has to press Escape |
+| Q9 | After a cancelled drag? | **The pane that came forward stays** | A slow pass over a tab changes the saved layout |
+| Q10 | Delete on a group's name? | **As "Remove group" in its menu** (the recommendation was nothing) | An empty group goes without a question |
+| Q11 | Where does the catalog text come from? | **A `note` field,** not searched | It goes stale unless the app builds its commands again |
+| Q12 | #485.5? | **No new option.** The first frame is fixed, and it is documented | If Mercator did see the strip, S4 missed something (§10) |
+| Q13 | Switching back and forth between tabs, the owner's own idea | **Back and Forward over all stacks,** in this pull request | Nothing shows until an app adds buttons |
+| Q14 | What is a step? | **What the user does, and a layout that brings one pane forward** | The dock guesses what a new layout means |
+| Q15 | Back to a closed pane? | **Skipped** | An accidental close has no undo in the dock |
 
 ## 8. Tests
 
-**Unit, written and run on 2026-12-12 against the unchanged code: 17 red.** Each fails on the missing behaviour, not on
+**Unit, written and run on 2026-12-12 against the unchanged code: 31 red.** Each fails on the missing behaviour, not on
 a selector or a timeout. All other tests in those files pass.
 
 | Gap | Spec | Red tests | Fails with |
 |---|---|---|---|
 | G1 | `web-components/dock/src/mp-dock-manager.aria.spec.ts` | 3: a named × per closable document; the × outside the `tablist`; the tab order | no × buttons |
-| G1 | `web-components/dock/src/mp-dock-manager.spec.ts` | 3: the × closes that pane only; Delete closes and moves the focus; middle click | no ×; no `panesClosed` |
-| G1 | `ui-core/dock/src/core/layout-tree.spec.ts` | 1: the neighbour becomes active | `'a'` instead of `'c'` |
-| G2 | `web-components/dock/src/mp-dock-manager.spec.ts` | 2: a caption press; the same with `movable: false` | no `paneActivated` |
+| G1 | `web-components/dock/src/mp-dock-manager.spec.ts` | 6: the × closes that pane only; Delete closes and moves the focus; middle click; Delete on a tool tab; back to the last used tab; the order of the two events | no ×; no `panesClosed`; no `recent` |
+| G1 | `ui-core/dock/src/core/layout-tree.spec.ts` | 3: the last used tab; a remembered tab that is gone; the neighbour without a history | the first tab, `'a'` |
+| G2 | `web-components/dock/src/mp-dock-manager.spec.ts` | 5: a caption press; the same with `movable: false`; Enter; Space; a floating window's title | no `paneActivated` |
 | G3 | `ui-core/sortable/src/engine/sortable-list.spec.ts` | 1: one event after 500 ms | no event |
 | G3 | `web-components/dock/src/mp-dock-manager.spec.ts` | 1: the dock brings the pane forward | no marker on the tab |
-| G4 | `ui-core/button-bar/src/button-bar.core.spec.ts` | 4: Delete; Backspace; the focus; a held key | no change reported |
+| G4 | `ui-core/button-bar/src/button-bar.core.spec.ts` | 6: Delete; Backspace; the focus; a held key; a group with buttons asks; an empty group goes | no change reported; no question |
 | G5 | `web-components/button-bar/src/mp-button-bar.spec.ts` (new) | 1: the note in the option's name | `'Copy'` instead of `'Copy In Draw'` |
 | G6 | `web-components/button-bar/src/mp-button-bar.spec.ts` (new) | 1: the icon in the ghost, without ids or markers | no icon in the ghost |
+| G8 | `web-components/dock/src/mp-dock-manager.spec.ts` | 4: back over the stacks and forward; `historyChange`; a closed pane is skipped; a switch by the app | no `goBack`; no `historyChange` |
 
-Two more are green already and must stay green: Delete on a group's name does nothing, and a hold target hears nothing
-when the drag moves on, ends or is cancelled.
+One more is green already and must stay green: a hold target hears nothing when the drag moves on, ends or is
+cancelled.
 
 **Still to write (plan M1):**
-- Unit: Enter and Space on a caption; Delete in move mode and during a keyboard move; `disabled` before hydration; the
-  focus when a stack's last pane closes; the ghost without the option.
-- e2e, in the three demos: a hold over a background tab, from a third window and from the same window; the same by
-  touch in Chromium; a tab reordered in its strip; the ghost's content fits its box; a caption drag reports nothing; an auto-sized window after a
-  reconcile is fully visible, in the first frame too; axe on the dock page with × buttons.
+- Unit:
+  - Delete in move mode and during a keyboard move; `disabled` before hydration; the focus when a stack's last pane
+    closes; `recent` through a clone, a normalize and a reconcile; the ghost without the option;
+  - the trail: one step for a walk with the arrow keys, 50 steps at most, and the focus.
+- e2e, in the three demos:
+  - a hold over a background tab, from a third window and from the same window, and by touch in Chromium;
+  - a tab reordered in its strip; a caption drag that reports nothing;
+  - the ghost's content fits its box;
+  - an auto-sized window after a reconcile is fully visible, in the first frame too;
+  - axe on the dock page with × buttons.
 
 G7 has no red unit test: jsdom has no layout, and the layout data doesn't change.
 
 ## 9. Demos and documentation
 
 - **Dock page (all three demos):** closable documents with their ×, one with `closable: false`, and Delete and middle
-  click in the keymap.
+  click in the keymap. Back and Forward buttons above the dock, disabled by `historyChange`.
 - **Button bar page:** two connected bars in tabs of one window and a third beside them; `note` in the catalog; Delete
   in the keymap.
-- **READMEs:** `dock` (the ×, the keys, `paneActivated`, auto-sized windows after a reconcile), `button-bar` (`note`,
-  the keys, `instructions`), `sortable` (`ghost`, the hold event), `drag` (the two names).
+- **READMEs:** `dock` (the ×, the keys, `paneActivated` and `panesClosed` together, `recent`, Back and Forward,
+  auto-sized windows after a reconcile), `button-bar` (`note`, the keys, `instructions`), `sortable` (`ghost`, the hold
+  event), `drag` (the two names).
 - **`dock-toolbars-tool-windows-474.md`:** D7 and Q3 get a line that points here.
 
 ## 10. After the release (MintPlayer.Spark)
 
-Mercator can drop its `click` listener for captions and its "close" menu entry if it wants to, set `note`, and remove
-`inside()` after checking one auto-sized window on a smaller screen. That is work in that repository, not in this pull
-request.
+Work in that repository, not in this pull request.
+
+**Needed with the update,** because the × appears by itself:
+- With two or more layouts open, each layout's tab gets a ×, model space included: `sketchPaneOptions` sets no
+  `closable` for them (`sketch-panes.ts:40`). Mercator either handles a closed layout, or sets `closable: false`.
+- `paneActivated` covers a closed tab in a stack. Two layouts side by side need `panesClosed`, which only looks at the
+  Customize window today.
+
+**Possible after it:**
+- `stackOf` in `sketch-panes.ts` builds stacks from pane names alone, so `recent` is lost there. Copying the field keeps
+  the last used tab.
+- Remove `inside()` in `tool-windows.ts`, after someone has looked at an auto-sized window on a smaller screen.
+- Set `note`, and add Back and Forward buttons.
