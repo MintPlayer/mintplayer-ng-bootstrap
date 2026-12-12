@@ -60,6 +60,33 @@ const TOOLS: ButtonBarCommand[] = [
 ];
 const TOOL_WINDOW: ButtonBarGroup[] = [{ label: 'Drawing', buttons: TOOLS.map((tool) => ({ command: tool.id })) }];
 
+/** A tool window with several groups, stacked. */
+const MODIFY: ButtonBarCommand[] = [
+  { id: 'copy', label: 'Copy', icon: '⎘' },
+  { id: 'offset', label: 'Offset', icon: '⫽' },
+  { id: 'array', label: 'Array', icon: '⠿' },
+  { id: 'stretch', label: 'Stretch', icon: '⇔' },
+  { id: 'extend', label: 'Extend', icon: '⇥' },
+  { id: 'fillet', label: 'Fillet', icon: '⌒' },
+  { id: 'chamfer', label: 'Chamfer', icon: '◺' },
+  { id: 'break', label: 'Break', icon: '⌿' },
+  { id: 'join', label: 'Join', icon: '⋈' },
+  { id: 'explode', label: 'Explode', icon: '✳' },
+  { id: 'erase', label: 'Erase', icon: '⌫', title: 'Erase (Delete)' },
+];
+const VIEW: ButtonBarCommand[] = [
+  { id: 'zoom-in', label: 'Zoom in', icon: '⊕', title: 'Zoom in (+)' },
+  { id: 'zoom-out', label: 'Zoom out', icon: '⊖', title: 'Zoom out (-)' },
+  { id: 'zoom-fit', label: 'Zoom to fit', icon: '⛶' },
+  { id: 'pan', label: 'Pan', icon: '✢' },
+];
+const STACKED_TOOLS = [...MODIFY, ...TOOLS, ...VIEW];
+const STACKED_WINDOW: ButtonBarGroup[] = [
+  { label: 'Modify', buttons: MODIFY.map((tool) => ({ command: tool.id })) },
+  ...TOOL_WINDOW,
+  { label: 'View', buttons: VIEW.map((tool) => ({ command: tool.id })) },
+];
+
 @Component({
   selector: 'demo-button-bar',
   templateUrl: './button-bar.component.html',
@@ -84,6 +111,8 @@ export class ButtonBarComponent {
   readonly mode = signal<ButtonBarMode>('use');
   protected readonly tools = TOOLS;
   protected readonly toolWindow = TOOL_WINDOW;
+  protected readonly stackedTools = STACKED_TOOLS;
+  protected readonly stackedWindow = STACKED_WINDOW;
   readonly lastCommand = signal<string | null>(null);
 
   run(click: ButtonBarClick): void {

@@ -44,6 +44,8 @@ export interface ButtonBarInputs {
   orientation: 'horizontal' | 'vertical';
   /** Wrap instead of moving what does not fit into "More". */
   wrap: boolean;
+  /** Wrap, with each group on a line of its own and a rule between them. A vertical bar's groups are stacked already: it only wraps. */
+  stack: boolean;
   /** Bars with the same key exchange groups and buttons, and offer each other's groups in "Move to". */
   connect: string | null;
   /** Do the groups differ from the consumer's preset, which the bar does not know? "Reset" asks first while they do (Q19). */
@@ -217,12 +219,15 @@ export function filterCommands(commands: readonly ButtonBarCommand[], filter: st
   });
 }
 
+/** Does the bar take more lines, rather than moving what does not fit into "More"? */
+export const wraps = (inputs: ButtonBarInputs): boolean => inputs.wrap || inputs.stack;
+
 const classes = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
 
 export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState, id: string, hydrated: boolean, label: string | null): ButtonBarView {
   const m = buttonBarMessages(inputs.messages);
   const customize = hydrated && state.mode === 'customize';
-  const measuring = hydrated && !customize && !inputs.wrap;
+  const measuring = hydrated && !customize && !wraps(inputs);
   const vertical = inputs.orientation === 'vertical';
   const commands = new Map(inputs.commands.map((command) => [command.id, command]));
   const overflow = new Set(measuring ? state.overflow : []);
@@ -409,7 +414,13 @@ export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState,
   return {
     root: {
       // Before hydration a bar that will have "More" shows one clipped row, the height it keeps (Q20).
-      class: classes('button-bar', customize && 'button-bar-customize', vertical && 'button-bar-vertical', (inputs.wrap || state.mode === 'customize') && 'button-bar-wrap'),
+      class: classes(
+        'button-bar',
+        customize && 'button-bar-customize',
+        vertical && 'button-bar-vertical',
+        (wraps(inputs) || state.mode === 'customize') && 'button-bar-wrap',
+        inputs.stack && !vertical && 'button-bar-stack',
+      ),
       role: hydrated ? 'toolbar' : null,
       'aria-label': label,
       'aria-orientation': hydrated && vertical ? 'vertical' : null,

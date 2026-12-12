@@ -41,6 +41,7 @@ are rebuilt from storage on every change.
 | `display` | `'icon-text'` | `icon`, `text` or `icon-text`. |
 | `orientation` | `'horizontal'` | `horizontal` or `vertical` (a side tray of the dock). |
 | `wrap` | `false` | Take more lines instead of moving buttons into More (below). |
+| `stack` | `false` | Wrap, with each group on a line of its own and a rule between them (below). |
 | `connect` | this bar | Bars with the same key exchange groups and buttons. |
 | `changed` | `true` | Do the groups differ from your preset? "Reset" asks first while they do. |
 | `trackBy` | identity | A key per group or button. |
@@ -57,10 +58,30 @@ The icon is a slot (`iconTemplate`) given the command; without one, `icon` shows
 
 With `wrap` the groups take as many lines as they need. A group wider than the bar wraps its own buttons too,
 so a narrow tool window shows one large group as a grid; give the buttons icons of one size and they line up in
-columns. The buttons stay joined, and only the outer corners of the whole block are round. A vertical bar wraps
-a group taller than itself into columns; when it holds several groups, give the box around it a width, because
-only Chromium makes such a box as wide as all the columns. Customize mode always wraps; there a vertical group
-stays one column.
+columns. The buttons stay joined, and only the outer corners of the whole block are round. Every line starts at
+the bar's edge: a separator shows only between groups beside each other.
+
+With `stack` each group gets a line of its own, also when two would fit beside each other, with a horizontal rule
+between them. It wraps by itself, so `wrap` is not needed. The groups of a vertical bar are stacked already; there
+`stack` does what `wrap` does.
+
+A vertical bar wraps a group taller than itself into columns; when it holds several groups, give the box around it
+a width, because only Chromium makes such a box as wide as all the columns. Customize mode always wraps; there a
+vertical group stays one column.
+
+## Sizes
+
+Custom properties, set on the bar or on any element around it:
+
+| Property | Default | |
+|---|---|---|
+| `--mp-button-bar-btn-padding-x` | Bootstrap's | The buttons' padding left and right. Bootstrap's `--bs-btn-padding-x` has no effect from the bar, because every `.btn` sets it itself. |
+| `--mp-button-bar-btn-padding-y` | Bootstrap's | The same, top and bottom. |
+| `--mp-button-bar-gap` | `0.25rem` | The space between groups. |
+| `--mp-button-bar-separator-space` | `0.125rem` | Extra space on each side of a separator. |
+
+Give them a length (`0px`, not `0`). More counts with the same padding. With `--mp-button-bar-btn-padding-x: 0.375rem`,
+six 20px icons fit on a line of 202px.
 
 ## Customize mode
 

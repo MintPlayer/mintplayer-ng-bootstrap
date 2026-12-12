@@ -26,6 +26,7 @@ const inputs = (o: Partial<ButtonBarInputs> = {}): ButtonBarInputs => ({
   display: 'icon-text',
   orientation: 'horizontal',
   wrap: false,
+  stack: false,
   connect: null,
   changed: true,
   trackBy: null,
@@ -198,6 +199,36 @@ describe('button bar: a wrapping group over several lines (#484)', () => {
     await h.settle();
     expect(corners(h)).toEqual(['ss', 'es', '', '', 'se ee']);
     h.dispose();
+  });
+});
+
+describe('button bar: stacked groups (#484)', () => {
+  it('wraps without More, each group on its own line, with a rule between them', async () => {
+    const h = mount({ stack: true });
+    stripWidth = 70;
+    await h.settle();
+    expect(h.host.classList.contains('button-bar-wrap')).toBe(true);
+    expect(h.host.classList.contains('button-bar-stack')).toBe(true);
+    expect(h.q('[data-bb-action="more"]')).toBeNull();
+    expect(h.q('.button-bar-measure-wrapper')).toBeNull();
+    const groups = [...h.host.querySelectorAll('.button-bar-strip > .button-bar-group')];
+    expect(groups.map((group) => group.querySelectorAll('.button-bar-separator').length)).toEqual(groups.map((_, i) => (i === 0 ? 0 : 1)));
+    h.dispose();
+  });
+
+  it('marks the corners of its groups like a wrapping bar', async () => {
+    perLine = 2;
+    const h = mount({ stack: true });
+    await h.settle();
+    expect(h.q('.button-bar-lines')).not.toBeNull();
+    h.dispose();
+  });
+
+  it('is there before hydration, and only wraps a vertical bar, whose groups are stacked already', () => {
+    const server = (o: Partial<ButtonBarInputs>) => String(hostCore(buttonBarCore, inputs({ stack: true, ...o }), { hydrated: false, label: 'Editor' }).props().view.root['class']);
+    expect(server({})).toContain('button-bar-stack');
+    expect(server({ orientation: 'vertical' })).toContain('button-bar-wrap');
+    expect(server({ orientation: 'vertical' })).not.toContain('button-bar-stack');
   });
 });
 

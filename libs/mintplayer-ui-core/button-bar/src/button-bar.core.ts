@@ -17,6 +17,7 @@ import {
   filterCommands,
   INITIAL_STATE,
   positionKey,
+  wraps,
   type ButtonBarInputs,
   type ButtonBarLines,
   type ButtonBarMenuKind,
@@ -134,7 +135,7 @@ function attachButtonBar(api: Api): () => void {
   const measure = () => {
     const state = api.state();
     const inputs = api.inputs();
-    if (state.mode === 'customize' || inputs.wrap) {
+    if (state.mode === 'customize' || wraps(inputs)) {
       const lines = measureLines();
       if (state.overflow.length || lineKey(lines) !== lineKey(state.lines)) api.setState({ overflow: [], lines });
       return;

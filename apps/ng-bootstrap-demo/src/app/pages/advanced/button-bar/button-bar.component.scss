@@ -27,6 +27,12 @@
   height: 202px;
 }
 
+/* Six 20px icons on a line of 202px. */
+.button-bar-demo__tool-window--dense {
+  --mp-button-bar-btn-padding-x: 0.375rem;
+  --mp-button-bar-btn-padding-y: 0.25rem;
+}
+
 /* Icons of one size, so the buttons line up in columns. */
 .button-bar-demo__icon {
   display: inline-block;

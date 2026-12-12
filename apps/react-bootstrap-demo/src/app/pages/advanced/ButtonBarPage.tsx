@@ -59,6 +59,33 @@ const TOOLS: ButtonBarCommand[] = [
 ];
 const TOOL_WINDOW: ButtonBarGroup[] = [{ label: 'Drawing', buttons: TOOLS.map((tool) => ({ command: tool.id })) }];
 
+/** A tool window with several groups, stacked. */
+const MODIFY: ButtonBarCommand[] = [
+  { id: 'copy', label: 'Copy', icon: '⎘' },
+  { id: 'offset', label: 'Offset', icon: '⫽' },
+  { id: 'array', label: 'Array', icon: '⠿' },
+  { id: 'stretch', label: 'Stretch', icon: '⇔' },
+  { id: 'extend', label: 'Extend', icon: '⇥' },
+  { id: 'fillet', label: 'Fillet', icon: '⌒' },
+  { id: 'chamfer', label: 'Chamfer', icon: '◺' },
+  { id: 'break', label: 'Break', icon: '⌿' },
+  { id: 'join', label: 'Join', icon: '⋈' },
+  { id: 'explode', label: 'Explode', icon: '✳' },
+  { id: 'erase', label: 'Erase', icon: '⌫', title: 'Erase (Delete)' },
+];
+const VIEW: ButtonBarCommand[] = [
+  { id: 'zoom-in', label: 'Zoom in', icon: '⊕', title: 'Zoom in (+)' },
+  { id: 'zoom-out', label: 'Zoom out', icon: '⊖', title: 'Zoom out (-)' },
+  { id: 'zoom-fit', label: 'Zoom to fit', icon: '⛶' },
+  { id: 'pan', label: 'Pan', icon: '✢' },
+];
+const STACKED_TOOLS = [...MODIFY, ...TOOLS, ...VIEW];
+const STACKED_WINDOW: ButtonBarGroup[] = [
+  { label: 'Modify', buttons: MODIFY.map((tool) => ({ command: tool.id })) },
+  ...TOOL_WINDOW,
+  { label: 'View', buttons: VIEW.map((tool) => ({ command: tool.id })) },
+];
+
 type Toggle = 'bold' | 'italic' | 'underline';
 const isToggle = (id: string): id is Toggle => id === 'bold' || id === 'italic' || id === 'underline';
 
@@ -148,6 +175,7 @@ export function ButtonBarPage() {
       <section className="mt-4">
         <h2>Tool windows</h2>
         <p>With <code>wrap</code>, a group wider than the bar wraps its own buttons too, and a vertical bar wraps into columns. Point at a button for its tooltip.</p>
+        <p>With <code>stack</code>, each group gets a line of its own, with a rule between them. Smaller button padding, set from the bar, puts six buttons on a line.</p>
         <div className="button-bar-demo__tools">
           <div className="button-bar-demo__tool-window" data-testid="tool-window">
             <BsButtonBar
@@ -156,6 +184,17 @@ export function ButtonBarPage() {
               wrap
               commands={TOOLS}
               groups={TOOL_WINDOW}
+              onButtonClick={run}
+              iconTemplate={({ command }) => <span className="button-bar-demo__icon">{command.icon}</span>}
+            />
+          </div>
+          <div className="button-bar-demo__tool-window button-bar-demo__tool-window--dense" data-testid="tool-window-stacked">
+            <BsButtonBar
+              aria-label="Modify"
+              display="icon"
+              stack
+              commands={STACKED_TOOLS}
+              groups={STACKED_WINDOW}
               onButtonClick={run}
               iconTemplate={({ command }) => <span className="button-bar-demo__icon">{command.icon}</span>}
             />
@@ -229,6 +268,8 @@ export function ButtonBarPage() {
           <li><code>groups</code> places commands in the bar. A lower <code>priority</code> stays visible longer; buttons without one move into More first, from the end.</li>
           <li><code>display</code> is <code>icon</code>, <code>text</code> or <code>icon-text</code>, <code>variant</code> a Bootstrap button variant, and <code>orientation</code> horizontal or vertical.</li>
           <li><code>wrap</code> takes more lines instead of moving buttons into More. A group wider than the bar wraps its own buttons too; a vertical bar wraps into columns.</li>
+          <li><code>stack</code> wraps too, and puts each group on a line of its own with a rule between them. A vertical bar's groups are stacked already.</li>
+          <li>CSS: <code>--mp-button-bar-btn-padding-x</code> and <code>--mp-button-bar-btn-padding-y</code> set the buttons' padding, <code>--mp-button-bar-gap</code> the space between groups. Set them on the bar or on any element around it.</li>
           <li><code>connect</code>: bars with the same key exchange buttons and groups. "Move to…" lists the connected bars that are in customize mode too, so give them one <code>mode</code>. The keys skip a bar that is not displayed, such as one in a background tab; "Move to…" still lists it.</li>
           <li><code>changed</code> tells the bar whether its groups differ from your preset. Reset asks first, unless it is <code>false</code>.</li>
           <li><code>trackBy</code> gives each group and button a key. Without one they are matched by object identity.</li>

@@ -5,9 +5,22 @@
 // The sortable items' states and the drag preview, which the engine stamps with this scope.
 @use '../../../sortable/src/styles/sortable.scoped' with ($scope: button-bar);
 
+$gap: var(--mp-button-bar-gap, 0.25rem);
+$separator-space: var(--mp-button-bar-separator-space, 0.125rem);
+$line: var(--bs-border-width, 1px);
+
 .button-bar {
   display: block;
   min-width: 0;
+}
+
+// The buttons' padding, set from the bar (#484): Bootstrap's `.btn` sets its own variables, so a value for those
+// on the bar never reaches it. The measure copy has the same rule, so "More" counts with the same widths.
+.button-bar-buttons > .btn,
+.button-bar-more > .btn,
+.button-bar-measure > .btn-group > .btn {
+  padding-block: var(--mp-button-bar-btn-padding-y, var(--bs-btn-padding-y));
+  padding-inline: var(--mp-button-bar-btn-padding-x, var(--bs-btn-padding-x));
 }
 
 // ---- the strip ---------------------------------------------------------------
@@ -48,6 +61,73 @@
 .button-bar-wrap .button-bar-buttons > .btn {
   margin-inline: 0 calc(-1 * var(--bs-border-width, 1px));
   margin-block: 0 calc(-1 * var(--bs-border-width, 1px));
+}
+
+// A separator only separates groups beside each other (#484). Whether a group starts a line is not for a script
+// to say: without its separator the group is narrower, may fit the line above, and would jump back and forth. So
+// every group, the first too, keeps the same room before it, the strip is pulled back by that room, and what
+// falls outside the bar is clipped: the separators at the start of a line, and nothing else. The clip ends at the
+// separator, which leaves room for a focus ring.
+.button-bar-wrap:not(.button-bar-customize):not(.button-bar-stack) {
+  $lead: calc(#{$gap} + 2 * #{$separator-space} + #{$line});
+  $clip: calc(#{$separator-space} + #{$line});
+
+  > .button-bar-strip {
+    margin-inline-start: calc(-1 * #{$lead});
+    clip-path: inset(-100vmax -100vmax -100vmax #{$clip});
+  }
+
+  > .button-bar-strip:dir(rtl) {
+    clip-path: inset(-100vmax #{$clip} -100vmax -100vmax);
+  }
+
+  // The inline start of a vertical bar's group is its top (below), so this serves both.
+  .button-bar-group {
+    position: relative;
+    padding-inline-start: $lead;
+  }
+
+  .button-bar-separator {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: $separator-space;
+    margin: 0;
+  }
+
+  &.button-bar-vertical > .button-bar-strip {
+    margin-block-start: calc(-1 * #{$lead});
+    margin-inline-start: 0;
+    clip-path: inset($clip -100vmax -100vmax -100vmax);
+  }
+
+  &.button-bar-vertical .button-bar-separator {
+    inset-block: $separator-space auto;
+    inset-inline: 0;
+  }
+}
+
+// `stack`: each group on a line of its own, with a rule between them.
+.button-bar-stack .button-bar-group {
+  flex-basis: 100%;
+}
+
+.button-bar-stack:not(.button-bar-customize) {
+  .button-bar-group {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .button-bar-buttons {
+    max-inline-size: 100%;
+  }
+
+  .button-bar-separator {
+    inline-size: auto;
+    block-size: 0;
+    margin: $separator-space 0;
+    border-inline-start: 0;
+    border-block-start: $line solid var(--bs-border-color, #dee2e6);
+  }
 }
 
 // Over several lines only the outer corners are round; the core marks them, since it depends on where the
@@ -106,7 +186,8 @@
 .button-bar-vertical.button-bar-wrap:not(.button-bar-customize) {
   > .button-bar-strip {
     flex: none;
-    block-size: 100%;
+    // As tall as the bar, and the room before the first group, which is outside it (above).
+    block-size: calc(100% + #{$gap} + 2 * #{$separator-space} + #{$line});
   }
 
   .button-bar-group {

@@ -26,6 +26,7 @@ export default {
           display: { default: "'icon-text'", kind: 'string', doc: '`icon`, `text` or `icon-text`. The label is the accessible name either way.' },
           orientation: { default: "'horizontal'", kind: 'string', doc: '`horizontal` or `vertical`.' },
           wrap: { default: 'false', doc: 'Wrap onto more lines instead of moving buttons into "More".' },
+          stack: { default: 'false', doc: 'Wrap, with each group on a line of its own and a rule between them. A vertical bar only wraps.' },
           connect: { default: 'null', kind: 'string', doc: 'Bars with the same key exchange groups and buttons; default this bar alone.' },
           changed: { default: 'true', kind: 'boolean', doc: 'Do the groups differ from your preset? "Reset" asks first while they do; pass `false` when they do not.' },
           trackBy: { default: 'null', kind: false, doc: "A key per group or placement, like Angular's `@for` track; default object identity." },

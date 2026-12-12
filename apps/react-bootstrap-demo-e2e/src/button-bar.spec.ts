@@ -92,6 +92,28 @@ test.describe('button bar (#483)', () => {
     await expect(button(wrapped, 'More')).toHaveCount(0);
     await expect(button(wrapped, 'New')).toBeVisible();
     await expect(button(wrapped, 'Underline')).toBeVisible();
+
+    // Every line starts at the bar's own edge, whether or not a new group starts there.
+    const lines = () =>
+      wrapped.evaluate((element) => {
+        const edge = element.getBoundingClientRect().left;
+        const byTop = new Map<number, number>();
+        [...element.querySelectorAll('button')].map((b) => b.getBoundingClientRect()).map((box) => byTop.set(Math.round(box.top), Math.min(byTop.get(Math.round(box.top)) ?? Infinity, box.left - edge)));
+        return [...byTop.values()].map((left) => Math.abs(Math.round(left * 10) / 10));
+      });
+    await expect.poll(async () => (await lines()).length).toBeGreaterThan(1);
+    expect([...new Set(await lines())]).toEqual([0]);
+  });
+
+  test('the padding set on the bar reaches its buttons and the counting of More', async ({ page }) => {
+    await page.setViewportSize({ width: 560, height: 900 });
+    const formatting = bar(page, 'Formatting');
+    await expect(button(formatting, 'More')).toBeVisible();
+    const before = await formatting.getByRole('button').count();
+    await formatting.evaluate((element) => element.style.setProperty('--mp-button-bar-btn-padding-x', '0.125rem'));
+    await expect.poll(() => formatting.getByRole('button').count()).toBeGreaterThan(before);
+    const [inner, last] = [(await formatting.boundingBox())!, (await formatting.getByRole('button').last().boundingBox())!];
+    expect(last.x + last.width).toBeLessThanOrEqual(inner.x + inner.width + 0.5);
   });
 
   /** Every button's box within `of`, in whole pixels, and its outer corners that are round. */
@@ -135,6 +157,25 @@ test.describe('button bar (#483)', () => {
     await button(bar(page, 'Drawing'), 'Rectangle').focus();
     await page.keyboard.press('ArrowRight');
     await expect(button(bar(page, 'Drawing'), 'Circle')).toBeFocused();
+  });
+
+  test('stacked groups each start a line at the same edge, six buttons on each', async ({ page }) => {
+    const box = page.getByTestId('tool-window-stacked');
+    const modify = bar(page, 'Modify');
+    await expect(modify.getByRole('button')).toHaveCount(31);
+    await expect(button(modify, 'More')).toHaveCount(0);
+    // Four round corners for each of the three groups.
+    await expect.poll(async () => (await layout(box)).corners.length).toBe(12);
+    const { outside, lefts, tops } = await layout(box);
+    expect(outside).toEqual([]);
+    expect(lefts).toHaveLength(6);
+    expect(lefts[0]).toBe(0);
+    // Groups of 11, 16 and 4 buttons: two, three and one lines.
+    expect(tops).toHaveLength(6);
+
+    // The rules between them take the width of the bar.
+    const rules = await modify.locator('.button-bar-separator').evaluateAll((all) => all.map((rule) => Math.round(rule.getBoundingClientRect().width)));
+    expect(rules).toEqual([202, 202]);
   });
 
   test('a vertical group taller than the bar wraps into columns', async ({ page }) => {

@@ -16,6 +16,7 @@ const INPUTS: ButtonBarInputs = {
   display: 'icon-text',
   orientation: 'horizontal',
   wrap: false,
+  stack: false,
   connect: null,
   changed: true,
   trackBy: null,

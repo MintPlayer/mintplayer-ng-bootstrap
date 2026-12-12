@@ -33,9 +33,15 @@
 
 <h2 class="mt-4">Tool windows</h2>
 <p>With <code>wrap</code>, a group wider than the bar wraps its own buttons too, and a vertical bar wraps into columns. Point at a button for its tooltip.</p>
+<p>With <code>stack</code>, each group gets a line of its own, with a rule between them. Smaller button padding, set from the bar, puts six buttons on a line.</p>
 <div class="button-bar-demo__tools">
   <div class="button-bar-demo__tool-window" data-testid="tool-window">
     <bs-button-bar aria-label="Drawing" display="icon" wrap [commands]="tools" [groups]="toolWindow" (buttonClick)="run($event)">
+      <span *bsButtonBarIconTemplate="let command" class="button-bar-demo__icon">{{ command.icon }}</span>
+    </bs-button-bar>
+  </div>
+  <div class="button-bar-demo__tool-window button-bar-demo__tool-window--dense" data-testid="tool-window-stacked">
+    <bs-button-bar aria-label="Modify" display="icon" stack [commands]="stackedTools" [groups]="stackedWindow" (buttonClick)="run($event)">
       <span *bsButtonBarIconTemplate="let command" class="button-bar-demo__icon">{{ command.icon }}</span>
     </bs-button-bar>
   </div>
@@ -73,6 +79,8 @@
   <li><code>groups</code> places commands in the bar. A lower <code>priority</code> stays visible longer; buttons without one move into More first, from the end.</li>
   <li><code>display</code> is <code>icon</code>, <code>text</code> or <code>icon-text</code>, <code>variant</code> a Bootstrap button variant, and <code>orientation</code> horizontal or vertical.</li>
   <li><code>wrap</code> takes more lines instead of moving buttons into More. A group wider than the bar wraps its own buttons too; a vertical bar wraps into columns.</li>
+  <li><code>stack</code> wraps too, and puts each group on a line of its own with a rule between them. A vertical bar's groups are stacked already.</li>
+  <li>CSS: <code>--mp-button-bar-btn-padding-x</code> and <code>--mp-button-bar-btn-padding-y</code> set the buttons' padding, <code>--mp-button-bar-gap</code> the space between groups. Set them on the bar or on any element around it.</li>
   <li><code>connect</code>: bars with the same key exchange buttons and groups. "Move to…" lists the connected bars that are in customize mode too, so give them one <code>mode</code>. The keys skip a bar that is not displayed, such as one in a background tab; "Move to…" still lists it.</li>
   <li><code>changed</code> tells the bar whether its groups differ from your preset. Reset asks first, unless it is <code>false</code>.</li>
   <li><code>trackBy</code> gives each group and button a key. Without one they are matched by object identity.</li>

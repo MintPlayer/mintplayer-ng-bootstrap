@@ -291,7 +291,8 @@ the PRD's history; §8 records why each changed.
   - `label` is always the accessible name, also when only the icon shows. `pressed` set makes a toggle.
   - `title` is the tooltip, in the bar and in More. Without one, an icon-only button shows its label.
 - **Inputs:** `commands`, `groups`, `mode` (two-way, `use` or `customize`), `variant` (default
-  `outline-secondary`), `display` (`icon`, `text`, `icon-text`), `orientation`, `wrap`, `connect`, `changed` (D7),
+  `outline-secondary`), `display` (`icon`, `text`, `icon-text`), `orientation`, `wrap`, `stack`,
+  `connect`, `changed` (D7),
   `trackBy`, `messages` (`DEFAULT_BUTTON_BAR_MESSAGES`). The toolbar's name is the consumer's `aria-label` on the bar.
 - **Slot:** `iconTemplate` (`{ command }`); without it `icon` shows as text.
 - **Outputs:** `buttonClick` (`{ command, button, group }`) and `customizeChange` (D7). `mode` is its own
@@ -312,6 +313,14 @@ the PRD's history; §8 records why each changed.
   a `menuitemcheckbox` with `aria-checked`, and activating it keeps the menu open (Q6). The panel is kept
   after its first open (#465).
 - **The `dropdown-menu` change:** an authored `menuitemcheckbox` or `menuitemradio` keeps its role.
+- **The buttons' padding** is a custom property of the bar, `--mp-button-bar-btn-padding-x` and `-y`, because
+  Bootstrap's `.btn` sets `--bs-btn-padding-x` itself. The default is Bootstrap's, and the measure copy follows it.
+- **`stack`:** wraps, and puts each group on a line of its own with a horizontal rule between them. A vertical bar's
+  groups are stacked already, so there it only wraps.
+- **Lines start at the bar's edge.** A separator only separates groups beside each other. No script decides this: a
+  group without its separator is narrower, could fit the line above, and would jump back and forth. Every group
+  keeps the same room before it, the strip is pulled back by that room, and the separators at the start of a line
+  are clipped. It therefore holds in the server render too.
 - **`wrap`:** no menu. The groups wrap, and a group wider than the bar wraps its own buttons too, so a narrow
   tool window shows one group as a grid; a vertical bar wraps a group taller than itself into columns. The
   wrapping is CSS. The core measures only where a group's lines break, because the four outer corners of the
@@ -622,6 +631,7 @@ The tests were written with each milestone (plan M1), and the e2e after the demo
   - a keyboard move and its announcement, a chord with nowhere to go, pick-up mode, and the key hint;
   - the bar at 390px, its "More" menu, and focus moving to More;
   - a group wider than its bar, and a vertical group taller than its bar: every button inside, lined up;
+  - stacked groups and wrapped lines, all starting at the bar's edge, and the padding set from the bar;
   - the keys skipping a bar that is not displayed, and "Move to…" into it;
   - customize mode: add a command, add a group and move it to the other bar, rename, remove, "Move to…", Reset,
     and where focus goes after each;
