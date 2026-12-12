@@ -325,6 +325,10 @@ button.dock-floating__title {
   touch-action: none;
 }
 
+button.dock-floating__title[data-movable='false'] {
+  cursor: default;
+}
+
 button.dock-floating__title:focus-visible {
   outline: 2px solid var(--bs-primary);
   outline-offset: 1px;
@@ -696,7 +700,8 @@ button.dock-floating__title:focus-visible {
   -webkit-user-select: none;
 }
 
-.dock-caption__title:disabled {
+.dock-caption__title:disabled,
+.dock-caption__title[data-movable='false'] {
   cursor: default;
 }
 

@@ -369,6 +369,33 @@ describe('closing a document from its tab (#487)', () => {
   });
 });
 
+describe('closing from the keyboard: what it leaves alone (#487)', () => {
+  it('closes nothing with Delete in move mode, with a modifier, or while the key is held', async () => {
+    await mount();
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    const press = (init: KeyboardEventInit) =>
+      tab('explorer').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true, ...init }));
+    tab('explorer').focus();
+    press({ ctrlKey: true });
+    press({ shiftKey: true });
+    press({ repeat: true });
+    key(tab('explorer'), 'm');
+    await settle();
+    key(tab('explorer'), 'Delete');
+    await settle();
+    expect(closed).toEqual([]);
+  });
+
+  it('moves the focus to another stack when the last tab of its own closes', async () => {
+    await mount();
+    tab('editor').focus();
+    key(tab('editor'), 'Delete');
+    await settle();
+    expect(tab('editor')).toBeNull();
+    expect(document.activeElement).toBe(tab('explorer'));
+  });
+});
+
 describe('a press on a caption (#486)', () => {
   const TOOLS: DockLayout = {
     root: {
@@ -416,6 +443,27 @@ describe('a caption from the keyboard, and as a window (#486)', () => {
     const activated = record<DockPaneActivatedEventDetail>('paneactivated');
     floating()[0].querySelector<HTMLElement>('.dock-floating__title')!.click();
     await settle();
+    expect(activated.map((d) => d.pane)).toEqual(['draw']);
+  });
+});
+
+describe('dragging a window by its title (#486)', () => {
+  it('reports nothing, though the same click follows as after a press', async () => {
+    await mount({ root: { kind: 'stack', panes: ['editor'] }, floating: [{ bounds: { left: 10, top: 10, width: 200, height: 200 }, root: { kind: 'stack', panes: ['draw'] } }] });
+    const activated = record<DockPaneActivatedEventDetail>('paneactivated');
+    const chrome = floating()[0].querySelector<HTMLElement>('.dock-floating__chrome')!;
+    const gesture = async (travel: number) => {
+      const at = (type: string, x: number) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', button: 0, clientX: x, clientY: 20, bubbles: true, cancelable: true });
+      chrome.querySelector('.dock-floating__title')!.dispatchEvent(at('pointerdown', 20));
+      if (travel > 0) window.dispatchEvent(at('pointermove', 20 + travel));
+      window.dispatchEvent(at('pointerup', 20 + travel));
+      // The window drag has captured the pointer, so the click lands on the chrome (S5b).
+      chrome.click();
+      await settle();
+    };
+    await gesture(60);
+    expect(activated).toEqual([]);
+    await gesture(0);
     expect(activated.map((d) => d.pane)).toEqual(['draw']);
   });
 });
@@ -481,6 +529,31 @@ describe('back and forward through the panes (#487, the trail)', () => {
     await go('goBack');
     expect(tab('search')).toBeNull();
     expect(front()[0]).toBe('explorer');
+  });
+
+  it('counts a walk along the tabs with the arrow keys as one step, to the tab where it stops', async () => {
+    await mount(structuredClone(WIDE));
+    tab('explorer').focus();
+    key(tab('explorer'), 'ArrowRight');
+    await settle();
+    key(tab('search'), 'ArrowRight');
+    await settle();
+    expect(front()[0]).toBe('output');
+    await go('goBack');
+    expect(front()[0]).toBe('explorer');
+  });
+
+  it("takes the focus out of the pane it covers, and leaves it on the app's own button", async () => {
+    await mount(structuredClone(WIDE));
+    await visit('search');
+    content('search').focus();
+    await go('goBack');
+    expect(document.activeElement).toBe(tab('explorer'));
+    const button = document.body.appendChild(document.createElement('button'));
+    button.focus();
+    await go('goForward');
+    expect(front()[0]).toBe('search');
+    expect(document.activeElement).toBe(button);
   });
 
   it('counts a pane the app brings forward, and not a layout that changes several stacks', async () => {

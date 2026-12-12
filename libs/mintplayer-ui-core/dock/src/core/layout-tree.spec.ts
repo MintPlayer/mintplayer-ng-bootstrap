@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DockLayoutNode, DockSplitNode, DockStackNode } from '../dock-layout';
 import {
+  activateStackPane,
   cloneLayoutNode,
   collectPaneNames,
   countPanesInTree,
@@ -452,6 +453,15 @@ describe('removePaneFromStack', () => {
     const s: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c'], activePane: 'b', recent: ['b', 'gone', 'c'] };
     removePaneFromStack(s, 'b');
     expect(s.activePane).toBe('c');
+  });
+
+  it('starts remembering at the first switch, and takes an active pane the app wrote as the newest', () => {
+    const s: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c'] };
+    activateStackPane(s, 'c');
+    expect(s).toEqual({ kind: 'stack', panes: ['a', 'b', 'c'], activePane: 'c', recent: ['c', 'a'] });
+    s.activePane = 'b';
+    activateStackPane(s, 'a');
+    expect(s.recent).toEqual(['a', 'b', 'c']);
   });
 
   // Without a history (an older saved layout, one an app built): its place in the strip decides.

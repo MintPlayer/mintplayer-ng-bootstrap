@@ -34,14 +34,14 @@ export function dockOpenPanes(layout: DockLayoutLike): string[] {
   return [...new Set(dockPaneNames(toDockSnapshot(layout)))];
 }
 
-/** The pane in front in every stack, docked and floating. */
-export function dockFrontPanes(layout: DockLayoutLike): string[] {
+/** The pane in front in every stack, docked and floating. With `panes`, a floating toolbar's is left out. */
+export function dockFrontPanes(layout: DockLayoutLike, panes?: DockPanesOptions | null): string[] {
   const snapshot = toDockSnapshot(layout);
   const front: string[] = [];
   const read = (node: DockLayoutNode | null) =>
     forEachStack(node, (stack) => {
       const pane = stack.panes.includes(stack.activePane ?? '') ? stack.activePane : stack.panes[0];
-      if (pane !== undefined) front.push(pane);
+      if (pane !== undefined && dockPaneKind(panes, pane) !== 'toolbar') front.push(pane);
     });
   read(snapshot.root);
   snapshot.floating.forEach((window) => read(window.root));

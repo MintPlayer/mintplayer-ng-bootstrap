@@ -645,7 +645,7 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
     });
   }
   const closeLabel = dockLabel(o.labels.close, { titles: activeTitle });
-  const moveLabel = dockLabel(o.labels.movePane, { title: activeTitle });
+  const movable = dockPaneAllows(o.panes, active, 'movable');
   const caption: DockCaptionView | null =
     tool && !windowChrome
       ? {
@@ -653,10 +653,12 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
           title: {
             type: 'button',
             class: 'dock-caption__title',
-            'aria-label': moveLabel,
+            // A pane that stays put is named by its title: the press only says which pane (#486).
+            'aria-label': movable ? dockLabel(o.labels.movePane, { title: activeTitle }) : null,
             title: activeTitle,
             'data-pane': active,
-            disabled: live && dockPaneAllows(o.panes, active, 'movable') ? null : true,
+            'data-movable': movable ? null : 'false',
+            disabled: live ? null : true,
           },
           titleText: activeTitle,
           close: dockPaneAllows(o.panes, active, 'closable')
@@ -728,7 +730,7 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
   const tool = !!toolStack;
   const title = floatingTitle(window, o.panes, o.labels);
   const activeTool = toolStack ? activeOf(toolStack) : null;
-  const moveLabel = activeTool ? dockLabel(o.labels.movePane, { title }) : null;
+  const movable = !!activeTool && dockPaneAllows(o.panes, activeTool, 'movable');
   const closing = floatingClosesPanes(window, o.panes);
   const closable = closing.length > 0 && closing.every((pane) => dockPaneAllows(o.panes, pane, 'closable'));
   const closeLabel = dockLabel(o.labels.close, { titles: dockList(closing.map((pane) => dockPaneTitle(o.panes, pane)), o.locale) });
@@ -765,9 +767,10 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
           class: 'dock-floating__title',
           id: titleId,
           title,
-          'aria-label': moveLabel,
+          'aria-label': movable ? dockLabel(o.labels.movePane, { title }) : null,
           'data-pane': activeTool,
-          disabled: o.hydrated && dockPaneAllows(o.panes, activeTool, 'movable') ? null : true,
+          'data-movable': movable ? null : 'false',
+          disabled: o.hydrated ? null : true,
         }
       : { class: 'dock-floating__title', id: titleId, title },
     titleText: title,

@@ -134,6 +134,14 @@ describe('reconcileDockLayout', () => {
     expect(dockOpenPanes(layout)).toEqual(['a']);
   });
 
+  it('keeps the order in which tabs were used, without the panes that are gone (#487)', () => {
+    const used: DockLayout = { root: { kind: 'stack', panes: ['a', 'b', 'c', 'd'], activePane: 'c', recent: ['c', 'a', 'd', 'b'] } };
+    expect(reconcileDockLayout(used, { panes: ['a', 'b', 'd'] }).layout.root).toMatchObject({ activePane: 'a', recent: ['a', 'd', 'b'] });
+    // What a saved layout holds may be anything.
+    const odd = { root: { kind: 'stack', panes: ['a', 'b'], activePane: 'b', recent: 'a' } };
+    expect(reconcileDockLayout(odd, { panes: ['a', 'b'] }).layout.root).toEqual({ kind: 'stack', panes: ['a', 'b'], activePane: 'b' });
+  });
+
   it('moves a toolbar the layout holds in a stack to a tray', () => {
     const { layout } = reconcileDockLayout({ root: stack('a', 't') }, { panes: ['a', 't'], paneOptions: { t: { kind: 'toolbar' } } });
     expect(layout.toolbars).toEqual({ top: [{ panes: ['t'] }] });

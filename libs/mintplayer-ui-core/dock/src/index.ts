@@ -48,6 +48,7 @@ export { dockScopedStyles } from './styles/dock.scoped.styles';
 export { dockCore, mergeDockLabels } from './dock.core';
 export type {
   DockEvents,
+  DockHistoryChangeEventDetail,
   DockInputs,
   DockLayoutInput,
   DockMethods,

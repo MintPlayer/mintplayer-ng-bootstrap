@@ -14,6 +14,7 @@ import type {
 } from './dock-layout';
 import {
   activateStackPane,
+  addTrailStep,
   clampBoundsToHost,
   cleanTrays,
   closeDockPanes,
@@ -32,6 +33,7 @@ import {
   dockPaneTitle,
   dockSplitConstraints,
   dropIntoTrays,
+  EMPTY_DOCK_TRAIL,
   findFirstPaneName,
   findInTrays,
   findStackContainingPane,
@@ -57,6 +59,7 @@ import {
   planIntersectionResize,
   removeFromTrays,
   removePaneFromStack,
+  replaceTrailStep,
   FLOATING_MINIMUM,
   resizeFloatingBounds,
   resizeTrackPair,
@@ -64,11 +67,13 @@ import {
   resolveSplitNode,
   snapToNearestTarget,
   toDockSnapshot,
+  trailTarget,
   trayDropAt,
   type DockBox,
   type DockEdges,
   type DockPath,
   type DockTrayDrop,
+  type DockTrail,
   type DockTrayGeometry,
   type DropZone,
   type FloatingResizeEdges,
@@ -138,14 +143,23 @@ export interface DockPanesClosedEventDetail {
   readonly panes: readonly string[];
 }
 
+/** Which of `goBack` and `goForward` leads somewhere now. Both start out false. */
+export interface DockHistoryChangeEventDetail {
+  readonly back: boolean;
+  readonly forward: boolean;
+}
+
 export interface DockEvents {
   layoutChange: DockLayoutSnapshot;
   paneActivated: DockPaneActivatedEventDetail;
   panesClosed: DockPanesClosedEventDetail;
+  historyChange: DockHistoryChangeEventDetail;
 }
 
 export interface DockMethods {
   captureLayout(): DockLayoutSnapshot;
+  goBack(): void;
+  goForward(): void;
 }
 
 type Api = CoreApi<DockInputs, DockState, DockEvents>;
@@ -156,6 +170,8 @@ interface Engine {
   adopt(input: DockLayoutInput): void;
   /** The pane options changed: intake reads them, so normalize again (#474 risk 2). */
   renormalize(): void;
+  /** One step back (`-1`) or forward along the panes the user was in (#487 D10). */
+  go(delta: -1 | 1): void;
 }
 
 const engines = new WeakMap<HTMLElement, Engine>();
@@ -523,6 +539,67 @@ function attachDock(api: Api): () => void {
   const cleanups = new Set<() => void>();
 
   const interacting = () => !!(drag || floatingDrag || floatingResize || corner || toolbarDrag);
+
+  /* ----- the pane the user is in, and the way back (#487 D10) ----- */
+
+  let trail: DockTrail = EMPTY_DOCK_TRAIL;
+  let ways: DockHistoryChangeEventDetail = { back: false, forward: false };
+  /** The last step was made with the arrow keys along the tabs: the next key moves it on. */
+  let walking = false;
+
+  const isOpen = (pane: string) => dockPaneNames(work).includes(pane);
+  const tellWays = () => {
+    const next = { back: trailTarget(trail, -1, isOpen) !== null, forward: trailTarget(trail, 1, isOpen) !== null };
+    if (next.back === ways.back && next.forward === ways.forward) return;
+    ways = next;
+    api.emit('historyChange', next);
+  };
+  const frontOf = (stack: DockStackNode) => (stack.panes.includes(stack.activePane ?? '') ? stack.activePane : stack.panes[0]) ?? null;
+
+  /** The user made `pane` the active one, where `from` was in front: a step, and the event. */
+  const reportActivated = (pane: string, from: string | null, walk = false) => {
+    trail = walk && walking ? replaceTrailStep(trail, pane) : addTrailStep(trail, pane, from);
+    walking = walk;
+    api.emit('paneActivated', { pane });
+    tellWays();
+  };
+
+  /**
+   * Put `pane` in front of its stack, and its window on top, without the user
+   * having pressed it. Focus in the pane it covers, or on that pane's tab,
+   * goes along to `pane`'s tab or caption.
+   */
+  const bringForward = (pane: string) => {
+    const stack = stackNodeOf(pane);
+    if (!stack) return;
+    const was = JSON.stringify(work);
+    const covered = frontOf(stack);
+    if (covered !== null && covered !== pane) {
+      const focused = doc.activeElement;
+      const onTab = focusKeyOf(focused)?.pane === covered;
+      if (onTab || hosts.get(covered)?.contains(focused)) focusKey = { cls: 'dock-tab', pane };
+      if (onTab) ownAll('.dock-tab[data-pane]').find((tab) => tab.dataset['pane'] === pane)?.focus();
+    }
+    activateStackPane(stack, pane);
+    const index = work.floating.findIndex((window) => collectPaneNames(window.root).includes(pane));
+    if (index >= 0) {
+      work.floating[index].activePane = pane;
+      promoteFloating(index);
+    }
+    if (JSON.stringify(work) !== was) commit();
+  };
+
+  const go = (delta: -1 | 1) => {
+    if (interacting()) return;
+    const at = trailTarget(trail, delta, isOpen);
+    if (at === null) return;
+    trail = { ...trail, at };
+    walking = false;
+    const pane = trail.steps[at];
+    bringForward(pane);
+    api.emit('paneActivated', { pane });
+    tellWays();
+  };
 
   /* ----- hit-testing ----- */
 
@@ -957,6 +1034,7 @@ function attachDock(api: Api): () => void {
     if (!state || state.pointerId !== event.pointerId) return;
     const box = floatingBox(state.index);
     if (!box) return;
+    windowMoved ||= Math.hypot(event.clientX - state.startX, event.clientY - state.startY) >= MOUSE_DRAG_THRESHOLD_PX;
     setFloatingBox(
       state.index,
       clampBoundsToHost({ ...box, left: state.startLeft + event.clientX - state.startX, top: state.startTop + event.clientY - state.startY }, hostSize()),
@@ -993,6 +1071,8 @@ function attachDock(api: Api): () => void {
       /* already released */
     }
     floatingDrag = null;
+    // After the click this release sends, so that a later one from a screen reader still counts.
+    setTimeout(() => (windowMoved = false), 0);
     hideDropIndicator();
     visual({ draggingFloating: null, floatingLive: null, edgeGuides: false });
     if (!cancelled && state.edge) dockWindowAtEdge(state.index, state.edge);
@@ -1111,7 +1191,7 @@ function attachDock(api: Api): () => void {
    */
   const closePanes = (names: readonly string[]) => {
     const open = new Set(dockPaneNames(work));
-    const front = new Set(dockFrontPanes(work));
+    const front = new Set(dockFrontPanes(work, paneOptions()));
     const mates = stackNodeOf(names[0])?.panes ?? [];
     work = closeDockPanes(work, names, paneOptions());
     const still = new Set(dockPaneNames(work));
@@ -1121,11 +1201,12 @@ function attachDock(api: Api): () => void {
     const mate = mates.find((pane) => still.has(pane));
     const heir = mate === undefined ? undefined : stackNodeOf(mate)?.activePane;
     if (focusFallback && heir) focusKey = { cls: 'dock-tab', pane: heir };
-    const forward = dockFrontPanes(work).filter((pane) => !front.has(pane));
+    const forward = dockFrontPanes(work, paneOptions()).filter((pane) => !front.has(pane));
     commit();
     announce(dockLabel(labels().closed, { titles: titles(closed) }));
     api.emit('panesClosed', { panes: closed });
-    forward.forEach((pane) => api.emit('paneActivated', { pane }));
+    forward.forEach((pane) => reportActivated(pane, closed[0]));
+    tellWays();
   };
 
   /** A window's ×: every pane in it, or the active one of a lone tool stack (#474 D2, D8). */
@@ -2031,12 +2112,13 @@ function attachDock(api: Api): () => void {
 
   /* ----- tabs ----- */
 
-  const activatePane = (path: DockPath, pane: string) => {
+  const activatePane = (path: DockPath, pane: string, walk = false) => {
     const location = resolveStackLocation(path);
     if (!location) return;
+    const from = frontOf(location.node);
     setActivePaneForLocation(location, pane);
     commit();
-    api.emit('paneActivated', { pane });
+    reportActivated(pane, from, walk);
   };
 
   const tabOrigin = (tab: HTMLElement): { pane: string; path: DockPath } | null => {
@@ -2069,7 +2151,7 @@ function attachDock(api: Api): () => void {
     if (!next || !pane) return;
     focusKey = { cls: 'dock-tab', pane };
     next.focus();
-    activatePane(origin.path, pane);
+    activatePane(origin.path, pane, true);
   };
 
   /* ----- keyboard move mode ----- */
@@ -2264,9 +2346,16 @@ function attachDock(api: Api): () => void {
    */
   let captionPress: string | null = null;
 
+  /**
+   * The window moved under the press that just ended. Its click still comes, on the chrome that has the
+   * pointer, and is no press on the caption (#486, measured in three browsers).
+   */
+  let windowMoved = false;
+
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target;
     captionPress = null;
+    windowMoved = false;
     if (closestOwn(target, '.dock-floating__close, .dock-caption__close, .dock-tab__close')) {
       // The chrome or caption would otherwise start a drag on the close button.
       event.stopPropagation();
@@ -2342,7 +2431,15 @@ function attachDock(api: Api): () => void {
     }
     const tab = closestOwn(event.target, '.dock-tab[data-pane]');
     const origin = tab ? tabOrigin(tab) : null;
-    if (origin) activatePane(origin.path, origin.pane);
+    if (origin) {
+      activatePane(origin.path, origin.pane);
+      return;
+    }
+    // A caption shows the pane that is in front already: the press is reported, and nothing changes (#486).
+    const caption =
+      closestOwn(event.target, '.dock-caption__title[data-pane]') ??
+      closestOwn(event.target, '.dock-floating__chrome')?.querySelector<HTMLElement>('.dock-floating__title[data-pane]');
+    if (caption && !windowMoved) reportActivated(caption.dataset['pane'] ?? '', null);
   };
 
   /** The tab a middle press may close (#487): any closable one, with a × of its own or not. */
@@ -2402,6 +2499,9 @@ function attachDock(api: Api): () => void {
     const origin = focusedPaneOrigin(target);
     if (origin && isMoveKey(event, !origin.tab)) {
       consume();
+      if (event.repeat) return;
+      // Enter and Space are the caption's press, so they report the pane as a click does (#486).
+      if (!origin.tab && event.key.toLowerCase() !== 'm') reportActivated(origin.pane, null);
       beginPaneMove(origin.pane, origin.path);
       return;
     }
@@ -2435,9 +2535,11 @@ function attachDock(api: Api): () => void {
 
   const onFocusIn = (event: FocusEvent) => {
     focusKey = focusKeyOf(event.target);
+    if (focusKey?.cls !== 'dock-tab') walking = false;
   };
   const onFocusOut = (event: FocusEvent) => {
     const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+    if (next && !root.contains(next)) walking = false;
     // Focus leaving the dock entirely cancels an armed move.
     if (paneMove && next && !root.contains(next)) {
       clearPaneMove();
@@ -2613,8 +2715,22 @@ function attachDock(api: Api): () => void {
     },
     splitResizing: () => scheduleIntersections(),
     // A consumer layout is adopted unless a gesture owns the layout right now.
-    adopt: (input) => replaceLayout(toDockSnapshot(input)),
-    renormalize: () => replaceLayout(work),
+    adopt: (input) => {
+      const before = dockFrontPanes(work, paneOptions());
+      if (!replaceLayout(toDockSnapshot(input))) return;
+      // One pane brought forward is a switch the app made for the user; several are another layout (#487 D10).
+      const after = dockFrontPanes(work, paneOptions());
+      const came = after.filter((pane) => !before.includes(pane));
+      if (came.length === 1) {
+        trail = addTrailStep(trail, came[0], before.find((pane) => !after.includes(pane)) ?? (before.length === 1 ? before[0] : null));
+        walking = false;
+      }
+      tellWays();
+    },
+    renormalize: () => {
+      if (replaceLayout(work)) tellWays();
+    },
+    go,
   });
 
   /**
@@ -2624,16 +2740,18 @@ function attachDock(api: Api): () => void {
    * element, so the MutationObserver never fires and nothing else would push
    * them into the splitters (#474 D1, gap 8). Not `afterRender` itself: the
    * new state is not rendered yet, so seating and the integrity check would
-   * read the old DOM (and, with `debugLayoutIntegrity`, throw).
+   * read the old DOM (and, with `debugLayoutIntegrity`, throw). Returns
+   * whether the layout changed.
    */
-  function replaceLayout(input: DockLayoutSnapshot) {
-    if (interacting()) return;
+  function replaceLayout(input: DockLayoutSnapshot): boolean {
+    if (interacting()) return false;
     const next = normalizeDockSnapshot(cloneDockSnapshot(input), paneOptions());
-    if (JSON.stringify(next) === JSON.stringify(work)) return;
+    if (JSON.stringify(next) === JSON.stringify(work)) return false;
     work = next;
     syncPaneHosts();
     api.setState({ layout: cloneDockSnapshot(work) });
     scheduleLayoutFrame();
+    return true;
   }
 
   syncPaneHosts();
@@ -2700,5 +2818,7 @@ export const dockCore = defineCore<DockInputs, DockState, { view: DockView }, Do
   },
   methods: {
     captureLayout: (api) => cloneDockSnapshot(api.state().layout),
+    goBack: (api) => engineOf(api)?.go(-1),
+    goForward: (api) => engineOf(api)?.go(1),
   },
 });

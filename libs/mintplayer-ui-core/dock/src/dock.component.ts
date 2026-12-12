@@ -30,13 +30,22 @@ export default {
         },
       },
       outputs: {
-        paneActivated: { type: 'DockPaneActivatedEventDetail', doc: 'A tab was activated.' },
+        paneActivated: {
+          type: 'DockPaneActivatedEventDetail',
+          doc: 'The user made this pane the active one: by its tab or caption, by closing the tab in front of it, or by going back or forward.',
+        },
         panesClosed: { type: 'DockPanesClosedEventDetail', doc: 'The user closed panes: every pane name one close removed.' },
+        historyChange: {
+          type: 'DockHistoryChangeEventDetail',
+          doc: 'Whether `goBack` and `goForward` lead somewhere changed. Both start out false.',
+        },
       },
       methods: {
         type: 'DockMethods',
         fields: {
           captureLayout: { doc: 'A copy of the current layout snapshot.' },
+          goBack: { doc: 'Back to the pane the user was in before, over all stacks; a closed one is passed over.' },
+          goForward: { doc: 'Forward again, after `goBack`.' },
         },
       },
     },
