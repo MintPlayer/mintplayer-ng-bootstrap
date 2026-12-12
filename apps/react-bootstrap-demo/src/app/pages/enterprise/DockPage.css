@@ -41,60 +41,27 @@
   flex-wrap: nowrap;
 }
 
-.cad-tool,
-.cad-command {
+.cad-tool {
   appearance: none;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
   border: 1px solid var(--bs-border-color);
   border-radius: 0.25rem;
   background: var(--bs-body-bg);
   color: var(--bs-body-color);
   font: inherit;
+  line-height: 1;
   cursor: pointer;
 }
 
-.cad-tool {
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  line-height: 1;
-}
-
-.cad-command {
-  flex: 0 0 auto;
-  padding: 0.125rem 0.5rem;
-  white-space: nowrap;
-}
-
-.cad-tool:hover,
-.cad-command:hover {
+.cad-tool:hover {
   background: var(--bs-secondary-bg);
 }
 
-.cad-tool:focus-visible,
-.cad-command:focus-visible {
+.cad-tool:focus-visible {
   outline: 2px solid var(--bs-primary);
   outline-offset: 1px;
-}
-
-.cad-toolbar {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.125rem 0.25rem;
-}
-
-/* In a side tray the commands stack, so the tray stays one button wide. */
-.cad-toolbar--vertical {
-  flex-direction: column;
-  padding: 0.25rem 0.125rem;
-}
-
-/* A shrunk toolbar fades out at its end: the rest scrolls into view. */
-.cad-toolbar--overflowing {
-  mask-image: linear-gradient(to right, #000 85%, transparent);
-}
-
-.cad-toolbar--vertical.cad-toolbar--overflowing {
-  mask-image: linear-gradient(to bottom, #000 85%, transparent);
 }
 
 .cad-status {

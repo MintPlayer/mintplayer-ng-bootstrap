@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- Spike S4 (#483): do Alt+Arrow and Alt+PageUp/PageDown reach the page, and does preventDefault keep the page
+     (Alt+Left/Right are Back/Forward on Windows and Linux)? Throwaway. window.prevent toggles preventDefault. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>S4 keys</title></head>
+<body>
+<div role="list" style="display:flex;gap:4px">
+  <button id="a">A</button><button id="b">B</button><button id="c">C</button>
+</div>
+<script>
+  window.prevent = true;
+  window.log = [];
+  document.addEventListener('keydown', (e) => {
+    if (!e.altKey) return;
+    window.log.push(e.key);
+    if (window.prevent) e.preventDefault();
+  });
+</script>
+</body>
+</html>

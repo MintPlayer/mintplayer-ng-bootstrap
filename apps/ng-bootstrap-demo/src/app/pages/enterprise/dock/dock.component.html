@@ -121,7 +121,11 @@
     A CAD-like shell. Toolbars live in trays along the edges (drag one by its dotted thumb, or out of
     every tray to float it); tool palettes get a caption and lay out in a column beside the drawing and
     in a row above or below it. The drawing cannot be moved or closed. The Windows buttons close a pane
-    and reopen it where it stood.
+    and reopen it where it stood; the Show buttons open it or bring it to the front.
+  </p>
+  <p>
+    A toolbar does not scroll: its content gets the toolbar's width, and what does not fit is cut off. The Standard
+    toolbar holds a button bar, so there the extra buttons move into a More menu instead, and the user can customize it.
   </p>
 
   <details class="mb-2">
@@ -131,6 +135,7 @@
       <li>In toolbar move mode: <kbd>T</kbd> / <kbd>B</kbd> / <kbd>L</kbd> / <kbd>R</kbd> moves it to the top / bottom / left / right tray · <kbd>←</kbd> / <kbd>→</kbd> along its row (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray) · the other two arrows to the next row in or out · <kbd>F</kbd> floats it · <kbd>Enter</kbd> finishes · <kbd>Esc</kbd> puts it back.</li>
       <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a palette's caption title — arm pane move mode, with the keys above.</li>
       <li>Double-click a floating toolbar's caption to put it back in its tray.</li>
+      <li>The Standard toolbar is a button bar: <kbd>←</kbd> / <kbd>→</kbd> between its buttons (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray), <kbd>Home</kbd> / <kbd>End</kbd> to either end, <kbd>Enter</kbd> on More opens it.</li>
     </ul>
   </details>
 
@@ -139,9 +144,22 @@
       <button type="button" [color]="Color.secondary" [attr.aria-pressed]="w.open" (click)="toggleWindow(w.pane)">{{ w.title }}</button>
     }
   </div>
+  <div class="dock-demo__windows" role="group" aria-label="Show">
+    @for (w of cadWindows(); track w.pane) {
+      <button type="button" [color]="Color.secondary" (click)="showWindow(w.pane)">Show {{ w.title }}</button>
+    }
+    <button type="button" [color]="Color.secondary" [attr.aria-pressed]="standardMode() === 'customize'" (click)="standardMode.set(standardMode() === 'customize' ? 'use' : 'customize')">Customize the Standard toolbar</button>
+    <button type="button" [color]="Color.secondary" (click)="restoreStaleLayout()">Restore a stale layout</button>
+  </div>
+  @if (reconcileReport(); as report) {
+    <p class="small" data-testid="reconcile-report">Dropped: {{ report.dropped.join(', ') || 'none' }} · Added: {{ report.added.join(', ') || 'none' }}</p>
+  }
+  @if (lastCommand(); as command) {
+    <p class="small" data-testid="last-command">Last command: {{ command }}</p>
+  }
 
   <bs-dock-manager [(layout)]="cadLayout" [panes]="cadPanes" aria-label="Drawing workspace" class="dock-demo__surface dock-demo__cad">
-    <ng-container *bsDockManagerPane="let pane; let orientation = orientation; let overflowing = overflowing">
+    <ng-container *bsDockManagerPane="let pane; let orientation = orientation">
       @switch (pane) {
         @case ('drawing') {
           <div class="cad-drawing" role="img" aria-label="Drawing canvas"></div>
@@ -161,11 +179,9 @@
           </div>
         }
         @case ('standard') {
-          <div class="cad-toolbar" [class.cad-toolbar--vertical]="orientation === 'vertical'" [class.cad-toolbar--overflowing]="overflowing" role="group" aria-label="Standard commands">
-            @for (command of standardCommands; track command) {
-              <button type="button" class="cad-command">{{ command }}</button>
-            }
-          </div>
+          <bs-button-bar aria-label="Standard commands" display="text" variant="light"
+                         [commands]="cadCommands" [groups]="standardGroups()" [(mode)]="standardMode" [changed]="standardChanged()" [orientation]="orientation"
+                         (buttonClick)="lastCommand.set($event.command.label)" (customizeChange)="onStandardChange($event)"></bs-button-bar>
         }
         @case ('status') {
           <div class="cad-status" [class.cad-status--vertical]="orientation === 'vertical'">Ready · Snap: on · Grid: 10 mm</div>
@@ -180,4 +196,12 @@
   <h2>Capture &amp; restore layout</h2>
 
   <bs-code-snippet [code]="snippetCaptureTs" [language]="'ts'"></bs-code-snippet>
+
+  <h2>Show a pane, restore a stale layout</h2>
+  <p>
+    <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front.
+    <code>reconcileDockLayout</code> takes a layout an older version of the app saved: panes the app no longer has
+    are dropped, and new ones are placed (or recorded as closed).
+  </p>
+  <bs-code-snippet [code]="snippetShowTs" [language]="'ts'"></bs-code-snippet>
 </div>

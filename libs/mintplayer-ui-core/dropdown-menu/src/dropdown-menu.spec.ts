@@ -15,7 +15,7 @@ function mount(inner: string): HTMLElement {
   return menu;
 }
 
-const controls = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
+const controls = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[role^=menuitem]')];
 const press = (el: HTMLElement, key: string) =>
   el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 const flush = () => new Promise((resolve) => setTimeout(resolve));
@@ -54,6 +54,20 @@ describe('syncDropdownMenu', () => {
     expect(syncDropdownMenu(menu)).toBe(1);
     expect(controls(menu).map((c) => c.getAttribute('tabindex'))).toEqual(['-1', '0', '-1']);
     expect(controls(menu)[0].getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('keeps an authored menuitemcheckbox or menuitemradio role and its aria-checked (#483 F9)', () => {
+    const menu = mount(
+      '<li class="dropdown-item"><button role="menuitemcheckbox" aria-checked="true">Bold</button></li>'
+        + '<li class="dropdown-item"><button role="menuitemradio" aria-checked="false">Left</button></li>'
+        + '<li class="dropdown-item"><button role="button">Plain</button></li>',
+    );
+    syncDropdownMenu(menu);
+    expect(controls(menu).map((c) => [c.getAttribute('role'), c.getAttribute('aria-checked')])).toEqual([
+      ['menuitemcheckbox', 'true'],
+      ['menuitemradio', 'false'],
+      ['menuitem', null],
+    ]);
   });
 
   it('leaves the items of a nested menu to that menu', () => {

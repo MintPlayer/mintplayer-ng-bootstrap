@@ -58,6 +58,8 @@ const SECTIONS = [
     { path: '/advanced/resizable', label: 'Resizable' },
     { path: '/advanced/file-upload', label: 'File upload' },
     { path: '/advanced/priority-nav', label: 'Priority nav' },
+    { path: '/advanced/sortable', label: 'Sortable' },
+    { path: '/advanced/button-bar', label: 'Button bar' },
     { path: '/advanced/otp-input', label: 'OTP input' },
     { path: '/advanced/signature-pad', label: 'Signature pad' },
   ]},

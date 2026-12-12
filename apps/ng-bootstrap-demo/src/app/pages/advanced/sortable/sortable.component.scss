@@ -1,0 +1,23 @@
+.sortable-demo__columns,
+.sortable-demo__lanes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.sortable-demo__columns > *,
+.sortable-demo__lane {
+  flex: 1 1 12rem;
+  min-width: 12rem;
+  padding: 0.5rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--bs-border-radius);
+}
+
+.sortable-demo__lane-header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 600;
+}

@@ -26,6 +26,8 @@ import { BsResizable } from '@mintplayer/react-bootstrap/resizable';
 import { BsFileUpload } from '@mintplayer/react-bootstrap/file-upload';
 import { BsColorPicker } from '@mintplayer/react-bootstrap/color-picker';
 import { BsPriorityNav } from '@mintplayer/react-bootstrap/priority-nav';
+import { BsButtonBar } from '@mintplayer/react-bootstrap/button-bar';
+import { BsSortableList } from '@mintplayer/react-bootstrap/sortable';
 import { BsModal } from '@mintplayer/react-bootstrap/modal';
 import { BsOffcanvas } from '@mintplayer/react-bootstrap/offcanvas';
 import { BsParallax } from '@mintplayer/react-bootstrap/parallax';
@@ -137,6 +139,8 @@ export const everyWrapperProbes = [
   <BsFileUpload role="none" id="x" tabIndex={-1} />,
   <BsColorPicker role="none" id="x" tabIndex={-1} />,
   <BsPriorityNav role="none" id="x" tabIndex={-1} />,
+  <BsButtonBar role="none" id="x" tabIndex={-1} />,
+  <BsSortableList role="none" id="x" tabIndex={-1} />,
   <BsModal role="none" id="x" tabIndex={-1} />,
   <BsOffcanvas role="none" id="x" tabIndex={-1} />,
   <BsParallax role="none" id="x" tabIndex={-1} />,

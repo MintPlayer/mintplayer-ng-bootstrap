@@ -1,0 +1,405 @@
+// The button bar's sheet (#483 D6, D7). Rescoped at build time: every compound gains
+// [data-mps=button-bar]. Bootstrap's button groups, dropdown menu and form controls come from their
+// parts (the manifest's `bootstrap` list); this sheet holds only the bar's own layout and states.
+
+// The sortable items' states and the drag preview, which the engine stamps with this scope.
+@use '../../../sortable/src/styles/sortable.scoped' with ($scope: button-bar);
+
+$gap: var(--mp-button-bar-gap, 0.25rem);
+$separator-space: var(--mp-button-bar-separator-space, 0.125rem);
+$line: var(--bs-border-width, 1px);
+
+.button-bar {
+  display: block;
+  min-width: 0;
+}
+
+// The buttons' padding, set from the bar (#484): Bootstrap's `.btn` sets its own variables, so a value for those
+// on the bar never reaches it. The measure copy has the same rule, so "More" counts with the same widths.
+.button-bar-buttons > .btn,
+.button-bar-more > .btn,
+.button-bar-measure > .btn-group > .btn {
+  padding-block: var(--mp-button-bar-btn-padding-y, var(--bs-btn-padding-y));
+  padding-inline: var(--mp-button-bar-btn-padding-x, var(--bs-btn-padding-x));
+}
+
+// ---- the strip ---------------------------------------------------------------
+
+.button-bar-strip {
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: var(--mp-button-bar-gap, 0.25rem);
+  row-gap: var(--mp-button-bar-gap, 0.25rem);
+  min-width: 0;
+  overflow: hidden;
+}
+
+// With `wrap` and in customize mode nothing moves into "More": the bar wraps. Before hydration any other
+// bar is one clipped row (Q20), so the page does not jump when "More" takes over.
+.button-bar-wrap > .button-bar-strip {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+// A group wider than the bar wraps its own buttons too (#484). Bootstrap joins one line: each button pulls
+// itself over the previous one's border, so the first button of every next line would stick out. Here each
+// button pulls the *next* one over instead, along the line and across it, and the box keeps that pixel.
+.button-bar-wrap .button-bar-group {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.button-bar-wrap .button-bar-buttons {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  padding-inline-end: var(--bs-border-width, 1px);
+  padding-block-end: var(--bs-border-width, 1px);
+}
+
+.button-bar-wrap .button-bar-buttons > .btn {
+  margin-inline: 0 calc(-1 * var(--bs-border-width, 1px));
+  margin-block: 0 calc(-1 * var(--bs-border-width, 1px));
+}
+
+// A separator only separates groups beside each other (#484). Whether a group starts a line is not for a script
+// to say: without its separator the group is narrower, may fit the line above, and would jump back and forth. So
+// every group, the first too, keeps the same room before it, the strip is pulled back by that room, and what
+// falls outside the bar is clipped: the separators at the start of a line, and nothing else. The clip ends at the
+// separator, which leaves room for a focus ring.
+.button-bar-wrap:not(.button-bar-customize):not(.button-bar-stack) {
+  $lead: calc(#{$gap} + 2 * #{$separator-space} + #{$line});
+  $clip: calc(#{$separator-space} + #{$line});
+
+  > .button-bar-strip {
+    margin-inline-start: calc(-1 * #{$lead});
+    clip-path: inset(-100vmax -100vmax -100vmax #{$clip});
+  }
+
+  > .button-bar-strip:dir(rtl) {
+    clip-path: inset(-100vmax #{$clip} -100vmax -100vmax);
+  }
+
+  // The inline start of a vertical bar's group is its top (below), so this serves both.
+  .button-bar-group {
+    position: relative;
+    padding-inline-start: $lead;
+  }
+
+  .button-bar-separator {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: $separator-space;
+    margin: 0;
+  }
+
+  &.button-bar-vertical > .button-bar-strip {
+    margin-block-start: calc(-1 * #{$lead});
+    margin-inline-start: 0;
+    clip-path: inset($clip -100vmax -100vmax -100vmax);
+  }
+
+  &.button-bar-vertical .button-bar-separator {
+    inset-block: $separator-space auto;
+    inset-inline: 0;
+  }
+}
+
+// `stack`: each group on a line of its own, with a rule between them.
+.button-bar-stack .button-bar-group {
+  flex-basis: 100%;
+}
+
+.button-bar-stack:not(.button-bar-customize) {
+  .button-bar-group {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .button-bar-buttons {
+    max-inline-size: 100%;
+  }
+
+  .button-bar-separator {
+    inline-size: auto;
+    block-size: 0;
+    margin: $separator-space 0;
+    border-inline-start: 0;
+    border-block-start: $line solid var(--bs-border-color, #dee2e6);
+  }
+}
+
+// Over several lines only the outer corners are round; the core marks them, since it depends on where the
+// lines break.
+.button-bar-lines > .btn {
+  border-radius: 0;
+}
+
+.button-bar-lines > .button-bar-corner-ss {
+  border-start-start-radius: var(--bs-btn-border-radius);
+}
+
+.button-bar-lines > .button-bar-corner-se {
+  border-start-end-radius: var(--bs-btn-border-radius);
+}
+
+.button-bar-lines > .button-bar-corner-es {
+  border-end-start-radius: var(--bs-btn-border-radius);
+}
+
+.button-bar-lines > .button-bar-corner-ee {
+  border-end-end-radius: var(--bs-btn-border-radius);
+}
+
+// A vertical bar overflows along its height, so it takes the height its context gives it.
+.button-bar-vertical {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+}
+
+.button-bar-vertical > .button-bar-strip {
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  min-block-size: 0;
+}
+
+.button-bar-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--mp-button-bar-gap, 0.25rem);
+}
+
+.button-bar-group-vertical {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+// A vertical group taller than the bar wraps into columns. The group runs in a vertical writing mode, so its
+// inline axis is the bar's height: a column flexbox that wraps does not grow with its columns, a vertical row
+// does, and so does a box around it that takes its width from the group. Not in customize mode, where a
+// vertical list of buttons is sorted as one column.
+.button-bar-vertical.button-bar-wrap:not(.button-bar-customize) {
+  > .button-bar-strip {
+    flex: none;
+    // As tall as the bar, and the room before the first group, which is outside it (above).
+    block-size: calc(100% + #{$gap} + 2 * #{$separator-space} + #{$line});
+  }
+
+  .button-bar-group {
+    flex-direction: row;
+    writing-mode: vertical-lr;
+  }
+
+  // The columns run from the right. In a vertical line `rtl` means bottom to top, so only the buttons keep it.
+  .button-bar-group:dir(rtl) {
+    direction: ltr;
+    writing-mode: vertical-rl;
+  }
+
+  .button-bar-buttons {
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: stretch;
+    max-inline-size: 100%;
+  }
+
+  .button-bar-separator {
+    writing-mode: horizontal-tb;
+  }
+
+  .button-bar-buttons > .btn {
+    inline-size: auto;
+    writing-mode: horizontal-tb;
+  }
+
+  .button-bar-buttons > .btn:dir(rtl) {
+    direction: rtl;
+  }
+}
+
+.button-bar-separator {
+  flex: none;
+  align-self: stretch;
+  inline-size: 0;
+  margin-inline: var(--mp-button-bar-separator-space, 0.125rem);
+  border-inline-start: var(--bs-border-width, 1px) solid var(--bs-border-color, #dee2e6);
+}
+
+.button-bar-vertical .button-bar-separator {
+  inline-size: auto;
+  block-size: 0;
+  margin-inline: 0;
+  margin-block: var(--mp-button-bar-separator-space, 0.125rem);
+  border-inline-start: 0;
+  border-block-start: var(--bs-border-width, 1px) solid var(--bs-border-color, #dee2e6);
+}
+
+.button-bar-buttons > .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.button-bar-icon {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+// A disabled command stays focusable (Q7): `.disabled` would take its pointer events and its focus.
+.button-bar-buttons > .btn.disabled[aria-disabled='true'] {
+  pointer-events: auto;
+  cursor: not-allowed;
+}
+
+.button-bar-more {
+  flex: none;
+}
+
+// ---- the measure copy -------------------------------------------------------------
+
+// In normal flow, zero high, so the host's natural width is every button's whatever overflows (#428).
+.button-bar-measure-wrapper {
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.button-bar-measure {
+  visibility: hidden;
+  flex-wrap: nowrap;
+  align-items: center;
+  column-gap: var(--mp-button-bar-gap, 0.25rem);
+}
+
+.button-bar-vertical .button-bar-measure {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+// ---- customize mode ---------------------------------------------------------------
+
+.button-bar-customize .button-bar-group {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0.25rem;
+  border: var(--bs-border-width, 1px) dashed var(--bs-border-color, #dee2e6);
+  border-radius: var(--bs-border-radius, 0.375rem);
+}
+
+.button-bar-customize .button-bar-buttons {
+  flex-wrap: wrap;
+  min-block-size: calc(1.5em + 0.75rem + 2px);
+  min-inline-size: 3rem;
+}
+
+.button-bar-customize .button-bar-buttons > .btn {
+  cursor: grab;
+}
+
+.button-bar-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.button-bar-group-button {
+  padding-inline: 0.25rem;
+  font-size: 0.875em;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--bs-secondary-color, #6c757d);
+}
+
+.button-bar-rename {
+  inline-size: 10rem;
+}
+
+.button-bar-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875em;
+}
+
+.button-bar-tail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.button-bar-group-button:focus-visible,
+.button-bar-add:focus-visible {
+  outline: 2px solid var(--bs-primary, #0d6efd);
+  outline-offset: 1px;
+}
+
+// ---- the body panel -------------------------------------------------------------
+
+// placeBeside writes viewport coordinates. A closed panel is `hidden` (phaseBag), kept for #465.
+.button-bar-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  left: var(--mp-anchored-left, 0);
+  top: var(--mp-anchored-top, 0);
+}
+
+.button-bar-panel:not([data-mp-phase='shown']) {
+  pointer-events: none;
+}
+
+// Both the menu and the picker are `.dropdown-menu` boxes (Bootstrap's border, background, item
+// padding and colours), placed by the panel rather than by Bootstrap's absolute positioning.
+.button-bar-panel > .dropdown-menu {
+  position: static;
+  display: block;
+}
+
+// The menu scrolls as a whole; the picker scrolls its options and keeps its filter in view.
+.button-bar-panel > .dropdown-menu:not(.button-bar-picker) {
+  max-block-size: min(24rem, 70vh);
+  overflow-y: auto;
+}
+
+.button-bar-panel .dropdown-item {
+  cursor: pointer;
+}
+
+.button-bar-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  inline-size: 18rem;
+}
+
+// On a phone the picker takes the width of the screen, less the 8px placeBeside keeps clear on each side.
+// The viewport decides, not a container: the panel is fixed to it.
+@media (max-width: 575.98px) {
+  .button-bar-picker {
+    inline-size: calc(100vw - 1rem);
+  }
+}
+
+// The filter lines up with the options' text.
+.button-bar-picker > .form-control {
+  inline-size: auto;
+  margin-inline: var(--bs-dropdown-item-padding-x, 1rem);
+}
+
+.button-bar-options {
+  max-block-size: min(20rem, 60vh);
+  overflow-y: auto;
+}
+
+.button-bar-empty {
+  padding: var(--bs-dropdown-item-padding-y, 0.25rem) var(--bs-dropdown-item-padding-x, 1rem);
+  color: var(--bs-secondary-color, #6c757d);
+}

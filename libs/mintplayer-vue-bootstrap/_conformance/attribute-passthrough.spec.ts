@@ -93,6 +93,8 @@ const TARGETS: Record<string, string> = {
   BsFileUpload: 'div.dropzone',
   BsColorPicker: 'div.color-picker',
   BsPriorityNav: 'nav.priority-nav',
+  BsButtonBar: 'div.button-bar',
+  BsSortableList: 'ul.sortable-list-items',
   BsParallax: 'div.parallax-host',
   BsModal: 'div.modal-host',
   BsOffcanvas: 'div.offcanvas-host',
