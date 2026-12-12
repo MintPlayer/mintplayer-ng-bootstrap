@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import {
   applyButtonBarChange,
   BsButtonBar,
@@ -44,8 +44,11 @@ const isToggle = (id: string): id is Toggle => id === 'bold' || id === 'italic' 
 /** Toggles are commands with `pressed` set: the app owns the state and the bar shows it. */
 const formatting = ref<Record<Toggle, boolean>>({ bold: true, italic: false, underline: false });
 const commands = computed(() => COMMANDS.map((c) => (isToggle(c.id) ? { ...c, pressed: formatting.value[c.id] } : c)));
-const standard = ref<readonly ButtonBarGroup[]>(STANDARD);
-const review = ref<readonly ButtonBarGroup[]>(REVIEW);
+// Shallow: the groups are replaced whole, and a deep ref would hand out proxies that never equal the preset.
+const standard = shallowRef<readonly ButtonBarGroup[]>(STANDARD);
+const review = shallowRef<readonly ButtonBarGroup[]>(REVIEW);
+/** Does either bar differ from its preset? Reset asks first only then. */
+const changed = computed(() => standard.value !== STANDARD || review.value !== REVIEW);
 const mode = ref<ButtonBarMode>('use');
 const lastCommand = ref<string | null>(null);
 
@@ -66,7 +69,7 @@ function customize(change: ButtonBarChange): void {
   review.value = applyButtonBarChange(review.value, change);
 }
 
-const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode="mode" :commands="commands" :groups="groups"
+const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode="mode" :commands="commands" :groups="groups" :changed="groups !== PRESET"
   @button-click="run" @customize-change="(change) => (groups = change.type === 'reset' ? PRESET : applyButtonBarChange(groups, change))">
   <template #iconTemplate="{ command }"><span aria-hidden="true">{{ command.icon }}</span></template>
 </BsButtonBar>`;
@@ -88,6 +91,7 @@ const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode
         <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
         <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
         <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
+        <li>Customize mode: while the keyboard is on a button or a group name, these keys show beside the bar; <kbd>Escape</kbd> hides them.</li>
       </ul>
     </details>
 
@@ -113,7 +117,7 @@ const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode
       <h2>Customize</h2>
       <p>
         Two connected bars: drag buttons and groups between them, or use each item's options. The groups live in this
-        page's state through <code>applyButtonBarChange</code>; Reset puts the preset back.
+        page's state through <code>applyButtonBarChange</code>; Reset puts the preset back, and asks first when something changed.
       </p>
       <p>
         <button
@@ -132,6 +136,7 @@ const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode
           connect="editor"
           :commands="commands"
           :groups="standard"
+          :changed="changed"
           @button-click="run"
           @customize-change="customize"
         >
@@ -144,6 +149,7 @@ const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode
           connect="editor"
           :commands="commands"
           :groups="review"
+          :changed="changed"
           @button-click="run"
           @customize-change="customize"
         />

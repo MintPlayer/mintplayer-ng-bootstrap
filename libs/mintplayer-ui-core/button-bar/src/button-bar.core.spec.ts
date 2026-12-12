@@ -1,6 +1,7 @@
 import { el, hostCore, patchBag } from '../../_conformance/host-core';
 import { buttonBarCore } from './button-bar.core';
-import type { ButtonBarCommand, ButtonBarGroup } from './types';
+import { applyButtonBarChange } from './reducer';
+import type { ButtonBarChange, ButtonBarCommand, ButtonBarGroup } from './types';
 import { filterCommands, type ButtonBarButtonView, type ButtonBarGroupView, type ButtonBarInputs, type ButtonBarView } from './view';
 
 const COMMANDS: ButtonBarCommand[] = [
@@ -25,6 +26,7 @@ const inputs = (o: Partial<ButtonBarInputs> = {}): ButtonBarInputs => ({
   orientation: 'horizontal',
   wrap: false,
   connect: null,
+  changed: true,
   trackBy: null,
   messages: null,
   ...o,
@@ -88,7 +90,9 @@ const markup = ({ view }: { view: ButtonBarView }, host: HTMLElement) => {
           view.tail.addGroup && el('button', view.tail.addGroup, view.texts.addGroup),
           view.tail.addInput && el('input', view.tail.addInput),
           view.tail.addError && el('div', view.tail.addError.attrs, view.tail.addError.text),
-          el('button', view.tail.reset, view.texts.reset),
+          view.tail.reset && el('button', view.tail.reset, view.texts.reset),
+          view.tail.confirm &&
+            el('div', view.tail.confirm.root, el('span', null, view.tail.confirm.text), el('button', view.tail.confirm.yes, view.texts.reset), el('button', view.tail.confirm.no, view.texts.cancel)),
           el('button', view.tail.done, view.texts.done),
         ),
     ),
@@ -149,12 +153,13 @@ const mount = (o: Partial<ButtonBarInputs> = {}) => {
 
 const strip = (h: { host: HTMLElement }) => [...h.host.querySelectorAll('.button-bar-strip [data-bb-action="command"]')].map((b) => b.textContent);
 
-describe('button bar: server render (Q16)', () => {
-  it('wraps every button, disabled, with no toolbar role and no tab stops', () => {
+describe('button bar: server render (Q16, Q20)', () => {
+  it('renders every button on one row, disabled, with no toolbar role and no tab stops', () => {
     const h = hostCore(buttonBarCore, inputs(), { hydrated: false, label: 'Editor' });
     const { view } = h.props();
     expect(view.root['role']).toBeNull();
-    expect(view.root['class']).toContain('button-bar-wrap');
+    expect(view.root['class']).not.toContain('button-bar-wrap');
+    expect(hostCore(buttonBarCore, inputs({ wrap: true }), { hydrated: false, label: 'Editor' }).props().view.root['class']).toContain('button-bar-wrap');
     expect(view.measure).toBeNull();
     expect(view.more).toBeNull();
     const buttons = view.groups.flatMap((g) => g.buttons);
@@ -291,6 +296,32 @@ describe('button bar: customize mode (D7)', () => {
     const h = await customize();
     await h.click(h.q('[data-bb-action="done"]'));
     expect(h.changes('mode')).toEqual(['use']);
+    // "Done" is gone, so focus stays in the bar, on its tab stop.
+    expect(document.activeElement?.getAttribute('data-bb-action')).toBe('command');
+    expect(document.activeElement?.getAttribute('tabindex')).toBe('0');
+    h.dispose();
+  });
+
+  it('moves focus to the next button after a removal, also when the group is drawn anew', async () => {
+    const h = await customize();
+    await h.click(h.q('[data-bb-action="button-menu"][data-bb-group="0"][data-bb-button="0"]'));
+    await h.click(h.q('#mp-test-panel [data-bb-action="remove-button"]'));
+    h.setInputs({ groups: applyButtonBarChange(h.inputs().groups, h.events('customizeChange')[0] as ButtonBarChange) });
+    await h.settle();
+    expect(document.activeElement?.textContent).toContain('Italic');
+    h.dispose();
+  });
+
+  it('leaves the focus where the user went when an editor is left by a click', async () => {
+    const h = await customize();
+    const elsewhere = document.body.appendChild(el('button', null, 'Elsewhere'));
+    await h.click(h.q('[data-bb-action="group-menu"][data-bb-group="0"]'));
+    await h.click(h.q('#mp-test-panel [data-bb-action="rename-group"]'));
+    h.q<HTMLInputElement>('[data-bb-action="rename"]')!.value = 'Text';
+    elsewhere.focus();
+    await h.settle();
+    expect(h.events('customizeChange')).toEqual([{ type: 'group-rename', item: h.inputs().groups[0], label: 'Text' }]);
+    expect(document.activeElement).toBe(elsewhere);
     h.dispose();
   });
 
@@ -320,6 +351,36 @@ describe('button bar: customize mode (D7)', () => {
     expect(h.q('.button-bar-confirm')?.textContent).toContain('File');
     await h.click(h.q('[data-bb-action="confirm-remove"]'));
     expect(h.events('customizeChange')).toEqual([{ type: 'group-remove', item: groupsBefore[1], from: { list: groupsBefore, index: 1 } }]);
+    h.dispose();
+  });
+
+  it('asks before a reset, with the focus on Cancel (Q19)', async () => {
+    const h = await customize();
+    // The harness renders new nodes every time, as a front does for a changed group: focus has to follow.
+    const focused = () => document.activeElement?.getAttribute('data-bb-action');
+    await h.click(h.q('[data-bb-action="reset"]'));
+    expect(h.events('customizeChange')).toEqual([]);
+    expect(h.q('[data-bb-action="reset"]')).toBeNull();
+    expect(h.q('.button-bar-confirm')?.textContent).toContain('Reset this toolbar?');
+    expect(focused()).toBe('cancel-reset');
+    await h.click(h.q('[data-bb-action="cancel-reset"]'));
+    expect(h.events('customizeChange')).toEqual([]);
+    expect(h.q('.button-bar-confirm')).toBeNull();
+    expect(focused()).toBe('reset');
+    await h.click(h.q('[data-bb-action="reset"]'));
+    await h.click(h.q('[data-bb-action="confirm-reset"]'));
+    expect(h.events('customizeChange')).toEqual([{ type: 'reset' }]);
+    expect(focused()).toBe('reset');
+    h.dispose();
+  });
+
+  it('resets at once when nothing changed (Q19)', async () => {
+    const h = await customize();
+    h.setInputs({ changed: false });
+    await h.settle();
+    await h.click(h.q('[data-bb-action="reset"]'));
+    expect(h.events('customizeChange')).toEqual([{ type: 'reset' }]);
+    expect(h.q('.button-bar-confirm')).toBeNull();
     h.dispose();
   });
 

@@ -27,6 +27,7 @@ export default {
           orientation: { default: "'horizontal'", kind: 'string', doc: '`horizontal` or `vertical`.' },
           wrap: { default: 'false', doc: 'Wrap onto more lines instead of moving buttons into "More".' },
           connect: { default: 'null', kind: 'string', doc: 'Bars with the same key exchange groups and buttons; default this bar alone.' },
+          changed: { default: 'true', kind: 'boolean', doc: 'Do the groups differ from your preset? "Reset" asks first while they do; pass `false` when they do not.' },
           trackBy: { default: 'null', kind: false, doc: "A key per group or placement, like Angular's `@for` track; default object identity." },
           messages: { default: 'null', kind: false, doc: 'Strings over the English defaults (`DEFAULT_BUTTON_BAR_MESSAGES`).' },
         },

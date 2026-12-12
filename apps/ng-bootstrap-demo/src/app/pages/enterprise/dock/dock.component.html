@@ -176,7 +176,7 @@
         }
         @case ('standard') {
           <bs-button-bar aria-label="Standard commands" display="text" variant="light"
-                         [commands]="cadCommands" [groups]="standardGroups()" [(mode)]="standardMode" [orientation]="orientation"
+                         [commands]="cadCommands" [groups]="standardGroups()" [(mode)]="standardMode" [changed]="standardChanged()" [orientation]="orientation"
                          (buttonClick)="lastCommand.set($event.command.label)" (customizeChange)="onStandardChange($event)"></bs-button-bar>
         }
         @case ('status') {

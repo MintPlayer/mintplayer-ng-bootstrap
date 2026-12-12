@@ -174,6 +174,7 @@ export class DockComponent {
     { id: 'zoom-fit', label: 'Zoom to fit', category: 'View' },
   ];
   readonly standardGroups = signal<readonly ButtonBarGroup[]>(STANDARD_GROUPS);
+  readonly standardChanged = computed(() => this.standardGroups() !== STANDARD_GROUPS);
   readonly standardMode = signal<ButtonBarMode>('use');
   readonly lastCommand = signal<string | null>(null);
 

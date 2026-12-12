@@ -45,7 +45,7 @@ const SOURCE = `import { applyButtonBarChange, BsButtonBar, type ButtonBarGroup 
 const [groups, setGroups] = useState<readonly ButtonBarGroup[]>(PRESET);
 
 <BsButtonBar aria-label="Standard" connect="editor" commands={commands} groups={groups}
-  mode={mode} onModeChange={setMode}
+  mode={mode} onModeChange={setMode} changed={groups !== PRESET}
   onButtonClick={(click) => run(click.command.id)}
   onCustomizeChange={(change) => setGroups((g) => change.type === 'reset' ? PRESET : applyButtonBarChange(g, change))}
   iconTemplate={({ command }) => <span aria-hidden="true">{command.icon}</span>} />`;
@@ -56,6 +56,8 @@ export function ButtonBarPage() {
   const commands = useMemo(() => COMMANDS.map((c) => (isToggle(c.id) ? { ...c, pressed: formatting[c.id] } : c)), [formatting]);
   const [standard, setStandard] = useState<readonly ButtonBarGroup[]>(STANDARD);
   const [review, setReview] = useState<readonly ButtonBarGroup[]>(REVIEW);
+  /** Does either bar differ from its preset? Reset asks first only then. */
+  const changed = standard !== STANDARD || review !== REVIEW;
   const [mode, setMode] = useState<ButtonBarMode>('use');
   const [lastCommand, setLastCommand] = useState<string | null>(null);
 
@@ -91,6 +93,7 @@ export function ButtonBarPage() {
           <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
           <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
           <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
+          <li>Customize mode: while the keyboard is on a button or a group name, these keys show beside the bar; <kbd>Escape</kbd> hides them.</li>
         </ul>
       </details>
 
@@ -116,7 +119,7 @@ export function ButtonBarPage() {
         <h2>Customize</h2>
         <p>
           Two connected bars: drag buttons and groups between them, or use each item's options. The groups live in this
-          page's state through <code>applyButtonBarChange</code>; Reset puts the preset back.
+          page's state through <code>applyButtonBarChange</code>; Reset puts the preset back, and asks first when something changed.
         </p>
         <p>
           <button
@@ -138,6 +141,7 @@ export function ButtonBarPage() {
             groups={standard}
             mode={mode}
             onModeChange={setMode}
+            changed={changed}
             onButtonClick={run}
             onCustomizeChange={customize}
             iconTemplate={({ command }) => <span aria-hidden="true">{command.icon}</span>}
@@ -150,6 +154,7 @@ export function ButtonBarPage() {
             groups={review}
             mode={mode}
             onModeChange={setMode}
+            changed={changed}
             onButtonClick={run}
             onCustomizeChange={customize}
           />

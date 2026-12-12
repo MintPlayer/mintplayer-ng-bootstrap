@@ -217,6 +217,7 @@ export function DockPage() {
       groups={standardGroups}
       mode={standardMode}
       onModeChange={setStandardMode}
+      changed={standardGroups !== STANDARD_GROUPS}
       orientation={orientation}
       onButtonClick={(click) => setLastCommand(click.command.label)}
       onCustomizeChange={onStandardChange}

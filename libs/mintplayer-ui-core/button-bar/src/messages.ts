@@ -19,6 +19,7 @@ export const DEFAULT_BUTTON_BAR_MESSAGES: ButtonBarMessages = {
   addCommand: (group) => `Add a command to ${group}`,
   addGroup: 'Add group',
   reset: 'Reset',
+  confirmReset: 'Reset this toolbar?',
   done: 'Done',
   filter: 'Filter commands',
   noCommands: 'No commands match.',

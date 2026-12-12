@@ -40,6 +40,7 @@ are rebuilt from storage on every change.
 | `orientation` | `'horizontal'` | `horizontal` or `vertical` (a side tray of the dock). |
 | `wrap` | `false` | Take more lines instead of moving buttons into More. |
 | `connect` | this bar | Bars with the same key exchange groups and buttons. |
+| `changed` | `true` | Do the groups differ from your preset? "Reset" asks first while they do. |
 | `trackBy` | identity | A key per group or button. |
 | `messages` | English | Strings over `DEFAULT_BUTTON_BAR_MESSAGES`. |
 
@@ -76,6 +77,19 @@ identity, and a change that does not concern `groups` returns `groups` itself. `
 group in your own shape (default `{ label, buttons: [] }`). `reset` is yours to handle: put your preset
 back.
 
+**Reset** throws the user's changes away, so it asks first, in place ("Reset this toolbar?", with the focus
+on Cancel). The bar does not know your preset: tell it whether there is anything to lose with `changed`, and
+Reset does not ask when there is not. `applyButtonBarChange` keeps the identity of what it does not touch, so
+comparing with the preset is enough:
+
+```ts
+readonly changed = computed(() => this.groups() !== PRESET);
+```
+
+In Vue keep the groups in a `shallowRef`: a deep `ref` hands out a proxy, which never equals the preset. When
+your reset does more than the bar (a whole dock layout, say), change the question with
+`messages.confirmReset`.
+
 **Connected bars.** A move can leave one bar and join another, so give the change to every bar that shares
 the `connect` key; each takes its own half:
 
@@ -100,11 +114,15 @@ customize(change: ButtonBarChange) {
 - Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options; <kbd>Alt</kbd> + arrows
   move the focused button or group (the sortable keymap, see `@mintplayer/ui-core/sortable`); the picker's
   filter takes <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd>.
+- Customize mode: these keys show beside the bar while keyboard focus is on a button or a group
+  (`messages.instructions`); <kbd>Escape</kbd> hides them until focus comes back.
 
 ## Server rendering
 
-With no JavaScript the bar renders every button, wrapped onto as many lines as it needs and disabled:
-without the core no button can do anything. Hydration measures it and moves what does not fit into More.
+Until the page is live the bar renders every button disabled (without the core no button can do anything), on
+one row cut off at the bar's edge. That is the height it keeps, so nothing below it moves when hydration
+measures it and puts what does not fit into More. With no JavaScript at all the cut-off buttons stay out of
+sight; a bar with `wrap` shows them all, on as many lines as it needs.
 
 ## In a dock toolbar
 

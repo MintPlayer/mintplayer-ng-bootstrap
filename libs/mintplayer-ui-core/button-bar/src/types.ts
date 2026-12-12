@@ -82,8 +82,10 @@ export interface ButtonBarClick {
 /** Every string the bar shows or speaks (F10); pass a partial set over `DEFAULT_BUTTON_BAR_MESSAGES`. */
 export interface ButtonBarMessages {
   readonly more: string;
-  /** The keyboard help a customize-mode button is described by. */
+  /** The keyboard help a customize-mode button is described by, shown while keyboard focus is on one. */
   readonly instructions: string;
+  /** The question "Reset" asks in place while `changed`; its buttons are `reset` and `cancel`. */
+  readonly confirmReset: string;
   readonly moveTo: (group: string, bar: string | null) => string;
   readonly moveWithKeys: string;
   readonly remove: string;

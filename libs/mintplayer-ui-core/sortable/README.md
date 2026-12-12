@@ -83,11 +83,18 @@ moveTask(move: SortableMove) {
 
 - <kbd>Alt</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> in a row) moves the focused item
   one place; <kbd>Alt</kbd> + <kbd>Home</kbd> / <kbd>End</kbd> to either end; <kbd>Alt</kbd> +
-  <kbd>Page Up</kbd> / <kbd>Page Down</kbd> into the previous or next connected list. A chord with nowhere to
-  go (an item already at the end) is left to the browser.
+  <kbd>Page Up</kbd> / <kbd>Page Down</kbd> into the previous or next connected list.
+- The list keeps its chords also when the item cannot move (it is at the end, or its last move still waits
+  for `confirmDrop`), and announces where the item is. <kbd>Alt</kbd> + <kbd>←</kbd> is the browser's Back,
+  so one press too many would otherwise leave the page. A disabled list, and an arrow that is not on the
+  list's axis, leave the key to the browser.
 - <kbd>Space</kbd> on a handle picks the item up: the arrows show where it would land, <kbd>Enter</kbd> or
   <kbd>Space</kbd> drops it, <kbd>Escape</kbd> puts it back.
-- Every item is described by the list's instructions (`aria-describedby`), and every move is announced.
+- Every handle is described by the list's instructions (`aria-describedby`), and every move is announced.
+- **The instructions show below the list while keyboard focus is inside it**: the same text, for someone who
+  sees the screen but does not use a mouse. A mouse or touch user never sees them. <kbd>Escape</kbd> hides
+  them until focus comes back, so inside a dialog the first <kbd>Escape</kbd> closes the hint and the next
+  one the dialog. Change the text with `messages.instructions`; an empty string shows nothing.
 
 ## Caveats
 

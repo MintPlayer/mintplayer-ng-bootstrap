@@ -21,7 +21,8 @@
   overflow: hidden;
 }
 
-// Before hydration (Q16), with `wrap`, and in customize mode nothing moves into "More": the bar wraps.
+// With `wrap` and in customize mode nothing moves into "More": the bar wraps. Before hydration any other
+// bar is one clipped row (Q20), so the page does not jump when "More" takes over.
 .button-bar-wrap > .button-bar-strip {
   flex-wrap: wrap;
   overflow: visible;

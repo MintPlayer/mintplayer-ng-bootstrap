@@ -1,7 +1,7 @@
 import type { CoreBag } from '@mintplayer/ui-core/component';
 import { errorFeedback } from '@mintplayer/ui-core/forms';
 import { isKept, phaseBag, type PresenceState } from '@mintplayer/ui-core/overlay';
-import { sortableKeys } from '@mintplayer/ui-core/sortable';
+import { SORTABLE_HELP_CLASS, sortableKeys } from '@mintplayer/ui-core/sortable';
 import { hydratedAttr } from '@mintplayer/ui-core/store';
 import { buttonBarMessages } from './messages';
 import type { ButtonBarButton, ButtonBarCommand, ButtonBarDisplay, ButtonBarGroup, ButtonBarMessages, ButtonBarMode } from './types';
@@ -20,7 +20,7 @@ import type { ButtonBarButton, ButtonBarCommand, ButtonBarDisplay, ButtonBarGrou
  *
  * In customize mode the bar wraps, nothing overflows, every group gets a header (its options menu,
  * the rename editor or the remove confirmation) and an "Add command" button, and the bar ends with
- * "Add group", "Reset" and "Done". Groups and their buttons are sortable lists there.
+ * "Add group", "Reset" (or its confirmation) and "Done". Groups and their buttons are sortable lists there.
  */
 
 export const BUTTON_BAR_GROUP_ATTR = 'data-bb-group';
@@ -46,6 +46,8 @@ export interface ButtonBarInputs {
   wrap: boolean;
   /** Bars with the same key exchange groups and buttons, and offer each other's groups in "Move to". */
   connect: string | null;
+  /** Do the groups differ from the consumer's preset, which the bar does not know? "Reset" asks first while they do (Q19). */
+  changed: boolean;
   /** A key per group or placement, like Angular's `@for` track; default object identity (Q11). */
   trackBy: ((item: ButtonBarGroup | ButtonBarButton, index: number) => unknown) | null;
   messages: Partial<ButtonBarMessages> | null;
@@ -69,6 +71,8 @@ export interface ButtonBarState extends PresenceState {
   renaming: number | null;
   renameInvalid: boolean;
   confirming: number | null;
+  /** "Reset" waits for its confirmation. */
+  confirmingReset: boolean;
   adding: boolean;
   addInvalid: boolean;
   filter: string;
@@ -87,6 +91,7 @@ export const INITIAL_STATE: ButtonBarState = {
   renaming: null,
   renameInvalid: false,
   confirming: null,
+  confirmingReset: false,
   adding: false,
   addInvalid: false,
   filter: '',
@@ -105,6 +110,14 @@ export interface ButtonBarButtonView {
   readonly text: CoreBag | null;
 }
 
+/** A question asked in place of the control that raised it, with the focus on `no`. */
+export interface ButtonBarConfirm {
+  readonly root: CoreBag;
+  readonly text: string;
+  readonly yes: CoreBag;
+  readonly no: CoreBag;
+}
+
 export interface ButtonBarGroupView {
   readonly key: string;
   readonly index: number;
@@ -115,7 +128,7 @@ export interface ButtonBarGroupView {
   readonly headerButton: CoreBag | null;
   readonly rename: CoreBag | null;
   readonly renameError: { readonly attrs: CoreBag; readonly text: string } | null;
-  readonly confirm: { readonly root: CoreBag; readonly text: string; readonly yes: CoreBag; readonly no: CoreBag } | null;
+  readonly confirm: ButtonBarConfirm | null;
   readonly box: CoreBag;
   readonly buttons: readonly ButtonBarButtonView[];
   readonly add: CoreBag | null;
@@ -149,7 +162,9 @@ export interface ButtonBarTail {
   readonly addGroup: CoreBag | null;
   readonly addInput: CoreBag | null;
   readonly addError: { readonly attrs: CoreBag; readonly text: string } | null;
-  readonly reset: CoreBag;
+  /** Null while `confirm` takes its place. */
+  readonly reset: CoreBag | null;
+  readonly confirm: ButtonBarConfirm | null;
   readonly done: CoreBag;
 }
 
@@ -215,7 +230,7 @@ export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState,
           `a:${g}`,
         ]),
         ...(state.adding ? [] : ['add-group']),
-        'reset',
+        ...(state.confirmingReset ? [] : ['reset']),
         'done',
       ]
     : [
@@ -354,14 +369,23 @@ export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState,
           ? { type: 'text', class: 'form-control form-control-sm button-bar-rename', [BUTTON_BAR_ACTION_ATTR]: 'add-group-name', 'aria-label': m.groupName, ...addFeedback.control }
           : null,
         addError: addFeedback.message,
-        reset: { type: 'button', class: 'btn btn-sm btn-outline-secondary', [BUTTON_BAR_ACTION_ATTR]: 'reset', ...stop('reset') },
+        reset: state.confirmingReset ? null : { type: 'button', class: 'btn btn-sm btn-outline-secondary', [BUTTON_BAR_ACTION_ATTR]: 'reset', ...stop('reset') },
+        confirm: state.confirmingReset
+          ? {
+              root: { class: 'button-bar-confirm', role: 'group', 'aria-label': m.confirmReset },
+              text: m.confirmReset,
+              yes: { type: 'button', class: 'btn btn-sm btn-danger', [BUTTON_BAR_ACTION_ATTR]: 'confirm-reset' },
+              no: { type: 'button', class: 'btn btn-sm btn-secondary', [BUTTON_BAR_ACTION_ATTR]: 'cancel-reset' },
+            }
+          : null,
         done: { type: 'button', class: 'btn btn-sm btn-primary', [BUTTON_BAR_ACTION_ATTR]: 'done', ...stop('done') },
       }
     : null;
 
   return {
     root: {
-      class: classes('button-bar', customize && 'button-bar-customize', vertical && 'button-bar-vertical', (!hydrated || inputs.wrap || customize) && 'button-bar-wrap'),
+      // Before hydration a bar that will have "More" shows one clipped row, the height it keeps (Q20).
+      class: classes('button-bar', customize && 'button-bar-customize', vertical && 'button-bar-vertical', (inputs.wrap || state.mode === 'customize') && 'button-bar-wrap'),
       role: hydrated ? 'toolbar' : null,
       'aria-label': label,
       'aria-orientation': hydrated && vertical ? 'vertical' : null,
@@ -398,7 +422,7 @@ export function connectButtonBar(inputs: ButtonBarInputs, state: ButtonBarState,
       : null,
     moreText: m.more,
     tail,
-    help: customize ? { id: helpId, class: 'visually-hidden' } : null,
+    help: customize ? { id: helpId, class: SORTABLE_HELP_CLASS, popover: 'manual' } : null,
     helpText: m.instructions,
     ...panelView(inputs, state, m, id, commands),
     texts: { addGroup: m.addGroup, reset: m.reset, done: m.done, confirm: m.confirm, cancel: m.cancel },

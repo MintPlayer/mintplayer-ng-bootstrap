@@ -117,33 +117,85 @@ test.describe('button bar (#483)', () => {
       await expect(group(standard, 'File')).toHaveCount(0);
     });
 
+    test('the move keys show beside the bar for the keyboard only, as the text a button is described by', async ({ page }) => {
+      const standard = bar(page, 'Standard');
+      const hint = standard.getByText(/^Press Enter for this item/);
+      await button(group(standard, 'File'), 'New').click();
+      await page.keyboard.press('Escape');
+      await button(group(standard, 'File'), 'New').focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(button(group(standard, 'File'), 'Open')).toBeFocused();
+      await expect(hint).toBeVisible();
+      await expect(button(group(standard, 'File'), 'Open')).toHaveAccessibleDescription(/Alt with an arrow key moves it/);
+      await page.keyboard.press('Escape');
+      await expect(hint).toBeHidden();
+      await page.keyboard.press('ArrowRight');
+      await expect(hint).toBeHidden();
+    });
+
+    test('focus follows a button moved by keyboard, and goes to the next one after a removal', async ({ page }) => {
+      const standard = bar(page, 'Standard');
+      const review = bar(page, 'Review');
+      await button(group(standard, 'File'), 'New').focus();
+      await page.keyboard.press('Alt+ArrowRight');
+      await expect(group(standard, 'File').locator('[data-sortable-item]')).toHaveText([/Open/, /New/, /Save/]);
+      await expect(button(group(standard, 'File'), 'New')).toBeFocused();
+      await page.keyboard.press('Alt+PageDown');
+      await expect(button(group(standard, 'Edit'), 'New')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await menu(page).getByRole('menuitem', { name: 'Remove', exact: true }).click();
+      await expect(button(group(standard, 'Edit'), 'Undo')).toBeFocused();
+
+      // Across bars: "Move to…" takes the focus along.
+      await button(standard, 'Undo').click();
+      await menu(page).getByRole('menuitem', { name: /^Move to Review/ }).click();
+      await expect(button(group(review, 'Review'), 'Undo')).toBeFocused();
+    });
+
     test('Reset puts the preset back, and Done leaves customize mode in both bars', async ({ page }) => {
       const standard = bar(page, 'Standard');
       await button(group(standard, 'File'), 'New').click();
       await menu(page).getByRole('menuitem', { name: 'Remove', exact: true }).click();
       await expect(button(group(standard, 'File'), 'New')).toHaveCount(0);
 
+      // Something changed, so Reset asks in place first, with the focus on Cancel.
       await button(standard, 'Reset').click();
+      const question = group(standard, 'Reset this toolbar?');
+      await expect(button(question, 'Cancel')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(question).toHaveCount(0);
+      await expect(button(standard, 'Reset')).toBeFocused();
+      await expect(button(group(standard, 'File'), 'New')).toHaveCount(0);
+
+      await button(standard, 'Reset').click();
+      await button(question, 'Reset').click();
       await expect(button(group(standard, 'File'), 'New')).toBeVisible();
+
+      // Back at the preset there is nothing to lose, so it does not ask.
+      await button(standard, 'Reset').click();
+      await expect(question).toHaveCount(0);
 
       await button(standard, 'Done').click();
       await expect(standard).toHaveAttribute('data-mode', 'use');
+      await expect(button(standard, 'New')).toBeFocused();
       await expect(bar(page, 'Review')).toHaveAttribute('data-mode', 'use');
       await expect(page.getByTestId('customize')).toHaveAttribute('aria-pressed', 'false');
     });
   });
 });
 
-test.describe('button bar without JavaScript (#483 Q16)', () => {
+test.describe('button bar without JavaScript (#483 Q16, Q20)', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('the server renders every button, wrapped and disabled', async ({ page }) => {
+  test('the server renders every button disabled, on one clipped row', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto('/advanced/button-bar');
     const formatting = page.getByTestId('resizable-bar');
     await expect(formatting).not.toHaveAttribute('role', 'toolbar');
-    await expect(formatting).toHaveClass(/button-bar-wrap/);
-    await expect(formatting.getByRole('button')).toHaveCount(11);
+    await expect(formatting.locator('button')).toHaveCount(11);
     await expect(formatting.locator('button:not([disabled])')).toHaveCount(0);
+    // One row: the bar is as high as its buttons, so nothing jumps when "More" takes over.
+    const heights = await formatting.evaluate((el) => [el.getBoundingClientRect().height, el.querySelector('button')!.getBoundingClientRect().height]);
+    expect(heights[0]).toBeLessThan(heights[1] * 1.5);
   });
 });

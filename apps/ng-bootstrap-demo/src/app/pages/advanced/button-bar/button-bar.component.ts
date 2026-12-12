@@ -58,6 +58,8 @@ export class ButtonBarComponent {
 
   readonly standard = signal<readonly ButtonBarGroup[]>(STANDARD);
   readonly review = signal<readonly ButtonBarGroup[]>(REVIEW);
+  /** Does either bar differ from its preset? Reset asks first only then. */
+  readonly changed = computed(() => this.standard() !== STANDARD || this.review() !== REVIEW);
   readonly mode = signal<ButtonBarMode>('use');
   readonly lastCommand = signal<string | null>(null);
 
@@ -80,7 +82,7 @@ export class ButtonBarComponent {
 
   protected readonly snippetHtml = dedent`
     <bs-button-bar aria-label="Standard" connect="editor" [commands]="commands()" [groups]="standard()" [(mode)]="mode"
-                   (buttonClick)="run($event)" (customizeChange)="customize($event)">
+                   [changed]="changed()" (buttonClick)="run($event)" (customizeChange)="customize($event)">
       <span *bsButtonBarIconTemplate="let command">{{ command.icon }}</span>
     </bs-button-bar>
   `;
@@ -95,6 +97,7 @@ export class ButtonBarComponent {
     ];
     // The groups: placements of commands. A lower priority stays visible longer.
     readonly standard = signal<readonly ButtonBarGroup[]>([{ label: 'File', buttons: [{ command: 'save', priority: 1 }] }]);
+    readonly changed = computed(() => this.standard() !== PRESET);  // Reset asks first only then
 
     customize(change: ButtonBarChange): void {
       if (change.type === 'reset') this.standard.set(PRESET);

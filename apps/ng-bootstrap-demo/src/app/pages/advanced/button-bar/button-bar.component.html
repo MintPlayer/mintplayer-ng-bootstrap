@@ -13,6 +13,7 @@
     <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
     <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
     <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
+    <li>Customize mode: while the keyboard is on a button or a group name, these keys show beside the bar; <kbd>Escape</kbd> hides them.</li>
   </ul>
 </details>
 
@@ -33,18 +34,18 @@
 <h2 class="mt-4">Customize</h2>
 <p>
   Two connected bars: drag buttons and groups between them, or use each item's options. The groups live in this
-  page's state through <code>applyButtonBarChange</code>; Reset puts the preset back.
+  page's state through <code>applyButtonBarChange</code>; Reset puts the preset back, and asks first when something changed.
 </p>
 <p>
   <button type="button" class="btn btn-secondary" data-testid="customize" [attr.aria-pressed]="mode() === 'customize'"
           (click)="mode.set(mode() === 'customize' ? 'use' : 'customize')">Customize toolbars</button>
 </p>
 <div class="button-bar-demo__stack">
-  <bs-button-bar aria-label="Standard" data-testid="standard-bar" connect="editor" [commands]="commands()" [groups]="standard()" [(mode)]="mode"
+  <bs-button-bar aria-label="Standard" data-testid="standard-bar" connect="editor" [commands]="commands()" [groups]="standard()" [(mode)]="mode" [changed]="changed()"
                  (buttonClick)="run($event)" (customizeChange)="customize($event)">
     <span *bsButtonBarIconTemplate="let command" aria-hidden="true">{{ command.icon }}</span>
   </bs-button-bar>
-  <bs-button-bar aria-label="Review" data-testid="review-bar" connect="editor" [commands]="commands()" [groups]="review()" [(mode)]="mode"
+  <bs-button-bar aria-label="Review" data-testid="review-bar" connect="editor" [commands]="commands()" [groups]="review()" [(mode)]="mode" [changed]="changed()"
                  (buttonClick)="run($event)" (customizeChange)="customize($event)"></bs-button-bar>
 </div>
 

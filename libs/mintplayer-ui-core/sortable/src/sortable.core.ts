@@ -1,15 +1,19 @@
 import { defineCore, type CoreBag } from '@mintplayer/ui-core/component';
 import { hydratedAttr } from '@mintplayer/ui-core/store';
 import {
+  attachSortableHint,
   clearSortableItem,
   defaultItemLabel,
   setSortableItem,
+  SORTABLE_HELP_CLASS,
   SORTABLE_LIST_ATTR,
   DEFAULT_SORTABLE_MESSAGES,
   sortableHelpId,
+  sortableHelpNode,
   sortableItemOf,
   sortableKeys,
   SortableList,
+  sortableListAround,
   sortableListOf,
   sortableMessages,
   type SortableMessages,
@@ -92,7 +96,12 @@ export const sortableCore = defineCore<SortableInputs, Record<never, never>, Cor
       move: (move) => api.emit('move', move),
     });
     lists.set(api.host, list);
+    const detachHint = attachSortableHint(api.host, {
+      node: () => (api.inputs().disabled ? null : sortableHelpNode(api.host.ownerDocument, sortableMessages(api.inputs().messages).instructions)),
+      applies: (target) => sortableListAround(target) === list,
+    });
     return () => {
+      detachHint();
       list.destroy();
       lists.delete(api.host);
     };
@@ -199,7 +208,7 @@ export const sortableListCore = defineCore<SortableListInputs, Record<never, nev
               : null,
           };
         }),
-        help: live ? { id: helpId, class: 'visually-hidden' } : null,
+        help: live ? { id: helpId, class: SORTABLE_HELP_CLASS, popover: 'manual' } : null,
         helpText: messages.instructions,
       },
     };
@@ -215,7 +224,12 @@ export const sortableListCore = defineCore<SortableListInputs, Record<never, nev
       move: (move) => api.emit('move', move),
     });
     lists.set(api.host, list);
+    const detachHint = attachSortableHint(api.host, {
+      node: () => api.host.querySelector<HTMLElement>(`:scope > .${SORTABLE_HELP_CLASS}`),
+      applies: (target) => sortableListAround(target) === (list as SortableList),
+    });
     return () => {
+      detachHint();
       list.destroy();
       lists.delete(api.host);
     };

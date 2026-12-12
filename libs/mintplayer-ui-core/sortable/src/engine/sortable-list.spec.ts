@@ -79,11 +79,19 @@ describe('SortableList: Alt chords', () => {
     expect(f.moves.map((m) => [m.item, m.to.index])).toEqual([['a', 2], ['c', 0]]);
   });
 
-  it('does nothing at an end, and leaves the key alone', () => {
+  it('keeps the key from the browser at an end, and says where the item is (Q17)', () => {
     const f = mount(['a', 'b']);
     const event = press(button(f, 0), 'ArrowUp', { altKey: true });
     expect(f.moves).toEqual([]);
-    expect(event.defaultPrevented).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
+    expect(spoken()).toBe('a, position 1 of 2 in List.');
+  });
+
+  it('leaves the keys of a disabled list, and chords off its axis, to the browser', () => {
+    const off = mount(['a', 'b'], { disabled: () => true });
+    expect(press(button(off, 0), 'ArrowDown', { altKey: true }).defaultPrevented).toBe(false);
+    const vertical = mount(['a', 'b'], { orientation: () => 'vertical' });
+    expect(press(button(vertical, 0), 'ArrowLeft', { altKey: true }).defaultPrevented).toBe(false);
   });
 
   it('moves to the end of the previous connected list and the start of the next, in document order', () => {
@@ -96,6 +104,19 @@ describe('SortableList: Alt chords', () => {
     press(button(second, 0), 'PageUp', { altKey: true });
     expect(first.moves).toEqual([{ item: 'c', from: { list: second.items, index: 0 }, to: { list: first.items, index: 2 } }]);
     expect(spoken()).toBe('c moved to position 3 of 3 in First.');
+  });
+
+  it('gives focus to the moved item when the re-render replaces the whole list', async () => {
+    const before = mount(['x'], { connect: () => 'k' });
+    const old = mount(['a', 'b'], { connect: () => 'k' });
+    press(button(old, 0), 'ArrowDown', { altKey: true });
+    // A consumer whose list is a new object draws a new list: the old one goes, with the focus.
+    old.list.destroy();
+    old.container.remove();
+    const fresh = mount(['b', 'a'], { connect: () => 'k' });
+    expect(connectedSortableLists('k')).toEqual([before.list, fresh.list]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(button(fresh, 1));
   });
 
   it('keeps an unconnected list to itself', () => {
@@ -131,8 +152,11 @@ describe('SortableList: refusing a place', () => {
     press(button(f, 0), 'ArrowDown', { altKey: true });
     const item = f.container.children[0];
     expect(item.getAttribute('aria-busy')).toBe('true');
-    // A busy item cannot move again.
-    press(button(f, 0), 'ArrowDown', { altKey: true });
+    // A busy item cannot move again or be picked up; the key is still the list's, and gets an answer.
+    expect(press(button(f, 0), 'ArrowDown', { altKey: true }).defaultPrevented).toBe(true);
+    expect(spoken()).toBe('a, position 1 of 2 in List.');
+    press(button(f, 0), ' ');
+    expect(item.hasAttribute('data-sortable-dragging')).toBe(false);
     answer(false);
     await vi.runAllTimersAsync();
     expect(item.hasAttribute('aria-busy')).toBe(false);

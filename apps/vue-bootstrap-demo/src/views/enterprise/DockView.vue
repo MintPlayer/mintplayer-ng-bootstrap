@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import {
   BsDockManager,
   closeDockPane,
@@ -96,7 +96,9 @@ const STANDARD_GROUPS: ButtonBarGroup[] = [
   { label: 'Edit', buttons: [{ command: 'undo', priority: 1 }, { command: 'redo', priority: 2 }, { command: 'cut' }, { command: 'copy' }, { command: 'paste' }] },
   { label: 'View', buttons: [{ command: 'zoom-in' }, { command: 'zoom-out' }, { command: 'zoom-fit' }] },
 ];
-const standardGroups = ref<readonly ButtonBarGroup[]>(STANDARD_GROUPS);
+// Shallow: a deep ref would hand out a proxy that never equals the preset.
+const standardGroups = shallowRef<readonly ButtonBarGroup[]>(STANDARD_GROUPS);
+const standardChanged = computed(() => standardGroups.value !== STANDARD_GROUPS);
 const standardMode = ref<ButtonBarMode>('use');
 const lastCommand = ref<string | null>(null);
 
@@ -301,6 +303,7 @@ layout.value = isDockPaneOpen(layout.value, pane)
             variant="light"
             :commands="cadCommands"
             :groups="standardGroups"
+            :changed="standardChanged"
             :orientation="orientation"
             @button-click="(click) => (lastCommand = click.command.label)"
             @customize-change="onStandardChange"

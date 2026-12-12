@@ -67,6 +67,8 @@ interface Session {
 const registry = new Map<string, Set<SortableList>>();
 const owners = new WeakMap<Element, SortableList>();
 let active: Session | null = null;
+/** Focus follows the last move, also when that move's re-render destroys the list it came from. */
+let stopFollowing: () => void = () => undefined;
 
 const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
 
@@ -79,6 +81,12 @@ export function connectedSortableLists(connect: string | null | undefined): Sort
 /** The list a container element belongs to, if one is attached. */
 export function sortableListOf(container: Element): SortableList | null {
   return owners.get(container) ?? null;
+}
+
+/** The list whose item holds `element` (itself, or anything inside one), innermost first. */
+export function sortableListAround(element: Element): SortableList | null {
+  const item = element.closest(`[${SORTABLE_ITEM_ATTR}]`);
+  return item ? ownerOf(item) : null;
 }
 
 /** The list whose items `element` belongs to: the nearest attached list container above it. */
@@ -110,7 +118,6 @@ export class SortableList<T = unknown, L = unknown> {
   #disposers: (() => void)[] = [];
   /** The document listeners of the current press. */
   #releasers: (() => void)[] = [];
-  #stopFocus: () => void = () => undefined;
 
   constructor(container: HTMLElement, options: SortableListOptions<T, L>) {
     this.container = container;
@@ -179,7 +186,6 @@ export class SortableList<T = unknown, L = unknown> {
   destroy(): void {
     if (active?.source === (this as SortableList) || active?.target?.list === (this as SortableList)) this.#end(active, false);
     this.#release();
-    this.#stopFocus();
     this.#disposers.splice(0).map((dispose) => dispose());
     if (this.#key) registry.get(this.#key)?.delete(this as SortableList);
     this.#key = null;
@@ -253,13 +259,16 @@ export class SortableList<T = unknown, L = unknown> {
       return;
     }
     const about = this.#about(session, target);
-    this.#stopFocus();
-    this.#stopFocus = followFocus({
+    // A re-render may replace the target list itself; the list that takes its place is at the same rank.
+    const key = target.list.connect;
+    const rank = connectedSortableLists(key).indexOf(target.list);
+    const landed = () => (target.list.container.isConnected ? target.list : connectedSortableLists(key)[rank]);
+    stopFollowing();
+    stopFollowing = followFocus({
       doc: this.#doc,
       focused,
-      watch: [...new Set([session.source.container, target.list.container])],
       find: () => {
-        const element = target.list.items()[target.index];
+        const element = landed()?.items()[target.index];
         return element ? focusTarget(element) : null;
       },
     });
@@ -284,6 +293,11 @@ export class SortableList<T = unknown, L = unknown> {
     return true;
   }
 
+  /** A key that moves nothing still gets an answer: where the item is. */
+  #sayPosition(session: Session | null, at?: Target): void {
+    if (session) this.#announce(this.messages.moving(this.#about(session, at ?? { list: this as SortableList, index: session.from.index })));
+  }
+
   #onKeyDown(event: KeyboardEvent): void {
     if (event.defaultPrevented || !(event.target instanceof Element)) return;
     const element = event.target.closest<HTMLElement>(`[${SORTABLE_ITEM_ATTR}]`);
@@ -291,15 +305,20 @@ export class SortableList<T = unknown, L = unknown> {
     const picked = active?.mode === 'keyboard' && active.source === (this as SortableList) && active.element === element ? active : null;
     const onHandle = !!event.target.closest(`[${SORTABLE_HANDLE_ATTR}]`) && element.contains(event.target);
     const intent = sortableKey(event, this.orientation, { rtl: this.rtl, picked: !!picked, onHandle });
-    if (!intent || this.disabled || element.getAttribute('aria-busy') === 'true') return;
+    if (!intent || this.disabled) return;
     if (intent.kind === 'cancel') {
       if (picked) this.#end(picked, !intent.keep);
       if (!intent.keep) event.preventDefault();
       return;
     }
-    // A chord is cancelled below, once it has somewhere to go (S4); every other key is the engine's already.
-    const chord = !picked && intent.kind !== 'pick' && intent.kind !== 'drop';
-    if (!chord) event.preventDefault();
+    // Always, also when the item cannot move (Q17): Alt+Left is the browser's Back and Alt+Home its home
+    // page, so a press too many at the end of a list would leave the page. An outer list skips a handled key.
+    event.preventDefault();
+    if (element.getAttribute('aria-busy') === 'true') {
+      // Its last move still waits for `confirmDrop`.
+      this.#sayPosition(this.#begin(element, 'keyboard', false));
+      return;
+    }
     const focused = this.#doc.activeElement instanceof HTMLElement && element.contains(this.#doc.activeElement) ? this.#doc.activeElement : null;
     if (intent.kind === 'pick') {
       this.pickUp(element);
@@ -318,8 +337,10 @@ export class SortableList<T = unknown, L = unknown> {
     if (!session) return;
     const from = picked?.target ?? { list: this as SortableList, index: session.from.index };
     const next = this.#travel(session, from, intent, !!picked);
-    if (!next) return;
-    event.preventDefault();
+    if (!next) {
+      this.#sayPosition(session, from);
+      return;
+    }
     if (picked) {
       picked.target = next;
       this.#showLine(picked);

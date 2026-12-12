@@ -229,13 +229,23 @@ the PRD's history; §8 records why each changed.
 - **Chords:** Alt+Arrow along the list's axis, Alt+Home / Alt+End, and Alt+PageUp / Alt+PageDown to the
   previous or next connected list in document order (landing at its end or its start). S4: every chord
   reaches the page in three engines.
+- **A chord is always the list's (Q17)**, also when the item cannot move: it is at the end, or its last move
+  still waits for `confirmDrop`. The list cancels the key and announces the item's position. Alt+Left is the
+  browser's Back and Alt+Home its home page, so a press too many would otherwise leave the page. A disabled
+  list, and an arrow off the list's axis, leave the key alone.
 - **Pick-up mode (Q2):** Space on a handle picks the item up; the arrows show where it would land (past an
   end, into the neighbouring connected list); Enter or Space drops it; Escape puts it back. Each step is
   announced; only the drop emits `move`.
 - **Announced** through a polite live region, every string from `messages` (`DEFAULT_SORTABLE_MESSAGES`),
   the item named by `itemLabel` (default its text).
-- **ARIA.** The component is `role="list"` with `listitem`s. The instructions are one visually hidden node
-  every item points at with `aria-describedby`, written only once hydrated. No `aria-grabbed`.
+- **ARIA.** The component is `role="list"` with `listitem`s. The instructions are one node every handle
+  points at with `aria-describedby`, written only once hydrated. No `aria-grabbed`.
+- **The visible key hint (Q18)** is that same node, so there is one text and nothing is spoken twice. It is a
+  `popover="manual"`: closed it is not rendered but still describes; open it is in the top layer, below the
+  list, so no dock pane or dialog clips it. `attachSortableHint` opens it when *keyboard* focus
+  (`:focus-visible`) enters an item, leaves it in place while focus moves between items, and closes it when
+  focus leaves, on a press, or on Escape. After Escape it stays closed until focus comes back in. The
+  directives have no template, so the engine keeps their node at the end of `<body>`, one per distinct text.
 
 ### D4. `sortable-list` and the directives
 
@@ -275,8 +285,8 @@ the PRD's history; §8 records why each changed.
     command by `id`; two placements of Bold share its `pressed` state.
   - `label` is always the accessible name, also when only the icon shows. `pressed` set makes a toggle.
 - **Inputs:** `commands`, `groups`, `mode` (two-way, `use` or `customize`), `variant` (default
-  `outline-secondary`), `display` (`icon`, `text`, `icon-text`), `orientation`, `wrap`, `connect`, `trackBy`,
-  `messages` (`DEFAULT_BUTTON_BAR_MESSAGES`). The toolbar's name is the consumer's `aria-label` on the bar.
+  `outline-secondary`), `display` (`icon`, `text`, `icon-text`), `orientation`, `wrap`, `connect`, `changed` (D7),
+  `trackBy`, `messages` (`DEFAULT_BUTTON_BAR_MESSAGES`). The toolbar's name is the consumer's `aria-label` on the bar.
 - **Slot:** `iconTemplate` (`{ command }`); without it `icon` shows as text.
 - **Outputs:** `buttonClick` (`{ command, button, group }`) and `customizeChange` (D7). `mode` is its own
   change channel.
@@ -297,8 +307,9 @@ the PRD's history; §8 records why each changed.
   after its first open (#465).
 - **The `dropdown-menu` change:** an authored `menuitemcheckbox` or `menuitemradio` keeps its role.
 - **`wrap`:** CSS only, no menu, no measuring.
-- **No-JS: Tier 2 (Q16).** The server renders the bar wrapped, every button disabled. Hydrated, it measures
-  and goes to one row with More.
+- **No-JS: Tier 2 (Q16, Q20).** The server renders every button disabled, on one row clipped at the bar's
+  edge: the height the hydrated bar keeps. Hydrated, it measures and adds More. A bar with `wrap` renders
+  wrapped from the start.
 
 ### D7. The customize mode
 
@@ -311,6 +322,11 @@ the PRD's history; §8 records why each changed.
   - **Each group** ends in "Add a command": a **filterable picker** (Q catalog) — a search input over a
     listbox of the catalog grouped by category, `aria-activedescendant`, Enter adds.
   - **After the last group:** "Add a group" (an inline name editor), "Reset", "Done" (sets `mode` to `use`).
+- **Reset asks first, when there is something to lose (Q19).** In place, like removing a group: "Reset this
+  toolbar?" with Reset and Cancel, the focus on Cancel. The bar does not know the consumer's preset, so the
+  consumer says whether the groups differ with the `changed` input: `false` resets at once, and the default
+  `true` asks. `messages.confirmReset` is the question, for a consumer whose Reset restores more than the bar.
+- **The visible key hint** (D3, Q18) shows beside the bar while keyboard focus is on a button or a group.
 - **Two sortable levels.** The strip is a list of groups (`<connect>:groups`); each group's box a list of
   buttons (`<connect>:buttons`). Bars with the same `connect` exchange both; the default key is the bar's own.
 - **"Move to…" (Q10)** lists the groups of every mounted bar with the same `connect` key, through the
@@ -390,8 +406,11 @@ reconcileDockLayout(saved: unknown, options: {
 - **Every pointer gesture has a keyboard path:** the Alt chords, pick-up mode, "Move to…", the picker.
   The demo pages document the keymaps.
 - **Focus** survives the consumer's re-render (D2) and a button moving into More; Escape out of a menu
-  returns it to the menu's button.
-- **One message, one channel.** Moves go to the live region; instructions to `aria-describedby`; a refused
+  returns it to the menu's button. It also survives a re-render that replaces the list: `applyButtonBarChange`
+  returns a new object for a changed group, so without a `trackBy` the front draws that group anew. After a
+  removal it goes to the next button, and after "Done" to the bar's tab stop.
+- **One message, one channel.** Moves go to the live region; instructions to `aria-describedby`, and the
+  visible hint is that same node; a refused
   name to `errorFeedback()`; the picker's "no commands match" is plain text, not a live region.
 - **Reduced motion:** the preview's transitions honour `prefers-reduced-motion`.
 
@@ -410,7 +429,9 @@ reconcileDockLayout(saved: unknown, options: {
 ## 6. No-JS
 
 - `sortable-list`: Tier 2. A plain readable list; no handle and no instructions until hydrated.
-- `button-bar`: Tier 2. Wrapped, every button disabled, until hydrated (Q16). Customize mode needs JS.
+- `button-bar`: Tier 2. Every button disabled, on one clipped row (wrapped with `wrap`), until hydrated (Q16,
+  Q20). With JavaScript off for good, the buttons past the edge stay out of sight; they could not do anything.
+  Customize mode needs JS.
 - The dock functions are pure and also run on the server.
 
 ## 7. Demos
@@ -508,7 +529,7 @@ These overrode the first proposals where they differed; §4 now describes the re
   moves its excess into its "More" menu, exactly as priority-nav does. Any other content is clipped and gets
   the slot's `overflowing` flag. There is no dock-owned menu and no new pane option.
 - **Q16.** Before hydration the bar renders wrapped, with every button disabled. Once hydrated it measures,
-  and goes to one row with "More".
+  and goes to one row with "More". *(Wrapped: replaced by Q20.)*
 
 ### 8.3 What the spikes decided
 
@@ -520,7 +541,8 @@ The notes are in `docs/prd/spikes/issue-483/`.
   indicator plus a ghost in one top-layer popover, never transforms on the consumer's nodes.
 - **S3:** `elementFromPoint` picks the list, so floating windows and the outer list's group headers resolve
   themselves. Item rects are cached per list. The index uses midpoints, by rows in a wrapping list.
-- **S4:** every chord reaches the page in all three engines. A real Alt+Left, and NVDA, are owner checks.
+- **S4:** every chord reaches the page in all three engines. Its note to cancel a chord only when a move
+  happened is replaced by Q17. A real Alt+Left, and NVDA, are owner checks.
 - **S5:** overflowed buttons are **not rendered** in the strip. Hiding them breaks Bootstrap's joined
   borders. `computeOverflowIds` gains groups (an inner and an outer gap), exact to 0px. Groups are
   `flex: none`.
@@ -529,11 +551,23 @@ The notes are in `docs/prd/spikes/issue-483/`.
     body's width.
   - Floating windows share the root stacking context with body overlays (1000 and up), so the `zIndex`
     compaction ceiling is 500. Above it, windows are renumbered `10 + 2 × rank`.
-- **S7** (measured in M10 on the ng demo's resizable 11-button bar, server render with JavaScript off
-  against the hydrated page): at 390px and 768px the server renders 3 rows (122px) and hydration takes the
-  bar to one row with More (38px), so content below moves up 84px once. At 1280px everything fits and
-  nothing moves. This is the cost of Q16's choice; a bar that must not shift needs `wrap`, or room for
-  every button.
+- **S7** (measured on the ng demo's resizable 11-button bar, server render with JavaScript off against the
+  hydrated page): wrapped, at 390px and 768px the server rendered 3 rows (122px) and hydration took the bar
+  to one row with More (38px), so content below moved up 84px once. At 1280px everything fits and nothing
+  moved. Q20 chose the clipped row because of it. Measured again with the clipped row: the bar is 38px before
+  and after hydration at all three widths, so it moves nothing.
+
+### 8.4 The owner's answers, round 3 (2026-12-12)
+
+- **Q17. An Alt chord with nowhere to go:** the list blocks it and announces the item's position. It is never
+  left to the browser.
+- **Q18. How a sighted keyboard user learns the keys:** a visible hint with the instructions, for everyone, while
+  keyboard focus is inside the list or the bar. Accepted: inside a dialog the first Escape closes the hint, not
+  the dialog.
+- **Q19. Reset:** asks first, in place, and only when something changed.
+- **Q20. The server render of a bar that will have More:** one clipped row instead of wrapped, so the page does
+  not jump at hydration.
+
 
 ## 9. Tests (written first, plan M1)
 
@@ -546,6 +580,8 @@ A test that fails for another reason does not count.
   - `to.index` after removal, and nothing emitted for a drop in place;
   - `canDrop` and `confirmDrop`;
   - Alt+Arrow, Alt+Home/End and Alt+PageUp/PageDown, and pick-up mode;
+  - a chord with nowhere to go, and one on an item that is busy (Q17);
+  - the key hint: keyboard focus only, kept while focus moves inside, Escape, one at a time (Q18);
   - each `messages` string, Escape and `pointercancel`;
   - `applySortableMove`.
 - **`sortable-list`:** an `*.aria.spec.ts` per front (list roles, the handle's name, the instructions only when
@@ -557,7 +593,8 @@ A test that fails for another reason does not count.
   - the core: which buttons overflow, the menu's items, headers and dividers, roving, `aria-pressed`, and
     `menuitemcheckbox`;
   - focus moving to "More";
-  - every `customizeChange`, the picker's filter, the inline rename and the inline confirm;
+  - every `customizeChange`, the picker's filter, the inline rename, and the inline confirms (a group, Reset with
+    and without `changed`);
   - `applyButtonBarChange`, one case per change, custom group fields kept.
 - **`dropdown-menu`:** an authored `menuitemcheckbox` keeps its role.
 - **The dock** (in `closing.spec.ts` and `snapshot.spec.ts`):
@@ -583,7 +620,8 @@ After the release, Mercator replaces:
 - its tool windows' buttons with a `button-bar` per tool pane, and its toolbar rows with a `button-bar` per
   toolbar pane.
 - customize mode's `customizeChange` events, recorded by Spark's library as the diff over the preset.
-- Reset with the preset's bars plus the preset's dock layout, put through `reconcileDockLayout`.
+- Reset with the preset's bars plus the preset's dock layout, put through `reconcileDockLayout`. `changed` is
+  "the user has a stored diff", and `messages.confirmReset` says that the whole layout goes back.
 
 ## 11. Risks
 

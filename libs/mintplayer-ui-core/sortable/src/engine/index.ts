@@ -1,6 +1,7 @@
 export { applySortableMove } from './apply';
 export { focusTarget, followFocus } from './focus';
-export { sortableHelpId } from './help';
+export { SORTABLE_HELP_CLASS, sortableHelpId, sortableHelpNode } from './help';
+export { attachSortableHint, type SortableHintOptions } from './hint';
 export { indicatorAt, insertionIndex, sortableRows, type SortableIndicator, type SortableRow } from './hit-test';
 export { clearSortableItem, defaultItemLabel, setSortableItem, sortableItemOf, sortableKeys } from './items';
 export { sortableKey, type SortableKeyEvent, type SortableKeyIntent } from './keyboard';
@@ -13,6 +14,7 @@ export {
   SORTABLE_ITEM_ATTR,
   SORTABLE_LIST_ATTR,
   SortableList,
+  sortableListAround,
   sortableListOf,
   type SortableListOptions,
 } from './sortable-list';

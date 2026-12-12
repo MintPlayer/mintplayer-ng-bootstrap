@@ -48,6 +48,38 @@ test.describe('sortable (#483)', () => {
     await expect(handle(page, 'Apple')).toBeFocused();
   });
 
+  test('a chord with nowhere to go stays with the list and says where the item is', async ({ page }) => {
+    await handle(page, 'Apple').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(announced(page, 'Apple, position 1 of 5')).toHaveCount(1);
+    // Alt+Home is the browser's home page: the list keeps it, so the page is still here.
+    await page.keyboard.press('Alt+Home');
+    await expect(handle(page, 'Apple')).toBeFocused();
+    await expect(lastMove(page)).toHaveText('Last move: none');
+  });
+
+  test('the keys show below the list while keyboard focus is inside, and Escape hides them', async ({ page }) => {
+    // Every list has its own instructions; only the open one is visible.
+    const hint = page.getByText(/^To move this item, press Alt/).filter({ visible: true });
+    await handle(page, 'Apple').click();
+    await expect(hint).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(handle(page, 'Banana')).toBeFocused();
+    await expect(hint).toHaveCount(1);
+    await expect(handle(page, 'Banana')).toHaveAccessibleDescription(/^To move this item, press Alt/);
+    await page.keyboard.press('Tab');
+    await expect(hint).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(hint).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(hint).toHaveCount(0);
+    await expect(handle(page, 'Date')).toBeFocused();
+
+    // The directives share one node at the end of the page.
+    await handle(page, 'lane Doing').focus();
+    await expect(hint).toHaveCount(1);
+  });
+
   test('Space picks an item up, the arrows show where, Enter drops it; Escape puts it back', async ({ page }) => {
     await handle(page, 'Cherry').focus();
     await page.keyboard.press('Space');

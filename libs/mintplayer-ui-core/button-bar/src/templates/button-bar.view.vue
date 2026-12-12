@@ -50,7 +50,12 @@ defineSlots<{
         <button v-if="view.tail.addGroup" v-bind="view.tail.addGroup">{{ view.texts.addGroup }}</button>
         <input v-if="view.tail.addInput" v-bind="view.tail.addInput" />
         <div v-if="view.tail.addError" v-bind="view.tail.addError.attrs">{{ view.tail.addError.text }}</div>
-        <button v-bind="view.tail.reset">{{ view.texts.reset }}</button>
+        <button v-if="view.tail.reset" v-bind="view.tail.reset">{{ view.texts.reset }}</button>
+        <div v-if="view.tail.confirm" v-bind="view.tail.confirm.root">
+          <span class="button-bar-confirm-text">{{ view.tail.confirm.text }}</span>
+          <button v-bind="view.tail.confirm.yes">{{ view.texts.reset }}</button>
+          <button v-bind="view.tail.confirm.no">{{ view.texts.cancel }}</button>
+        </div>
         <button v-bind="view.tail.done">{{ view.texts.done }}</button>
       </div>
     </div>

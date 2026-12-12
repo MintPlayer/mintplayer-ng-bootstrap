@@ -3,7 +3,7 @@ import { defineCore, type CoreApi } from '@mintplayer/ui-core/component';
 import { attachDropdownMenu, dropdownItemDisabled, dropdownMenuItems } from '@mintplayer/ui-core/dropdown-menu';
 import { computeOverflowIds, computeOverflowOrder, observeOverflow, type OverflowLayout } from '@mintplayer/ui-core/overflow';
 import { OverlayPresence, phaseState, placeBeside, trackBeside } from '@mintplayer/ui-core/overlay';
-import { connectedSortableLists, SortableList, type SortableMove } from '@mintplayer/ui-core/sortable';
+import { attachSortableHint, connectedSortableLists, SORTABLE_HELP_CLASS, SortableList, sortableListAround, type SortableMove } from '@mintplayer/ui-core/sortable';
 import { buttonBarMessages } from './messages';
 import type { ButtonBarButton, ButtonBarChange, ButtonBarClick, ButtonBarCommand, ButtonBarGroup } from './types';
 import {
@@ -28,8 +28,9 @@ import {
  * "More" menu (the overflow core, priority-nav's math with groups), and whose customize mode lets the
  * user add, remove, move and regroup buttons. It reports every change and applies none.
  *
- * No-JS: Tier 2. The server renders every button, wrapped and disabled (a command is script, Q16);
- * the toolbar role, the roving tab stop and the measuring come with hydration.
+ * No-JS: Tier 2. The server renders every button disabled (a command is script, Q16), on one clipped
+ * row unless the bar wraps (Q20); the toolbar role, the roving tab stop and the measuring come with
+ * hydration.
  */
 
 export interface ButtonBarEvents {
@@ -48,6 +49,9 @@ interface Target {
 }
 
 let bars = 0;
+
+/** Every inline editor and question closed. */
+const NO_EDITORS = { renaming: null, renameInvalid: false, confirming: null, confirmingReset: false, adding: false, addInvalid: false } as const;
 
 const sameKeys = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((key, i) => key === b[i]);
 const indexOf = (element: Element | null, attr: string) => Number(element?.getAttribute(attr) ?? -1);
@@ -71,18 +75,29 @@ function attachButtonBar(api: Api): () => void {
   /* ----- focus that waits for the consumer's re-render ----- */
 
   let stopFocus: () => void = () => undefined;
-  /** Focus what `find` returns once it exists: now, or after the render that adds it. */
+  /**
+   * Focus what `find` returns, now or after the render that adds it, and again when a render replaces
+   * it: a group whose buttons or name changed is a new object, so a front draws it anew. Watches the
+   * page, since "Move to" lands in another bar. Lets go once focus is somewhere the user put it.
+   */
   const focusSoon = (find: () => HTMLElement | null) => {
     stopFocus();
+    let placed = false;
     const attempt = () => {
+      if (placed && doc.activeElement && doc.activeElement !== doc.body) return;
       const element = find();
-      if (!element) return false;
+      if (!element) return;
       element.focus({ preventScroll: true });
-      return true;
+      placed = true;
     };
-    if (attempt()) return;
-    const observer = new MutationObserver(() => attempt() && stopFocus());
-    observer.observe(host, { childList: true, subtree: true, attributes: true });
+    attempt();
+    const observer = new MutationObserver(attempt);
+    observer.observe(host.getRootNode(), {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [BUTTON_BAR_ACTION_ATTR, BUTTON_BAR_GROUP_ATTR, BUTTON_BAR_BUTTON_ATTR],
+    });
     const timer = setTimeout(() => stopFocus(), 1000);
     stopFocus = () => {
       observer.disconnect();
@@ -188,7 +203,8 @@ function attachButtonBar(api: Api): () => void {
 
   /* ----- the inline editors ----- */
 
-  const finishRename = (input: HTMLInputElement, commit: boolean) => {
+  /** `refocus`: a key ended it, so focus goes back to the group; a user who left for elsewhere stays there. */
+  const finishRename = (input: HTMLInputElement, commit: boolean, refocus = true) => {
     const g = api.state().renaming;
     if (g === null) return;
     const group = groupAt(g);
@@ -202,9 +218,9 @@ function attachButtonBar(api: Api): () => void {
       emit({ type: 'group-rename', item: group, label });
       say(m().groupRenamed(label));
     }
-    focusSoon(byAction('group-menu', g));
+    if (refocus) focusSoon(byAction('group-menu', g));
   };
-  const finishAdd = (input: HTMLInputElement, commit: boolean) => {
+  const finishAdd = (input: HTMLInputElement, commit: boolean, refocus = true) => {
     const label = input.value.trim();
     if (commit && !label) {
       api.setState({ addInvalid: true });
@@ -218,7 +234,7 @@ function attachButtonBar(api: Api): () => void {
     const groups = api.inputs().groups;
     emit({ type: 'group-add', label, to: { list: groups, index: groups.length } });
     say(m().groupAdded(label));
-    focusSoon(byAction('group-menu', groups.length));
+    if (refocus) focusSoon(byAction('group-menu', groups.length));
   };
   function onInputKey(event: KeyboardEvent, input: HTMLInputElement) {
     const action = input.getAttribute(BUTTON_BAR_ACTION_ATTR);
@@ -235,11 +251,11 @@ function attachButtonBar(api: Api): () => void {
     // Leaving the editor commits a valid name and drops an empty one.
     const action = input.getAttribute(BUTTON_BAR_ACTION_ATTR);
     if (action === 'rename' && api.state().renaming !== null) {
-      if (input.value.trim()) finishRename(input, true);
+      if (input.value.trim()) finishRename(input, true, false);
       else api.setState({ renaming: null, renameInvalid: false });
     }
     if (action === 'add-group-name' && api.state().adding) {
-      if (input.value.trim()) finishAdd(input, true);
+      if (input.value.trim()) finishAdd(input, true, false);
       else api.setState({ adding: false, addInvalid: false });
     }
   };
@@ -408,12 +424,26 @@ function attachButtonBar(api: Api): () => void {
         editSoon('add-group-name', '');
         return;
       case 'reset':
-        emit({ type: 'reset' });
-        say(m().wasReset);
+        if (!api.inputs().changed) {
+          reset();
+          return;
+        }
+        api.setState({ confirmingReset: true });
+        focusSoon(byAction('cancel-reset'));
+        return;
+      case 'confirm-reset':
+        reset();
+        focusSoon(byAction('reset'));
+        return;
+      case 'cancel-reset':
+        api.setState({ confirmingReset: false });
+        focusSoon(byAction('reset'));
         return;
       case 'done':
         close();
-        api.setState({ mode: 'use', renaming: null, confirming: null, adding: false });
+        api.setState({ mode: 'use', ...NO_EDITORS });
+        // "Done" goes with the mode: focus stays in the bar, on its tab stop.
+        focusSoon(() => (host.getAttribute('data-mode') === 'use' ? host.querySelector<HTMLElement>(`[${BUTTON_BAR_STOP_ATTR}][tabindex="0"]`) : null));
         return;
       case 'confirm-remove':
         removeGroup(g);
@@ -500,6 +530,13 @@ function attachButtonBar(api: Api): () => void {
     }
   }
 
+  function reset() {
+    // An open editor names a group of the bar that is going away.
+    api.setState(NO_EDITORS);
+    emit({ type: 'reset' });
+    say(m().wasReset);
+  }
+
   function removeGroup(g: number) {
     const groups = api.inputs().groups;
     const group = groups[g];
@@ -568,9 +605,19 @@ function attachButtonBar(api: Api): () => void {
   host.addEventListener('keydown', onKeyDown);
   host.addEventListener('focusin', onFocusIn);
   host.addEventListener('focusout', onFocusOut);
+  // After the bar's own key handling, so Escape in an editor or in pick-up mode stays theirs (Q18).
+  const detachHint = attachSortableHint(host, {
+    node: () => host.querySelector<HTMLElement>(`:scope > .${SORTABLE_HELP_CLASS}`),
+    applies: (target) => {
+      const list = sortableListAround(target);
+      return !!list && host.contains(list.container);
+    },
+    side: () => (vertical() ? 'end' : 'bottom'),
+  });
   attached.set(host, { refresh, close });
   return () => {
     attached.delete(host);
+    detachHint();
     unobserve();
     stopFocus();
     structure.disconnect();
@@ -595,7 +642,7 @@ export const buttonBarCore = defineCore<ButtonBarInputs, ButtonBarState, { view:
     const bar = attached.get(api.host);
     if (prev.mode !== inputs.mode && inputs.mode !== api.state().mode) {
       bar?.close();
-      api.setState({ mode: inputs.mode, overflow: [], renaming: null, confirming: null, adding: false });
+      api.setState({ mode: inputs.mode, overflow: [], ...NO_EDITORS });
     }
     // A menu for a group or button that just moved would act on the wrong one.
     if (prev.groups !== inputs.groups && api.state().phase !== 'closed' && api.state().menu?.kind !== 'picker') bar?.close();

@@ -21,7 +21,8 @@ WebKit, 2026-12-11.
 - **The keymap stays:**
   - Alt+Arrow along the axis, and Alt+Home/End (`reorderTarget`);
   - Alt+PageUp/PageDown to the previous or next connected list;
-  - `preventDefault` only when a move happened.
+  - `preventDefault` only when a move happened. *(Replaced by PRD Q17, 2026-12-12: the list always keeps its
+    chords, and announces the item's position when it cannot move.)*
 - **Owner checks before merge, with a real keyboard:**
   - Alt+Left on a horizontal list's item does not go Back, in Chrome and Firefox on Windows.
   - What NVDA speaks for one move, in browse and focus mode: the announcement once, and not again as the
