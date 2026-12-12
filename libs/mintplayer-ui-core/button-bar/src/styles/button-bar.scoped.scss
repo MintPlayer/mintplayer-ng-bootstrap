@@ -399,6 +399,32 @@ $line: var(--bs-border-width, 1px);
   overflow-y: auto;
 }
 
+// A dragged button's copy fills the ghost's box, which has the button's size whatever padding the bar sets.
+.sortable-ghost > .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+// A command's note may be longer than the picker is wide (Bootstrap keeps an item on one line).
+.button-bar-option {
+  white-space: normal;
+}
+
+.button-bar-note {
+  margin-inline-start: 0.25rem;
+  color: var(--bs-secondary-color, #6c757d);
+  font-size: 0.875em;
+}
+
+.button-bar-option.active .button-bar-note {
+  color: inherit;
+}
+
 .button-bar-empty {
   padding: var(--bs-dropdown-item-padding-y, 0.25rem) var(--bs-dropdown-item-padding-x, 1rem);
   color: var(--bs-secondary-color, #6c757d);

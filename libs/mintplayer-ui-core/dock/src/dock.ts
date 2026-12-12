@@ -1,3 +1,4 @@
+import { DRAG_HOLD_ATTR } from '@mintplayer/ui-core/drag';
 import { hydratedAttr } from '@mintplayer/ui-core/store';
 import type { SplitterResizeEventDetail } from '@mintplayer/ui-core/splitter';
 import type {
@@ -604,7 +605,7 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
         title,
         placeholder: false,
         style: {},
-        item: { class: `dock-tab-item${selected ? ' active' : ''}` },
+        item: { class: `dock-tab-item${selected ? ' active' : ''}`, [DRAG_HOLD_ATTR]: '' },
         close:
           !tool && dockPaneAllows(o.panes, pane, 'closable')
             ? {

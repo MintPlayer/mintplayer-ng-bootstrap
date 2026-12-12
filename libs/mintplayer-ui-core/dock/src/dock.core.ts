@@ -1,6 +1,6 @@
 import { Announcer } from '@mintplayer/ui-core/announce';
 import { defineCore, type CoreApi } from '@mintplayer/ui-core/component';
-import { DRAGGING_ATTR } from '@mintplayer/ui-core/drag';
+import { DRAG_HOLD_EVENT, DRAGGING_ATTR } from '@mintplayer/ui-core/drag';
 import { rovingTarget } from '@mintplayer/ui-core/roving';
 import { splitterControl, type SplitterResizeEventDetail, type SplitterResizeKey } from '@mintplayer/ui-core/splitter';
 import type {
@@ -587,6 +587,17 @@ function attachDock(api: Api): () => void {
       promoteFloating(index);
     }
     if (JSON.stringify(work) !== was) commit();
+  };
+
+  /** Something is dragged over a background tab and rests there: its pane comes forward, to be dropped in (#485). */
+  const onDragHold = (event: Event) => {
+    const pane = closestOwn(event.target, '.dock-tab-item')?.querySelector<HTMLElement>('.dock-tab[data-pane]')?.dataset['pane'];
+    const stack = pane ? stackNodeOf(pane) : null;
+    if (!pane || !stack || interacting()) return;
+    const from = frontOf(stack);
+    if (from === pane) return;
+    bringForward(pane);
+    reportActivated(pane, from);
   };
 
   const go = (delta: -1 | 1) => {
@@ -2581,7 +2592,8 @@ function attachDock(api: Api): () => void {
    */
   const restoreFocus = () => {
     const active = doc.activeElement;
-    if (active && active !== doc.body) return;
+    // Focus in a host that was just hidden is about to be lost: the browser takes it away a frame later.
+    if (active && active !== doc.body && ![...hosts.values()].some((host) => host.hidden && host.contains(active))) return;
     const key = focusKey;
     const found = key
       ? [key.cls, ...FOCUS_CLASSES.filter((cls) => cls !== key.cls)]
@@ -2696,6 +2708,7 @@ function attachDock(api: Api): () => void {
   root.addEventListener('click', onClick);
   root.addEventListener('auxclick', onAuxClick);
   root.addEventListener('dblclick', onDblClick);
+  root.addEventListener(DRAG_HOLD_EVENT, onDragHold);
   root.addEventListener('keydown', onKeyDown, { capture: true });
   root.addEventListener('focusin', onFocusIn);
   root.addEventListener('focusout', onFocusOut);
@@ -2769,6 +2782,7 @@ function attachDock(api: Api): () => void {
     root.removeEventListener('click', onClick);
     root.removeEventListener('auxclick', onAuxClick);
     root.removeEventListener('dblclick', onDblClick);
+    root.removeEventListener(DRAG_HOLD_EVENT, onDragHold);
     root.removeEventListener('keydown', onKeyDown, { capture: true });
     root.removeEventListener('focusin', onFocusIn);
     root.removeEventListener('focusout', onFocusOut);

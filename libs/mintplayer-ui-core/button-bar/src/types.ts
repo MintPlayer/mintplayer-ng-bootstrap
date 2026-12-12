@@ -18,6 +18,12 @@ export interface ButtonBarCommand {
   readonly icon?: string | null;
   /** The heading it is listed under in the "Add command" picker. */
   readonly category?: string | null;
+  /**
+   * Shown beside the label in the "Add command" picker, and part of the option's name: where the command
+   * already stands, for instance (#485). The filter does not search it. It is the app's text, so build the
+   * commands again after each `customizeChange`, for every bar that shares the `connect` key.
+   */
+  readonly note?: string | null;
   /** Set (true or false) makes the command a toggle, shown pressed or not on every placement. */
   readonly pressed?: boolean | null;
   /** Stays focusable and in the menus, with `aria-disabled` (Q7). */

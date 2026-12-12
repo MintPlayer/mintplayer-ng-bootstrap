@@ -7,7 +7,7 @@ import { reconcileDockLayout } from '@mintplayer/ui-core/dock';
 
 const w = window as any;
 w.log = [];
-const COMMANDS = ['Copy', 'Paste', 'Rectangle', 'Circle', 'Mirror'].map((label) => ({ id: label.toLowerCase(), label, icon: label[0] }));
+const COMMANDS = ['Copy', 'Paste', 'Rectangle', 'Circle', 'Mirror'].map((label) => ({ id: label.toLowerCase(), label, icon: label[0], note: { Copy: 'In Edit', Mirror: 'In Modify, on the toolbar of the second drawing window' }[label] }));
 const icon = () => html`<svg class="probe-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${svg`<rect x="2" y="2" width="12" height="12" fill="currentColor" />`}</svg>`;
 
 const groups: Record<string, readonly ButtonBarGroup[]> = {

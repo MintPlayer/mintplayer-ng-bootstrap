@@ -3,7 +3,7 @@ import { defineCore, type CoreApi } from '@mintplayer/ui-core/component';
 import { attachDropdownMenu, dropdownItemDisabled, dropdownMenuItems } from '@mintplayer/ui-core/dropdown-menu';
 import { computeOverflowIds, computeOverflowOrder, observeOverflow, type OverflowLayout } from '@mintplayer/ui-core/overflow';
 import { OverlayPresence, phaseState, placeBeside, trackBeside } from '@mintplayer/ui-core/overlay';
-import { attachSortableHint, connectedSortableLists, SORTABLE_HELP_CLASS, SortableList, sortableListAround, type SortableMove } from '@mintplayer/ui-core/sortable';
+import { attachSortableHint, connectedSortableLists, SORTABLE_DRAGGING_ATTR, SORTABLE_HELP_CLASS, SortableList, sortableListAround, type SortableMove } from '@mintplayer/ui-core/sortable';
 import { buttonBarMessages } from './messages';
 import type { ButtonBarButton, ButtonBarChange, ButtonBarClick, ButtonBarCommand, ButtonBarGroup } from './types';
 import {
@@ -57,6 +57,26 @@ const NO_EDITORS = { renaming: null, renameInvalid: false, confirming: null, con
 
 const sameKeys = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((key, i) => key === b[i]);
 const indexOf = (element: Element | null, attr: string) => Number(element?.getAttribute(attr) ?? -1);
+
+/** What would let a copy of a button answer for the button: its ids, its place in the bar, the drag's marks. */
+const IDENTITY = /^(id|tabindex|aria-describedby|aria-controls|data-bb-.*|data-sortable-.*)$/;
+
+/**
+ * The button as the pointer drags it along (#485): a copy that looks the same and answers to nothing. The
+ * ghost it goes in is hidden from screen readers already. A group keeps its name as its ghost, because a
+ * copy of all its buttons would cover the place it is dragged to.
+ */
+function buttonGhost(button: HTMLElement): HTMLElement {
+  const copy = button.cloneNode(true) as HTMLElement;
+  [copy, ...copy.querySelectorAll('*')].map((element) =>
+    element
+      .getAttributeNames()
+      .filter((name) => IDENTITY.test(name))
+      .map((name) => element.removeAttribute(name)),
+  );
+  copy.setAttribute('inert', '');
+  return copy;
+}
 
 function attachButtonBar(api: Api): () => void {
   const host = api.host;
@@ -201,6 +221,10 @@ function attachButtonBar(api: Api): () => void {
       return;
     }
     const customize = api.state().mode === 'customize';
+    if (customize && (event.key === 'Delete' || event.key === 'Backspace')) {
+      onRemoveKey(event, target);
+      return;
+    }
     // A menu button (APG): ArrowDown opens on the first item, ArrowUp on the last.
     const more = target.closest<HTMLElement>(`[${BUTTON_BAR_ACTION_ATTR}="more"]`);
     if (more && !vertical() && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -220,6 +244,19 @@ function attachButtonBar(api: Api): () => void {
     if (to < 0 || to >= all.length || to === from) return;
     event.preventDefault();
     all[to].focus();
+  };
+
+  /** Delete or Backspace on a button or a group's name: what "Remove" and "Remove group" in its menu do (#485). */
+  const onRemoveKey = (event: KeyboardEvent, target: HTMLElement) => {
+    const control = target.closest<HTMLElement>(`[${BUTTON_BAR_ACTION_ATTR}="button-menu"], [${BUTTON_BAR_ACTION_ATTR}="group-menu"]`);
+    // Picked up with the keyboard, the item is being moved.
+    if (!control || event.shiftKey || control.closest(`[${SORTABLE_DRAGGING_ATTR}]`)) return;
+    event.preventDefault();
+    // Focus moves on to the next item, so a held key would empty the bar.
+    if (event.repeat) return;
+    const g = indexOf(control, BUTTON_BAR_GROUP_ATTR);
+    if (control.getAttribute(BUTTON_BAR_ACTION_ATTR) === 'button-menu') removeButton(g, indexOf(control, BUTTON_BAR_BUTTON_ATTR));
+    else askRemoveGroup(g);
   };
 
   /* ----- the inline editors ----- */
@@ -537,15 +574,10 @@ function attachButtonBar(api: Api): () => void {
         list.pickUp(element);
         return;
       }
-      case 'remove-button': {
-        const button = owner?.buttons[mb];
-        if (!button || !owner) return;
+      case 'remove-button':
         close();
-        emit({ type: 'button-remove', item: button, from: { list: owner, index: mb } });
-        say(m().removed(commandOf(button)?.label ?? '', owner.label));
-        focusAfterButton(mg, mb, owner.buttons.length - 1);
+        removeButton(mg, mb);
         return;
-      }
       case 'rename-group':
         close();
         api.setState({ renaming: mg, renameInvalid: false, confirming: null });
@@ -553,10 +585,7 @@ function attachButtonBar(api: Api): () => void {
         return;
       case 'remove-group':
         close();
-        if (owner && owner.buttons.length > 0) {
-          api.setState({ confirming: mg, renaming: null });
-          focusSoon(byAction('cancel-remove', mg));
-        } else removeGroup(mg);
+        askRemoveGroup(mg);
         return;
     }
   }
@@ -566,6 +595,25 @@ function attachButtonBar(api: Api): () => void {
     api.setState(NO_EDITORS);
     emit({ type: 'reset' });
     say(m().wasReset);
+  }
+
+  function removeButton(g: number, b: number) {
+    const group = groupAt(g);
+    const button = group?.buttons[b];
+    if (!group || !button) return;
+    emit({ type: 'button-remove', item: button, from: { list: group, index: b } });
+    say(m().removed(commandOf(button)?.label ?? '', group.label));
+    focusAfterButton(g, b, group.buttons.length - 1);
+  }
+
+  /** A group with buttons asks first, with focus on Cancel; an empty one goes at once. */
+  function askRemoveGroup(g: number) {
+    if (!groupAt(g)?.buttons.length) {
+      removeGroup(g);
+      return;
+    }
+    api.setState({ confirming: g, renaming: null });
+    focusSoon(byAction('cancel-remove', g));
   }
 
   function removeGroup(g: number) {
@@ -621,6 +669,7 @@ function attachButtonBar(api: Api): () => void {
           connect: () => `${connectKey()}:buttons`,
           label: () => groupAt(indexOf(box, BUTTON_BAR_GROUP_ATTR))?.label ?? null,
           itemLabel: (button) => commandOf(button as ButtonBarButton)?.label,
+          ghost: buttonGhost,
           move: onMove('button'),
         }),
       ),

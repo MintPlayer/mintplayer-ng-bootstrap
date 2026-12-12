@@ -5,7 +5,7 @@ export const DEFAULT_BUTTON_BAR_MESSAGES: ButtonBarMessages = {
   more: 'More',
   instructions:
     'Press Enter for this item\'s options. Alt with an arrow key moves it, Alt+Home or Alt+End to either end of its group, ' +
-    'Alt+Page Up and Alt+Page Down to the previous or next group.',
+    'Alt+Page Up and Alt+Page Down to the previous or next group. Delete removes it.',
   moveTo: (group, bar) => (bar ? `Move to ${group} (${bar})` : `Move to ${group}`),
   moveWithKeys: 'Move with the arrow keys',
   remove: 'Remove',

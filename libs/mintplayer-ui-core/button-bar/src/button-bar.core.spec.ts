@@ -593,6 +593,18 @@ describe('button bar: customize mode (D7)', () => {
     h.dispose();
   });
 
+  it('leaves a button alone when Delete is pressed while the keyboard is moving it, or with a modifier', async () => {
+    const h = await customize();
+    const button = h.q('[data-bb-action="button-menu"][data-bb-group="0"][data-bb-button="0"]')!;
+    button.focus();
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', shiftKey: true, bubbles: true, cancelable: true }));
+    button.setAttribute('data-sortable-dragging', 'keyboard');
+    await h.key(button, 'Delete');
+    expect(h.events('customizeChange')).toEqual([]);
+    button.removeAttribute('data-sortable-dragging');
+    h.dispose();
+  });
+
   it('asks before Delete on a group\'s name removes a group with buttons, with focus on Cancel', async () => {
     const h = await customize();
     const name = h.q('[data-bb-action="group-menu"][data-bb-group="0"]')!;
@@ -622,5 +634,7 @@ describe('filterCommands', () => {
     expect(filterCommands(COMMANDS, 'file').map((c) => c.id)).toEqual(['save', 'open']);
     expect(filterCommands(COMMANDS, 'format ita').map((c) => c.id)).toEqual(['italic']);
     expect(filterCommands(COMMANDS, '  ').map((c) => c.id)).toHaveLength(5);
+    // A note says where a command stands, so a search for "draw" would list everything in Draw (#485 Q11).
+    expect(filterCommands([{ id: 'copy', label: 'Copy', note: 'In Draw' }], 'draw')).toEqual([]);
   });
 });

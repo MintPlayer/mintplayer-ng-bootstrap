@@ -4,6 +4,16 @@
  */
 export const DRAGGING_ATTR = 'data-sortable-dragging';
 
+/**
+ * An element that wants to know when a drag rests on it marks itself with this attribute (#485): a tab
+ * that brings its pane forward, so the drop can go there. The drag engine then dispatches
+ * `DRAG_HOLD_EVENT` on it, bubbling, once for each stay of `DRAG_HOLD_MS`. Its own pointer events
+ * tell it nothing, because the dragged item has captured the pointer.
+ */
+export const DRAG_HOLD_ATTR = 'data-mp-drag-hold';
+export const DRAG_HOLD_EVENT = 'mp-drag-hold';
+export const DRAG_HOLD_MS = 500;
+
 export interface Point {
   x: number;
   y: number;
