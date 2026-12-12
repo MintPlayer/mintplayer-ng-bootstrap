@@ -213,6 +213,14 @@
   inline-size: 18rem;
 }
 
+// On a phone the picker takes the width of the screen, less the 8px placeBeside keeps clear on each side.
+// The viewport decides, not a container: the panel is fixed to it.
+@media (max-width: 575.98px) {
+  .button-bar-picker {
+    inline-size: calc(100vw - 1rem);
+  }
+}
+
 // The filter lines up with the options' text.
 .button-bar-picker > .form-control {
   inline-size: auto;

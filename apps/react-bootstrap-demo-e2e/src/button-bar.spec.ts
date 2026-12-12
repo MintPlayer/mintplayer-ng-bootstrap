@@ -61,6 +61,31 @@ test.describe('button bar (#483)', () => {
     await expect(more).toBeFocused();
   });
 
+  test('focus moves to More when its button does', async ({ page }) => {
+    const formatting = bar(page, 'Formatting');
+    await button(formatting, 'New').focus();
+    await page.setViewportSize({ width: 560, height: 900 });
+    await expect(button(formatting, 'New')).toHaveCount(0);
+    await expect(button(formatting, 'More')).toBeFocused();
+  });
+
+  test('on a phone the bar is one row with More, and the command picker takes the screen width', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const formatting = bar(page, 'Formatting');
+    await expect(button(formatting, 'More')).toBeVisible();
+    const barBox = (await formatting.boundingBox())!;
+    const moreBox = (await button(formatting, 'More').boundingBox())!;
+    expect(barBox.height).toBeLessThan(moreBox.height * 1.5);
+    expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(390);
+
+    await page.getByTestId('customize').click();
+    await button(bar(page, 'Standard'), 'Add a command to Edit').click();
+    const picker = (await page.getByRole('dialog', { name: 'Add a command to Edit' }).boundingBox())!;
+    expect(picker.width).toBeGreaterThanOrEqual(390 - 2 * 8 - 1);
+    expect(picker.x).toBeGreaterThanOrEqual(0);
+    expect(picker.x + picker.width).toBeLessThanOrEqual(390);
+  });
+
   test('wrap takes more lines and never shows More', async ({ page }) => {
     await page.setViewportSize({ width: 560, height: 900 });
     const wrapped = bar(page, 'Wrapped');
@@ -99,6 +124,23 @@ test.describe('button bar (#483)', () => {
       await menu(page).getByRole('menuitem', { name: /^Move to Edit/ }).click();
       await expect(button(group(standard, 'Edit'), 'Find')).toBeVisible();
       await expect(button(review, 'Find')).toHaveCount(0);
+    });
+
+    test('adds a group, and moves it to the other bar with its focus', async ({ page }) => {
+      const standard = bar(page, 'Standard');
+      const review = bar(page, 'Review');
+      await button(standard, 'Add group').click();
+      const name = standard.getByRole('textbox', { name: 'Group name' });
+      await expect(name).toBeFocused();
+      await name.fill('Mine');
+      await name.press('Enter');
+      await expect(group(standard, 'Mine')).toBeVisible();
+      await expect(button(standard, 'Mine')).toBeFocused();
+
+      await page.keyboard.press('Alt+PageDown');
+      await expect(group(review, 'Mine')).toBeVisible();
+      await expect(group(standard, 'Mine')).toHaveCount(0);
+      await expect(button(review, 'Mine')).toBeFocused();
     });
 
     test('rename refuses an empty name, then renames the group', async ({ page }) => {

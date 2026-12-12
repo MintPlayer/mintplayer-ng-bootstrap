@@ -2,26 +2,29 @@
 
 PRD: [customizable-tool-uis-483.md](./customizable-tool-uis-483.md)
 
-Status: **Accepted, 2026-12-11.**
+Status: **Accepted, 2026-12-11; M0 and M2–M9 implemented, 2026-12-12. M1 was not done as written (below).**
 - The three read-only investigations are done (PRD §2).
-- S1–S6 are run, with notes in `docs/prd/spikes/issue-483/` (PRD §8.3). S7 runs on the real bar in M6.
-- M0 is done in two grilling rounds (PRD §8.1, §8.2).
+- S1–S7 are run (PRD §8.3), with notes for S1–S6 in `docs/prd/spikes/issue-483/`. S7 ran on the real bar, after M9.
+- M0 took three grilling rounds (PRD §8.1, §8.2, §8.4). The third came after M9; its answers (Q17–Q20) are built.
+- M10 is the sweep, the push and the pull request, whose description lists what ran.
+- The milestones below are the original plan. A line that starts with **As built** says where the result differs;
+  PRD §4 is the full description.
 
 Branch `feat/483-customizable-tool-uis`, from `master` 2795f7013.
 - One PR here, as one task. Mercator's adoption is part of MintPlayer.Spark#822, after the release (PRD §10).
 - **The spikes come before M0's answers are final.** Several questions depend on what the spikes measure:
   Q2 and Q3 on S1 and S4, Q5 on S5, Q15 on S6, Q16 on S7. M0 can open with the other questions.
 
-**Tests first**, as in #479 and #481:
-- M1 writes the specs of every milestone (PRD §9). One targeted run of only those files records them red.
-- Each later milestone turns its own specs green. Everything else is verified by reading and type-checking.
+**Tests first** was the plan, as in #479 and #481. **As built**, each milestone's specs were written with its code:
+- No red run on `master` was recorded, so nothing shows that a spec fails without its feature.
+- Everything else is verified by reading and type-checking.
 - The full sweep runs **once**, in M10. Push once, at the end of M10.
 
 | Milestone | Scope |
 |---|---|
 | S1–S7 | Spikes (below) |
 | M0 | The owner's answers to PRD §8 |
-| M1 | Specs written, each recorded red on `master` for its recorded reason |
+| M1 | Specs written, each recorded red on `master` for its recorded reason (not done: written per milestone) |
 | M2 | The overflow core (D5); priority-nav moves onto it |
 | M3 | Dock: `showDockPane`, `reconcileDockLayout`, the `zIndex` compaction (D8, D9) |
 | M4 | The sortable engine: pointer, touch, hit test, preview, keyboard, announcements (D2, D3) |
@@ -169,6 +172,8 @@ M2 and M3, which do not depend on them.
   - the e2e suites of the three demos.
 - **Red for the recorded reason:** each test fails on `master`, on a missing export or its defect. A test that
   fails for another reason, such as a missing selector or a timeout, does not count.
+- **As built:** skipped. The unit specs came with M2–M7, the e2e specs after M9, and the two `*.aria.spec.ts`,
+  the touch e2e and the phone e2e last, when the PRD was checked against the branch.
 - Record them red with one targeted run each:
   - from the lib folder, `npx vitest run --config vite.config.mts <file>`;
   - the e2e with `--grep` on the new tests, in Chromium.
@@ -184,6 +189,8 @@ M2 and M3, which do not depend on them.
 - `dock/src/core/closing.ts`: `showDockPane`.
 - `dock/src/core/snapshot.ts`: `reconcileDockLayout`, and the `zIndex` compaction in normalize. `removePane`
   becomes shared inside the core.
+- **As built:** both functions have their specs in `showing.spec.ts`, and toolbar content shrinks with its
+  toolbar (Q15, S6).
 - Re-export both functions from the four fronts' `dock/src/index.ts`.
 - `dock/README.md`: next to "Open and close by name", a section each on showing a pane and restoring a saved
   layout.
@@ -194,11 +201,14 @@ M2 and M3, which do not depend on them.
 - `DragGesture` with the hold S1 chose. `reorderTarget` gains the cross-list keys, or the engine adds them on
   top of it.
 - The core's doc comment states Tier 2.
+- **As built:** the engine class is `SortableList`, and it does not use `reorderTarget`'s keys: a chord always
+  belongs to the list (Q17). A visible key hint shows on keyboard focus (Q18).
 
 ### M5: `sortable-list` (D4)
 - The D10 group: the core, `sortable-list.view.vue` and the manifest. Then `compile-components`, and the Lit
   `cem` target with `--skip-nx-cache`.
 - Extend the conformance lists in the same commit.
+- **As built:** the group also has the directives `[bsSortable]`, `[bsSortableItem]` and `[bsSortableHandle]` (Q1, Q2).
 
 ### M6: `dropdown-menu` and the bar in use mode (D6)
 - `dropdown-menu.ts`: keep an authored `menuitemcheckbox` or `menuitemradio`.
@@ -217,11 +227,14 @@ M2 and M3, which do not depend on them.
 - The `change` union and `group-<n>`.
 - `applyButtonBarChange`.
 - `forms` joins the manifest's partials, for the rename input.
+- **As built:** no visibility toggles and no generated `group-<n>` ids. Buttons are added from a catalog and removed
+  (Q9, Q11), and events carry the consumer's own objects. Reset asks first, unless `changed` is `false` (Q19).
 
 ### M8: the bar in dock toolbars (D10)
 - Whatever S6 found the dock or the bar needs: the host's sizing, `min-width: 0`, vertical trays, the menu's
   layering.
 - Nothing, if S6 found nothing.
+- **As built:** S6's change to the dock's toolbar content landed with M3. Toolbars no longer scroll (Q15).
 
 ### M9: demos and docs
 - The three pages in each demo (PRD §7), each with its keymap.
@@ -234,6 +247,7 @@ M2 and M3, which do not depend on them.
   - `compile-components-check`;
   - the four libs' builds;
   - unit tests of `mintplayer-ui-core` and the four fronts;
-  - the e2e of the three demos in Chromium, Firefox and WebKit.
+  - the e2e specs this change touches, in the three demos, in each suite's own browsers: Chromium and Firefox,
+    and WebKit for React and Vue.
 - **Push once,** then open the PR against `master`. Its description says what ran, and what the spikes
   measured.

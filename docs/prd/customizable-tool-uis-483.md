@@ -2,14 +2,15 @@
 
 Issue: [#483](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/483) · Plan:
 [customizable-tool-uis-483-plan.md](./customizable-tool-uis-483-plan.md) · Spikes: `docs/prd/spikes/issue-483/` ·
-Status: **Accepted, 2026-12-11. The owner answered §8 (M0); spikes S1–S6 ran (§8.3); §4 describes what was
-built.**
+Status: **Accepted, 2026-12-11; M0–M9 implemented, 2026-12-12. The owner answered §8 in three rounds (§8.1, §8.2,
+§8.4); spikes S1–S7 ran (§8.3); §4 describes what was built.**
 - The three investigations read `master` 2795f7013 and Mercator in MintPlayer.Spark (`tool-windows.ts`,
   `editor.component.ts`). They also read MintPlayer.Spark#822. The main session checked their key facts
   against the source.
-- §4 was rewritten after M0 from the owner's answers (§8.1, §8.2) and the spikes (§8.3); §8 keeps the
+- §4 was rewritten after M0 from the owner's answers (§8.1, §8.2, §8.4) and the spikes (§8.3); §8 keeps the
   original questions, so the reasons for each change stay on record.
-- Specs are written before the code (plan M1), as in #479 and #481.
+- Unlike #479 and #481, the specs were written with each milestone, not before the code, and no red run on
+  `master` was recorded (plan M1).
 
 Companion change: MintPlayer.Spark#822 (tool windows as a preset plus the user's own changes) adopts this
 after the release (§10).
@@ -320,7 +321,8 @@ the PRD's history; §8 records why each changed.
     Renaming is inline (Enter commits, Escape cancels, an empty name is refused through `errorFeedback()`).
     Removing a group that still has buttons asks first, inline in its header (Q9); an empty one goes at once.
   - **Each group** ends in "Add a command": a **filterable picker** (Q catalog) — a search input over a
-    listbox of the catalog grouped by category, `aria-activedescendant`, Enter adds.
+    listbox of the catalog grouped by category, `aria-activedescendant`, Enter adds. On a phone (below 576px)
+    it takes the width of the screen.
   - **After the last group:** "Add a group" (an inline name editor), "Reset", "Done" (sets `mode` to `use`).
 - **Reset asks first, when there is something to lose (Q19).** In place, like removing a group: "Reset this
   toolbar?" with Reset and Cancel, the focus on Cancel. The bar does not know the consumer's preset, so the
@@ -412,7 +414,8 @@ reconcileDockLayout(saved: unknown, options: {
 - **One message, one channel.** Moves go to the live region; instructions to `aria-describedby`, and the
   visible hint is that same node; a refused
   name to `errorFeedback()`; the picker's "no commands match" is plain text, not a live region.
-- **Reduced motion:** the preview's transitions honour `prefers-reduced-motion`.
+- **Reduced motion:** nothing to switch off. Neither the list's nor the bar's sheet has a transition or an
+  animation.
 
 ## 5. API summary
 
@@ -568,11 +571,9 @@ The notes are in `docs/prd/spikes/issue-483/`.
 - **Q20. The server render of a bar that will have More:** one clipped row instead of wrapped, so the page does
   not jump at hydration.
 
+## 9. Tests
 
-## 9. Tests (written first, plan M1)
-
-Each new test is recorded red on `master`, failing on its defect or on the missing API, as #481's T1 requires.
-A test that fails for another reason does not count.
+The tests were written with each milestone (plan M1), and the e2e after the demos.
 
 - **The sortable engine (vitest, jsdom):**
   - the insertion index in vertical, horizontal and wrapping lists, and across two connected lists;
@@ -584,9 +585,9 @@ A test that fails for another reason does not count.
   - the key hint: keyboard focus only, kept while focus moves inside, Escape, one at a time (Q18);
   - each `messages` string, Escape and `pointercancel`;
   - `applySortableMove`.
-- **`sortable-list`:** an `*.aria.spec.ts` per front (list roles, the handle's name, the instructions only when
-  hydrated). Extend the conformance lists in the same commit: attribute and ARIA passthrough, scoping, and
-  no custom elements in fronts.
+- **`sortable-list`:** `sortable.aria.spec.ts`, on the core, where the four fronts' ARIA is written: list roles,
+  the handle's name, the instructions as one node that is no live region, and neither before hydration. The
+  conformance lists gain both components: attribute passthrough (React, Vue) and scoping.
 - **The overflow core:** priority-nav's `overflow.spec.ts` moves with the math. Add new cases for groups (the
   inner and the outer gap, an emptied group) and `moreGap`.
 - **`button-bar`:**
@@ -595,21 +596,26 @@ A test that fails for another reason does not count.
   - focus moving to "More";
   - every `customizeChange`, the picker's filter, the inline rename, and the inline confirms (a group, Reset with
     and without `changed`);
-  - `applyButtonBarChange`, one case per change, custom group fields kept.
+  - `applyButtonBarChange`, one case per change, custom group fields kept;
+  - `button-bar.aria.spec.ts`: names, roles and states in both modes, the refused name's message, one tab stop.
 - **`dropdown-menu`:** an authored `menuitemcheckbox` keeps its role.
-- **The dock** (in `closing.spec.ts` and `snapshot.spec.ts`):
+- **The dock** (in `showing.spec.ts`):
   - `showDockPane`'s five cases;
   - compacting `zIndex` with the order kept;
   - `reconcileDockLayout`: an unknown pane dropped, a duplicate dropped, a new pane closed, a new pane at an
     anchor, an anchor to a closed pane falling back, a non-closable pane reopened, garbage made empty.
-- **e2e, in the three demos:**
-  - a pointer drag within a list and between lists (Chromium, Firefox, WebKit);
+- **e2e, in the three demos** (Chromium and Firefox; React and Vue also in WebKit, which the Angular suite does
+  not run):
+  - a pointer drag within a list and between lists;
   - a touch-hold drag (Chromium touch emulation; S1 covers real devices);
-  - a keyboard move and its announcement;
-  - the bar at 390px, and its "More" menu;
-  - customize mode: add a command, rename, remove, "Move to…", Reset;
+  - a keyboard move and its announcement, a chord with nowhere to go, pick-up mode, and the key hint;
+  - the bar at 390px, its "More" menu, and focus moving to More;
+  - customize mode: add a command, add a group and move it to the other bar, rename, remove, "Move to…", Reset,
+    and where focus goes after each;
+  - the server render: disabled buttons on one clipped row;
   - a dock toolbar's bar: its menu is not clipped;
-  - `showDockPane` raises a floating window.
+  - `showDockPane` raises a floating window, and `reconcileDockLayout` restores a stale layout.
+- **Not automated, for the owner:** touch on a real phone (S1), a real Alt+Left, and NVDA (S4).
 
 ## 10. Mercator (MintPlayer.Spark#822)
 

@@ -108,6 +108,40 @@ test.describe('sortable (#483)', () => {
     await expect(lastMove(page)).toHaveText('Last move: Elderberry: 5 → 1');
   });
 
+  test.describe('with a finger', () => {
+    test.use({ hasTouch: true });
+
+    test('an item drags after the 600 ms hold, and a quick swipe moves nothing', async ({ page, browserName }) => {
+      test.skip(browserName !== 'chromium', 'touch input goes through CDP');
+      const fruit = list(page, 'Fruit');
+      const item = (name: string) => fruit.getByRole('listitem').filter({ hasText: name });
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+        cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+      const centre = async (name: string, at = 0.5) => {
+        const box = (await item(name).boundingBox())!;
+        return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height * at) };
+      };
+
+      const swipe = await centre('Apple');
+      await touch('touchStart', swipe.x, swipe.y);
+      for (const step of [10, 20, 30]) await touch('touchMove', swipe.x, swipe.y + step);
+      await touch('touchEnd');
+      await expect(lastMove(page)).toHaveText('Last move: none');
+
+      const from = await centre('Apple');
+      const to = await centre('Cherry', 0.75);
+      await touch('touchStart', from.x, from.y);
+      await page.waitForTimeout(700);
+      for (const step of [0.25, 0.5, 0.75, 1]) {
+        await touch('touchMove', from.x, Math.round(from.y + (to.y - from.y) * step));
+        await page.waitForTimeout(32);
+      }
+      await touch('touchEnd');
+      await expect.poll(() => order(fruit)).toEqual(['Banana', 'Cherry', 'Apple', 'Date', 'Elderberry']);
+    });
+  });
+
   test('connected lists: Alt+PageDown and a mouse drag move an item into the other list', async ({ page }) => {
     await handle(page, 'Write the spec').focus();
     await page.keyboard.press('Alt+PageDown');
