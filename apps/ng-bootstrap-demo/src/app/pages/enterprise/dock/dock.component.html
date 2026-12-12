@@ -121,7 +121,11 @@
     A CAD-like shell. Toolbars live in trays along the edges (drag one by its dotted thumb, or out of
     every tray to float it); tool palettes get a caption and lay out in a column beside the drawing and
     in a row above or below it. The drawing cannot be moved or closed. The Windows buttons close a pane
-    and reopen it where it stood.
+    and reopen it where it stood; the Show buttons open it or bring it to the front.
+  </p>
+  <p>
+    A toolbar does not scroll: its content gets the toolbar's width, and what does not fit is cut off. The Standard
+    toolbar holds a button bar, so there the extra buttons move into a More menu instead, and the user can customize it.
   </p>
 
   <details class="mb-2">
@@ -155,7 +159,7 @@
   }
 
   <bs-dock-manager [(layout)]="cadLayout" [panes]="cadPanes" aria-label="Drawing workspace" class="dock-demo__surface dock-demo__cad">
-    <ng-container *bsDockManagerPane="let pane; let orientation = orientation; let overflowing = overflowing">
+    <ng-container *bsDockManagerPane="let pane; let orientation = orientation">
       @switch (pane) {
         @case ('drawing') {
           <div class="cad-drawing" role="img" aria-label="Drawing canvas"></div>

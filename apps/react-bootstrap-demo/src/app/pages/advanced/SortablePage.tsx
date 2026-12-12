@@ -47,6 +47,14 @@ function LaneCard({ lane }) {
   </section>;
 }`;
 
+const OPTIONS_SOURCE = `// At most three tasks in progress; reordering inside the list is always fine.
+<BsSortableList aria-label="Doing" connect="tasks" items={doing} onMove={onMove}
+  canDrop={(item, from, to) => from.list === to.list || doing.length < 3} />
+
+// Ask the server once, at the drop: the item stays busy until it answers.
+<BsSortableList aria-label="Done" connect="tasks" items={done} onMove={onMove}
+  confirmDrop={async (move) => (await fetch('/api/tasks/finish', { method: 'POST', body: JSON.stringify(move.item) })).ok} />`;
+
 function describe(move: SortableMove): string {
   const item = move.item as string | Task | Lane;
   const name = typeof item === 'string' ? item : 'title' in item ? item.title : item.name;
@@ -120,6 +128,7 @@ export function SortablePage() {
           <li><kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> in a row) moves the focused item one place.</li>
           <li><kbd>Alt</kbd>+<kbd>Home</kbd> / <kbd>End</kbd> moves it to either end; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next connected list.</li>
           <li><kbd>Space</kbd> on a handle picks the item up: the arrows show where it will land, <kbd>Enter</kbd> or <kbd>Space</kbd> drops it, <kbd>Escape</kbd> puts it back.</li>
+          <li>When the item cannot move any further, the list still keeps these keys and announces its position. An arrow across the list is the browser's: <kbd>Alt</kbd>+<kbd>←</kbd> goes back a page in a vertical list.</li>
           <li>While the keyboard is on an item, these keys show below the list; <kbd>Escape</kbd> hides them.</li>
         </ul>
       </details>
@@ -162,6 +171,18 @@ export function SortablePage() {
           onCardMove={moveCard}
         />
         <BsCodeSnippet language="tsx" code={HOOKS_SOURCE} />
+      </section>
+
+      <section>
+        <h2>Refusing a move, and other options</h2>
+        <ul>
+          <li><code>canDrop</code> is asked while an item hovers over a place, and for each keyboard step: the item cannot land where it returns <code>false</code>. The list the item would land in answers.</li>
+          <li><code>confirmDrop</code> is asked once, at the drop. It may return a promise: the item stays busy until it settles, and <code>false</code> puts it back.</li>
+          <li><code>trackBy</code> gives each item a key. Without one, items are matched by object identity, so set it when every fetch builds new objects.</li>
+          <li><code>disabled</code> stops dragging and moving by keyboard.</li>
+          <li><code>itemLabel</code> names an item in announcements, and <code>messages</code> replaces the English texts: the key hint, the handle's name and every announcement.</li>
+        </ul>
+        <BsCodeSnippet language="tsx" code={OPTIONS_SOURCE} />
       </section>
     </div>
   );

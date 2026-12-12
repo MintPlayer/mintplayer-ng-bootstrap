@@ -11,6 +11,7 @@
     <li><kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> in a row) moves the focused item one place.</li>
     <li><kbd>Alt</kbd>+<kbd>Home</kbd> / <kbd>End</kbd> moves it to either end; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next connected list.</li>
     <li><kbd>Space</kbd> on a handle picks the item up: the arrows show where it will land, <kbd>Enter</kbd> or <kbd>Space</kbd> drops it, <kbd>Escape</kbd> puts it back.</li>
+    <li>When the item cannot move any further, the list still keeps these keys and announces its position. An arrow across the list is the browser's: <kbd>Alt</kbd>+<kbd>←</kbd> goes back a page in a vertical list.</li>
     <li>While the keyboard is on an item, these keys show below the list; <kbd>Escape</kbd> hides them.</li>
   </ul>
 </details>
@@ -29,6 +30,7 @@
   <bs-sortable-list aria-label="Done" data-testid="done" connect="tasks" [items]="done()" (move)="moveTask($event)"></bs-sortable-list>
 </div>
 <bs-code-snippet [code]="snippetConnectedHtml" [language]="'html'"></bs-code-snippet>
+<bs-code-snippet [code]="snippetConnectedTs" [language]="'ts'"></bs-code-snippet>
 
 <h2>Two levels, your own markup</h2>
 <p>Lanes move by their handle; cards move inside a lane and between lanes.</p>
@@ -44,3 +46,14 @@
   }
 </div>
 <bs-code-snippet [code]="snippetDirectiveHtml" [language]="'html'"></bs-code-snippet>
+
+<h2>Refusing a move, and other options</h2>
+<ul>
+  <li><code>canDrop</code> is asked while an item hovers over a place, and for each keyboard step: the item cannot land where it returns <code>false</code>. The list the item would land in answers.</li>
+  <li><code>confirmDrop</code> is asked once, at the drop. It may return a promise: the item stays busy until it settles, and <code>false</code> puts it back.</li>
+  <li><code>trackBy</code> gives each item a key. Without one, items are matched by object identity, so set it when every fetch builds new objects.</li>
+  <li><code>disabled</code> stops dragging and moving by keyboard.</li>
+  <li><code>itemLabel</code> names an item in announcements, and <code>messages</code> replaces the English texts: the key hint, the handle's name and every announcement.</li>
+</ul>
+<bs-code-snippet [code]="snippetOptionsHtml" [language]="'html'"></bs-code-snippet>
+<bs-code-snippet [code]="snippetOptionsTs" [language]="'ts'"></bs-code-snippet>

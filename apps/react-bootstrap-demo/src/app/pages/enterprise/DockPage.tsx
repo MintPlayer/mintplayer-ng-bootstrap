@@ -164,7 +164,10 @@ const TOOLS_SOURCE = `const PANES: DockPanesOptions = {
   onLayoutChange={setLayout}
   panes={PANES}
   // 'vertical' beside the drawing, 'horizontal' above or below it, or floating
-  pane={({ pane, orientation }) => <MyPalette pane={pane} orientation={orientation} />}
+  pane={({ pane, orientation }) => pane === 'standard'
+    // a button bar moves what does not fit into its More menu
+    ? <BsButtonBar aria-label="Standard commands" commands={commands} groups={groups} orientation={orientation} />
+    : <MyPalette pane={pane} orientation={orientation} />}
 />
 
 // A Windows menu: pure functions over the layout, in every framework.
@@ -279,7 +282,11 @@ export function DockPage() {
           A CAD-like shell. Toolbars live in trays along the edges (drag one by its dotted thumb, or out of
           every tray to float it); tool palettes get a caption and lay out in a column beside the drawing and
           in a row above or below it. The drawing cannot be moved or closed. The Windows buttons close a pane
-          and reopen it where it stood.
+          and reopen it where it stood; the Show buttons open it or bring it to the front.
+        </p>
+        <p>
+          A toolbar does not scroll: its content gets the toolbar's width, and what does not fit is cut off. The Standard
+          toolbar holds a button bar, so there the extra buttons move into a More menu instead, and the user can customize it.
         </p>
         <details className="mb-2">
           <summary>Keyboard shortcuts</summary>

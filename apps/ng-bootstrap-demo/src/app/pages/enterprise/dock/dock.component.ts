@@ -321,7 +321,10 @@ export class DockComponent {
         @switch (pane) {
           <!-- 'vertical' beside the drawing, 'horizontal' above or below it, or floating -->
           @case ('draw') { <my-palette [orientation]="orientation" /> }
-          @case ('standard') { <my-toolbar /> }
+          <!-- a button bar moves what does not fit into its More menu -->
+          @case ('standard') {
+            <bs-button-bar aria-label="Standard commands" [commands]="commands" [groups]="groups()" [orientation]="orientation" />
+          }
         }
       </ng-container>
     </bs-dock-manager>

@@ -95,6 +95,31 @@ export class SortableComponent {
     <bs-sortable-list aria-label="Done" connect="tasks" [items]="done()" (move)="moveTask($event)" />
   `;
 
+  protected readonly snippetConnectedTs = dedent`
+    import { applySortableMove, type SortableMove } from '@mintplayer/ng-bootstrap/sortable';
+
+    // Each list takes its own half: the one the item left, and the one it joined.
+    moveTask(move: SortableMove): void {
+      this.todo.update((list) => applySortableMove(list, move));
+      this.done.update((list) => applySortableMove(list, move));
+    }
+  `;
+
+  protected readonly snippetOptionsHtml = dedent`
+    <bs-sortable-list aria-label="Doing" connect="tasks" [items]="doing()" [canDrop]="hasRoom" (move)="moveTask($event)" />
+    <bs-sortable-list aria-label="Done" connect="tasks" [items]="done()" [confirmDrop]="mayFinish" (move)="moveTask($event)" />
+  `;
+
+  protected readonly snippetOptionsTs = dedent`
+    // At most three tasks in progress; reordering inside the list is always fine.
+    readonly hasRoom = (item: unknown, from: SortablePosition, to: SortablePosition) =>
+      from.list === to.list || this.doing().length < 3;
+
+    // Ask the server once, at the drop.
+    readonly mayFinish = (move: SortableMove) =>
+      firstValueFrom(this.http.post<boolean>('/api/tasks/finish', move.item));
+  `;
+
   protected readonly snippetDirectiveHtml = dedent`
     <!-- Your own markup: the container, its items and (for the keyboard) a handle. -->
     <div [bsSortable]="lanes()" orientation="horizontal" aria-label="Lanes" (move)="moveLane($event)">

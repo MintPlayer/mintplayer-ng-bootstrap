@@ -69,6 +69,18 @@ function customize(change: ButtonBarChange): void {
   review.value = applyButtonBarChange(review.value, change);
 }
 
+const DATA_SOURCE = `import { applyButtonBarChange, type ButtonBarCommand, type ButtonBarGroup } from '@mintplayer/vue-bootstrap/button-bar';
+
+// The catalog: every command, with its label (the accessible name), icon and category.
+const commands: ButtonBarCommand[] = [
+  { id: 'save', label: 'Save', icon: '💾', category: 'File' },
+  { id: 'bold', label: 'Bold', icon: '𝐁', category: 'Format', pressed: true },  // a toggle
+];
+// The groups: placements of commands. A lower priority stays visible longer.
+const PRESET: ButtonBarGroup[] = [{ label: 'File', buttons: [{ command: 'save', priority: 1 }] }];
+// Shallow: a deep ref hands out a proxy, which never equals PRESET, so Reset would always ask.
+const groups = shallowRef<readonly ButtonBarGroup[]>(PRESET);`;
+
 const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode="mode" :commands="commands" :groups="groups" :changed="groups !== PRESET"
   @button-click="run" @customize-change="(change) => (groups = change.type === 'reset' ? PRESET : applyButtonBarChange(groups, change))">
   <template #iconTemplate="{ command }"><span aria-hidden="true">{{ command.icon }}</span></template>
@@ -155,6 +167,21 @@ const SOURCE = `<BsButtonBar aria-label="Standard" connect="editor" v-model:mode
         />
       </div>
       <BsCodeSnippet :code="SOURCE" language="html" />
+      <BsCodeSnippet :code="DATA_SOURCE" language="ts" />
+    </section>
+
+    <section class="mt-4">
+      <h2>Data and options</h2>
+      <ul>
+        <li><code>commands</code> is your catalog. A command's <code>label</code> is always its accessible name, also when only the icon shows. Set <code>pressed</code> to make it a toggle; a <code>disabled</code> command stays focusable and reports no click.</li>
+        <li><code>groups</code> places commands in the bar. A lower <code>priority</code> stays visible longer; buttons without one move into More first, from the end.</li>
+        <li><code>display</code> is <code>icon</code>, <code>text</code> or <code>icon-text</code>, <code>variant</code> a Bootstrap button variant, and <code>orientation</code> horizontal or vertical.</li>
+        <li><code>connect</code>: bars with the same key exchange buttons and groups. "Move to…" lists the connected bars that are in customize mode too, so give them one <code>mode</code>.</li>
+        <li><code>changed</code> tells the bar whether its groups differ from your preset. Reset asks first, unless it is <code>false</code>.</li>
+        <li><code>trackBy</code> gives each group and button a key. Without one they are matched by object identity.</li>
+        <li><code>messages</code> replaces the English texts, the key hint and the Reset question included.</li>
+        <li>Until the page is live every button is disabled, on one row cut off at the bar's edge, so nothing jumps when More appears.</li>
+      </ul>
     </section>
   </div>
 </template>
