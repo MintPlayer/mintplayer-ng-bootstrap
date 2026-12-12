@@ -4,8 +4,8 @@ Issues: [#485](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/485)
 [#486](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/486) ·
 [#487](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/487) · Plan:
 [dock-tabs-button-bar-485-plan.md](./dock-tabs-button-bar-485-plan.md) · Spikes: `docs/prd/spikes/issue-485/` ·
-Status: **Accepted, 2026-12-12: the owner answered fifteen questions (§7). Nothing is built; the unit specs are written
-and red (§8).**
+Status: **Accepted, 2026-12-12: the owner answered fifteen questions (§7). G1–G8 are built. Not checked yet: a screen
+reader and a real phone.**
 
 - One pull request for the three issues, and for Back and Forward (G8), which the owner added while answering.
 - Three read-only investigations read `master` f94aa76e2. The main session checked their key facts against the source
@@ -38,7 +38,7 @@ All seven gaps exist. Four claims need a correction:
   critical violation for a sibling inside the `tablist`, and a serious one for a button inside a `div role="tab"`
   (S1). D1 uses a third shape.
 - **#485.5, "only a strip of the window is visible".** That is true of the layout data, not of the screen. The dock
-  measures the window and draws it inside. Only the first painted frame shows the strip (S4).
+  measures the window and draws it inside. The strip can be seen for one frame at most, and only in some fronts (S4).
 - **#485.1 leaves out the more natural case.** The issue drags from a third window. A drag between two tabs of the
   **same** window fails for another reason: bringing the second pane forward ends the drag (S2).
 - **#486, the workaround.** A `click` listener on the dock also misses a pane with `movable: false`. Its caption is a
@@ -223,10 +223,17 @@ a clone of a custom element starts up a second time.
 
 - **Nothing changes in what `reconcileDockLayout` returns.** It can't know the width, and the dock draws the window
   inside once it has measured it (S4).
-- **The first frame is fixed:** a window that was never measured is measured before that frame is painted.
+- **The first frame is fixed, in the sheet.** A window whose size isn't known yet is marked `data-measuring`. The dock
+  gives it the host's size, and `translate`, whose percentages are the window's own size, keeps it inside.
+  - Measuring sooner is not enough. The measured size comes back through the front's own rendering, and Angular and
+    React do that a task later. The browser may paint in between: 115 px outside the dock (S4).
+  - Only until the size is known: a translated window is also the containing block of fixed content in it.
+  - A measured size belongs to the panes it was measured with. Sizes are kept by a window's place in the list, so a new
+    layout would otherwise clamp its window by the size of the one before it.
+  - The server's HTML has no host size, so before hydration such a window stands at its stored place, as before.
 - **The documentation says it:** `left` and `top` of an auto-sized window are where it wants to stand, and the dock
   keeps it on the screen. The app need not clamp it.
-- An e2e test pins it: a window reconciled for a smaller viewport is fully visible.
+- An e2e test pins it: a window that a layout puts past the edge is never painted outside the dock.
 
 Not chosen:
 - **An expected width in the pane's options:** it repeats in the app what the dock measures, and it is wrong whenever
@@ -243,9 +250,12 @@ Not chosen:
   - a new `layout` from the app that changes the front pane of exactly **one** stack. A layout that changes several, such
     as a reset or a loaded one, adds no step;
   - a walk along the tabs with the arrow keys is one step: the tab where it stops.
-- **The first step also records where the user was,** so Back can return there.
+- **The first step also records where the user was,** so Back can return there. The dock only knows that for a switch
+  between tabs: the pane that was in front. When the first step is a press on a caption, Back leads nowhere yet.
 - **`goBack()` and `goForward()`** bring the pane to the front of its stack, raise its window if it floats, and fire
   `layoutChange` and `paneActivated`. At the end of the trail they do nothing.
+- **A React front has no methods,** by design (the compiler's README). So `dockGoBack(dock)` and `dockGoForward(dock)`
+  stand beside the component in all four fronts, and take the dock's element, as `closeAccordion(root)` does.
 - **A pane that isn't open any more is skipped.** Opened again later, it is a new step.
 - **A new step after going back drops the way forward,** as in a browser. The trail keeps the last 50 steps.
 - **`historyChange` `{ back, forward }`** fires when either answer changes, so that the app can disable its buttons.
@@ -298,7 +308,7 @@ A close is announced once ("Closed One."), through the dock's live region, as to
 | Q9 | After a cancelled drag? | **The pane that came forward stays** | A slow pass over a tab changes the saved layout |
 | Q10 | Delete on a group's name? | **As "Remove group" in its menu** (the recommendation was nothing) | An empty group goes without a question |
 | Q11 | Where does the catalog text come from? | **A `note` field,** not searched | It goes stale unless the app builds its commands again |
-| Q12 | #485.5? | **No new option.** The first frame is fixed, and it is documented | If Mercator did see the strip, S4 missed something (§10) |
+| Q12 | #485.5? | **No new option.** The first frame is fixed, and it is documented | If Mercator shows the strip for longer than one frame, S4 missed something (§10) |
 | Q13 | Switching back and forth between tabs, the owner's own idea | **Back and Forward over all stacks,** in this pull request | Nothing shows until an app adds buttons |
 | Q14 | What is a step? | **What the user does, and a layout that brings one pane forward** | The dock guesses what a new layout means |
 | Q15 | Back to a closed pane? | **Skipped** | An accidental close has no undo in the dock |
@@ -324,19 +334,22 @@ a selector or a timeout. All other tests in those files pass.
 One more is green already and must stay green: a hold target hears nothing when the drag moves on, ends or is
 cancelled.
 
-**Still to write (plan M1):**
+**Written while building:**
 - Unit:
   - Delete in move mode and during a keyboard move; `disabled` before hydration; the focus when a stack's last pane
-    closes; `recent` through a clone, a normalize and a reconcile; the ghost without the option;
-  - the trail: one step for a walk with the arrow keys, 50 steps at most, and the focus.
-- e2e, in the three demos:
+    closes; `recent` through a normalize and a reconcile; the ghost without the option;
+  - the trail: one step for a walk with the arrow keys, 50 steps at most, and the focus;
+  - two causes of a lost focus after a drop in a pane that was behind, both found in a browser first.
+- e2e, `dock-485.spec.ts`, the same file in the three demos:
   - a hold over a background tab, from a third window and from the same window, and by touch in Chromium;
-  - a tab reordered in its strip; a caption drag that reports nothing;
-  - the ghost's content fits its box;
-  - an auto-sized window after a reconcile is fully visible, in the first frame too;
-  - axe on the dock page with × buttons.
+  - passing over a tab, and Escape; Delete in the bar; the ghost's icon and size;
+  - closing by ×, Delete and middle click, and Panel 1, which may not close; Back and Forward; a tab reordered in its
+    strip;
+  - an auto-sized window that is never painted outside the dock.
+- e2e, `dock-tools.spec.ts`, Angular only: a press on a caption is a step, a drag of that window is not.
+- axe: the existing suites visit the dock page, which now has × buttons.
 
-G7 has no red unit test: jsdom has no layout, and the layout data doesn't change.
+G7 has no red unit test: jsdom has no layout, and the layout data doesn't change. Its e2e test was red in Firefox.
 
 ## 9. Demos and documentation
 

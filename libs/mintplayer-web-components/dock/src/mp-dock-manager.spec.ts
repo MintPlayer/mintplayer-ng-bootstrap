@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit';
-import './generated';
+import { dockGoBack, dockGoForward } from './index';
 import type { MpDockManager } from './generated';
 import type {
   DockLayout,
@@ -321,6 +321,10 @@ describe('closing a document from its tab (#487)', () => {
     expect(closeOf('Search')).toBeNull();
     tab('search').focus();
     key(tab('search'), 'Delete');
+    // Not the browser's autoscroll either: it would swallow the next key.
+    const press = new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true });
+    tab('search').dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
     tab('search').dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
     await settle();
     expect(closed).toEqual([]);
@@ -505,6 +509,19 @@ describe('back and forward through the panes (#487, the trail)', () => {
     await go('goForward');
     expect(front()[0]).toBe('search');
     expect(activated.map((d) => d.pane)).toEqual(['search', 'explorer', 'search']);
+  });
+
+  it('walks by a function that takes the element too, as a React front has no methods', async () => {
+    await mount(structuredClone(WIDE));
+    await visit('search');
+    dockGoBack(dock);
+    await settle();
+    expect(front()[0]).toBe('explorer');
+    dockGoForward(dock);
+    await settle();
+    expect(front()[0]).toBe('search');
+    // Nothing there yet (a ref before the first render), or not a dock.
+    expect(() => [null, undefined, document.body].map((element) => (dockGoBack(element), dockGoForward(element)))).not.toThrow();
   });
 
   it('says which way is open, and drops the way forward when the user goes elsewhere', async () => {

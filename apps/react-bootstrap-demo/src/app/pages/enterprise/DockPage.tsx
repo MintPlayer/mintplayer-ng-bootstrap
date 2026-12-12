@@ -1,7 +1,9 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BsDockManager,
   closeDockPane,
+  dockGoBack,
+  dockGoForward,
   dockOpenPanes,
   isDockPaneOpen,
   openDockPane,
@@ -35,7 +37,7 @@ const INITIAL_LAYOUT: DockLayoutInput = {
 
 /** Titles and kinds live beside the layout, never in it (#474). */
 const PANE_OPTIONS: DockPanesOptions = {
-  'panel-1': { title: 'Panel 1' },
+  'panel-1': { title: 'Panel 1', closable: false },
   'panel-2': { title: 'Panel 2' },
   'panel-3': { title: 'Panel 3' },
 };
@@ -146,11 +148,22 @@ function cadContent(pane: string, orientation: 'horizontal' | 'vertical', standa
   }
 }
 
-const SOURCE = `<BsDockManager
+const SOURCE = `const dock = useRef<HTMLDivElement>(null);
+const [history, setHistory] = useState({ back: false, forward: false });
+
+// aria-disabled, not disabled: a disabled button would drop the focus at the end of the way back
+<button type="button" aria-disabled={!history.back} onClick={() => dockGoBack(dock.current)}>Back</button>
+<button type="button" aria-disabled={!history.forward} onClick={() => dockGoForward(dock.current)}>Forward</button>
+
+<BsDockManager
+  ref={dock}
   layout={layout}
   onLayoutChange={setLayout}
-  panes={PANE_OPTIONS}
+  panes={{ 'panel-1': { title: 'Panel 1', closable: false }, … }} // no ×: the user cannot close it
   pane={({ pane }) => CONTENT[pane]}
+  onHistoryChange={setHistory}
+  onPaneActivated={({ pane }) => setActive(pane)}
+  onPanesClosed={({ panes }) => closed(panes)}
 />`;
 
 const TOOLS_SOURCE = `const PANES: DockPanesOptions = {
@@ -190,6 +203,9 @@ const { layout, dropped, added } = reconcileDockLayout(saved, {
 
 export function DockPage() {
   const [layout, setLayout] = useState<DockLayoutInput>(INITIAL_LAYOUT);
+  const dock = useRef<HTMLDivElement>(null);
+  /** Which way Back and Forward lead somewhere (#487); the dock says when it changes. */
+  const [history, setHistory] = useState({ back: false, forward: false });
   const [cadLayout, setCadLayout] = useState<DockLayoutInput>(CAD_LAYOUT);
   const open = useMemo(() => new Set(dockOpenPanes(cadLayout)), [cadLayout]);
   const [standardGroups, setStandardGroups] = useState<readonly ButtonBarGroup[]>(STANDARD_GROUPS);
@@ -242,6 +258,7 @@ export function DockPage() {
         <ul className="mb-0">
           <li><kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd> — move focus through tab strips, splitter dividers, intersection handles, and floating-pane close buttons</li>
           <li>On a tab strip: <kbd>←</kbd> / <kbd>→</kbd> move between tabs, <kbd>Home</kbd> / <kbd>End</kbd> jump to the first / last one, <kbd>Enter</kbd> / <kbd>Space</kbd> activate the focused tab</li>
+          <li><kbd>Delete</kbd> on a tab, its ×, or a middle click — close its pane. The tab you used before it comes forward, with the focus. A pane with <code>closable: false</code> stays.</li>
           <li>On a splitter divider: <kbd>←</kbd> / <kbd>→</kbd> (or <kbd>↑</kbd> / <kbd>↓</kbd> for a vertical split) resize by 10% — <kbd>Shift</kbd> makes it 1% — and <kbd>Home</kbd> / <kbd>End</kbd> drive it to its limits</li>
           <li>On an intersection handle (the glyph where two splits cross): <kbd>←</kbd> / <kbd>→</kbd> drive the vertical divider and <kbd>↑</kbd> / <kbd>↓</kbd> the horizontal one; <kbd>Home</kbd> / <kbd>End</kbd> drive the vertical one; <kbd>Shift</kbd> is again the 1% fine step</li>
           <li>On a floating pane's edge or corner handle: arrows resize along that handle's axis (10px per step, <kbd>Shift</kbd> for 1px)</li>
@@ -255,14 +272,25 @@ export function DockPage() {
         </ul>
       </details>
 
-      <section style={{ height: 480 }}>
+      <section>
         <h2>Basic usage</h2>
+        <p>
+          A document's tab has a ×. Panel 1 has <code>closable: false</code>, so it has none and stays. Back and Forward walk
+          through the panes you were in, also from one stack to another.
+        </p>
+        <div className="dock-demo__windows" role="group" aria-label="History">
+          <button type="button" className={`btn btn-secondary${history.back ? '' : ' disabled'}`} aria-disabled={!history.back} onClick={() => dockGoBack(dock.current)}>Back</button>
+          <button type="button" className={`btn btn-secondary${history.forward ? '' : ' disabled'}`} aria-disabled={!history.forward} onClick={() => dockGoForward(dock.current)}>Forward</button>
+          <button type="button" className="btn btn-secondary" onClick={() => setLayout(INITIAL_LAYOUT)}>Reset the layout</button>
+        </div>
         <BsDockManager
+          ref={dock}
+          className="dock-demo__basic"
           layout={layout}
           onLayoutChange={setLayout}
           panes={PANE_OPTIONS}
           pane={({ pane }) => CONTENT[pane]}
-          style={{ height: '100%' }}
+          onHistoryChange={setHistory}
         />
       </section>
 

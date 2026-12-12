@@ -13,6 +13,7 @@
     <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
     <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
     <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
+    <li>Customize mode: <kbd>Delete</kbd> or <kbd>Backspace</kbd> removes the focused button, or the group when its name has the focus; a group with buttons asks first.</li>
     <li>Customize mode: while the keyboard is on a button or a group name, these keys show beside the bar; <kbd>Escape</kbd> hides them.</li>
   </ul>
 </details>
@@ -73,9 +74,28 @@
 <bs-code-snippet [code]="snippetHtml" [language]="'html'"></bs-code-snippet>
 <bs-code-snippet [code]="snippetTs" [language]="'ts'"></bs-code-snippet>
 
+<h2 class="mt-4">Bars in tabs</h2>
+<p>
+      Three connected bars in a dock: Draw and Change are tabs of one window, and View stands beside them. Drag a button
+      onto the tab at the back and hold it there for half a second: that pane comes forward, and you can drop the button in its
+      bar. "Add a command" says in which groups each command already stands.
+</p>
+<p>
+  <button type="button" class="btn btn-secondary" data-testid="customize-docked" [attr.aria-pressed]="dockedMode() === 'customize'"
+          (click)="dockedMode.set(dockedMode() === 'customize' ? 'use' : 'customize')">Customize the bars in the dock</button>
+</p>
+<bs-dock-manager class="button-bar-demo__dock" aria-label="Bars in tabs" [(layout)]="dockedLayout" [panes]="dockedPanes">
+  <div *bsDockManagerPane="let pane" class="p-2">
+    <bs-button-bar [attr.aria-label]="dockedPanes[pane]?.title + ' bar'" display="icon" connect="docked" [commands]="dockedCommands()" [groups]="dockedBars()[pane]"
+                   [(mode)]="dockedMode" [changed]="dockedChanged()" (buttonClick)="run($event)" (customizeChange)="customizeDocked($event)">
+      <span *bsButtonBarIconTemplate="let command" class="button-bar-demo__icon">{{ command.icon }}</span>
+    </bs-button-bar>
+  </div>
+</bs-dock-manager>
+
 <h2>Data and options</h2>
 <ul>
-  <li><code>commands</code> is your catalog. A command's <code>label</code> is always its accessible name, also when only the icon shows. Its <code>title</code> is its tooltip, in the bar and in More; without one an icon-only button shows its label. Set <code>pressed</code> to make it a toggle; a <code>disabled</code> command stays focusable and reports no click.</li>
+  <li><code>commands</code> is your catalog. A command's <code>label</code> is always its accessible name, also when only the icon shows. Its <code>title</code> is its tooltip, in the bar and in More; without one an icon-only button shows its label. Set <code>pressed</code> to make it a toggle; a <code>disabled</code> command stays focusable and reports no click. A command's <code>note</code> shows beside it in the "Add a command" list and is part of its name there, for where it already stands, say. The filter does not search it.</li>
   <li><code>groups</code> places commands in the bar. A lower <code>priority</code> stays visible longer; buttons without one move into More first, from the end.</li>
   <li><code>display</code> is <code>icon</code>, <code>text</code> or <code>icon-text</code>, <code>variant</code> a Bootstrap button variant, and <code>orientation</code> horizontal or vertical.</li>
   <li><code>wrap</code> takes more lines instead of moving buttons into More. A group wider than the bar wraps its own buttons too; a vertical bar wraps into columns.</li>

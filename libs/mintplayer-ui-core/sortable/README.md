@@ -98,6 +98,18 @@ moveTask(move: SortableMove) {
   them until focus comes back, so inside a dialog the first <kbd>Escape</kbd> closes the hint and the next
   one the dialog. Change the text with `messages.instructions`; an empty string shows nothing.
 
+## Under the pointer
+
+A dragged item shows its name in a box of its own size. `SortableList`, the engine behind the fronts, takes
+`ghost: (element) => Node | null` to show a node of yours instead; the button bar passes a copy of the button. The
+engine does not copy your items itself, because a copied form field, video or custom element would start a second
+life.
+
+**An element that wants to know when a drag rests on it** carries the attribute `data-mp-drag-hold`. After half a
+second it gets one bubbling `mp-drag-hold` event, and the next one only after the drag has left it. It gets no
+pointer events of its own during the drag. The dock's tabs use this to bring their pane forward. The names are in
+`@mintplayer/ui-core/drag`: `DRAG_HOLD_ATTR`, `DRAG_HOLD_EVENT` and `DRAG_HOLD_MS`.
+
 ## Caveats
 
 - The <kbd>Alt</kbd> chords are untested on a real screen reader in browse mode; pick-up mode is the path

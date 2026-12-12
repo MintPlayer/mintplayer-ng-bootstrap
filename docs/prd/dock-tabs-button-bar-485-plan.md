@@ -2,8 +2,7 @@
 
 PRD: [dock-tabs-button-bar-485.md](./dock-tabs-button-bar-485.md)
 
-Status: **Accepted, 2026-12-12. The investigations, spikes S1–S5 and M0 are done, and M1's unit specs are written and
-red. Next: the open spikes, then M2.**
+Status: **Accepted, 2026-12-12. M0–M7 are done. Next: M8.**
 
 Branch `fix/485-486-487-dock-tabs-button-bar`, from `master` f94aa76e2. One pull request for the three issues.
 
@@ -16,7 +15,7 @@ Branch `fix/485-486-487-dock-tabs-button-bar`, from `master` f94aa76e2. One pull
 |---|---|---|
 | S1–S5, S1b, S2b, S5b | Spikes, done | – |
 | M0 | The owner's answers (PRD §7), done | – |
-| M1 | Specs, red (unit mostly done, e2e open) | M0 |
+| M1 | Specs, red | M0 |
 | M2 | Dock: ×, Delete, middle click, the last used tab, focus (D1, D2) | S1b |
 | M3 | Dock: caption presses (D3), Back and Forward (D10) | S5b, M2 |
 | M4 | Button bar: the keys and `note` (D6, D7) | – |
@@ -34,14 +33,15 @@ Branch `fix/485-486-487-dock-tabs-button-bar`, from `master` f94aa76e2. One pull
 | S1 | Which markup may a tab's × have? | `aria-owns`, with the × outside the `tablist`. axe rejects both shapes the issue suggests |
 | S2 | Can a drag go on after its target pane comes forward? | Yes from a third window, with no other change. No from the same window: the drag ends |
 | S3 | Does a cloned button look right in the ghost? | Yes, once its drag marker is removed |
-| S4 | Does an auto-sized window stay off the screen? | No. One frame only |
+| S4 | Does an auto-sized window stay off the screen? | No. One frame at most: never in the Lit front, sometimes in Angular |
 | S5 | What does a caption press send? | A normal `click`; nothing for a pane that may not move |
 | S1b | Does Chromium follow `aria-owns`? | Yes: the `tablist` holds exactly the tabs, each × stands beside it. Not checked: Firefox, WebKit, a screen reader |
 | S2b | Can the pane a drag started in be hidden instead of moved? | Yes, in Chromium, Firefox, WebKit and by touch in Chromium. The engine has to bring the focus along |
 | S5b | Where does a press on a floating title arrive? | On the window's chrome. **A drag of the window sends the same click,** so the dock has to know whether it moved |
 
 `harness.mjs` in that folder serves the real Lit dock and button bar from source within seconds, and
-`probe-browsers.mjs` runs a probe against it in three headless browsers. The browser of the `playwright_node` tools has a window, so keep the real mouse still during a drag probe.
+`probe-browsers.mjs` runs a probe against it in three headless browsers. The browser of the `playwright_node` tools has
+a window, so keep the real mouse still during a drag probe.
 
 **The build doesn't wait for a screen reader.** The owner checks NVDA, and VoiceOver on a phone if there is one, in M8:
 "tab, 1 of 3, selected", and the × can be reached. **If that fails,** the `tablist` stays on the strip with only tabs in
@@ -54,9 +54,8 @@ it, and the active tab's × stands after it. That is a new question for the owne
   closed one (Q3), and Delete works on a group's name (Q10). The owner added Back and Forward (Q13).
 
 ### M1: specs, red
-- **Done:** 31 red unit tests, with their messages (PRD §8).
-- **Open:** the unit tests listed under "Still to write", and the e2e specs. The e2e specs need the demo changes of M7,
-  so those demo parts move forward to here.
+- 31 red unit tests first, with their messages (PRD §8). More were written with each milestone.
+- The e2e specs were written in M7, because they need the demo changes.
 - Each new test is run once on its own and fails on the missing behaviour.
 
 ### M2: the dock's tabs (D1, D2)
@@ -99,7 +98,9 @@ it, and the active tab's × stands after it. That is a new question for the owne
 - `dock.core.ts`: the listener, the marker on the tabs, and the pane that stays.
 
 ### M7: auto-sized windows, demos and docs (D9, PRD §9)
-- `dock.core.ts`: measure an unmeasured window before its first paint.
+- `dock.ts` and `dock.scoped.scss`: the sheet keeps an unmeasured window inside, so that its first paint is right.
+- `dock.core.ts`: `dockGoBack` and `dockGoForward`.
+- The component compiler: React keeps the space beside a text, which JSX drops. The note of D7 stuck to its label there.
 - The demo pages and READMEs of PRD §9, and the pointer in the #474 PRD.
 
 ### M8: one sweep, one push, the pull request
@@ -120,4 +121,4 @@ it, and the active tab's × stands after it. That is a new question for the owne
 | An app's own layout write is taken for a step, or the dock's own write-back is | The trail compares with the last layout the dock published, and one test covers each case |
 | Hiding the captured element ends the drag in some browser | S2b runs before M6, and has a fallback. The case from a third window doesn't depend on it |
 | A consumer's CSS depends on the old strip | Listed as breaking (PRD §6). No Mercator style or script uses `.dock-stack__strip` or `.dock-tab` (searched 2026-12-12) |
-| The header drop index is wrong with the new wrapper: `headerIndexAt` reads the strip's direct children | jsdom can't show it, and no e2e spec was found that reorders tabs. M1 adds one |
+| The header drop index is wrong with the new wrapper: `headerIndexAt` reads the strip's direct children | jsdom can't show it, and no e2e spec was found that reorders tabs. `dock-485.spec.ts` does now |

@@ -4,6 +4,7 @@ import { BsBadgeComponent } from '@mintplayer/ng-bootstrap/badge';
 import {
   BsDockManagerComponent,
   BsDockManagerPaneDirective,
+  DockHistoryChangeEventDetail,
   DockLayoutInput,
   DockLayoutSnapshot,
   DockPanesOptions,
@@ -114,9 +115,19 @@ export class DockComponent {
     ],
   });
 
+  private readonly initialLayout = this.layout();
+
+  /** Which way Back and Forward lead somewhere (#487); the dock says when it changes. */
+  readonly history = signal<DockHistoryChangeEventDetail>({ back: false, forward: false });
+
+  /** Closed panes come back, at their first place. */
+  resetLayout(): void {
+    this.layout.set(this.initialLayout);
+  }
+
   /** Titles and kinds live beside the layout, never in it (#474). The floating ones are tool windows. */
   readonly panes: DockPanesOptions = {
-    'panel-1': { title: 'Panel 1' },
+    'panel-1': { title: 'Panel 1', closable: false },
     'panel-2': { title: 'Panel 2' },
     'panel-3': { title: 'Panel 3' },
     'panel-4': { title: 'Panel 4' },
@@ -248,6 +259,18 @@ export class DockComponent {
     </bs-dock-manager>
   `;
 
+  protected readonly snippetHistoryHtml = dedent`
+    <!-- aria-disabled, not disabled: a disabled button would drop the focus at the end of the way back -->
+    <button type="button" [attr.aria-disabled]="!history().back" (click)="dock.goBack()">Back</button>
+    <button type="button" [attr.aria-disabled]="!history().forward" (click)="dock.goForward()">Forward</button>
+
+    <bs-dock-manager #dock [(layout)]="layout" [panes]="panes"
+                     (historyChange)="history.set($event)" (paneActivated)="active.set($event.pane)"
+                     (panesClosed)="closed($event.panes)">
+      …
+    </bs-dock-manager>
+  `;
+
   protected readonly snippetBasicTs = dedent`
     import { Component, signal } from '@angular/core';
     import {
@@ -278,7 +301,7 @@ export class DockComponent {
 
       // Titles and options are set by code, never stored in the layout.
       readonly panes: DockPanesOptions = {
-        'panel-1': { title: 'Panel 1' },
+        'panel-1': { title: 'Panel 1', closable: false }, // no ×: the user cannot close it
         'panel-2': { title: 'Panel 2' },
         'panel-3': { title: 'Panel 3' },
       };

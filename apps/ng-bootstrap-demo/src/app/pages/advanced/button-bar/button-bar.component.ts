@@ -10,6 +10,7 @@ import {
   type ButtonBarMode,
 } from '@mintplayer/ng-bootstrap/button-bar';
 import { BsCodeSnippetComponent } from '@mintplayer/ng-bootstrap/code-snippet';
+import { BsDockManagerComponent, BsDockManagerPaneDirective, type DockLayoutInput, type DockPanesOptions } from '@mintplayer/ng-bootstrap/dock';
 import { BsResizableComponent } from '@mintplayer/ng-bootstrap/resizable';
 import { dedent } from 'ts-dedent';
 
@@ -87,11 +88,45 @@ const STACKED_WINDOW: ButtonBarGroup[] = [
   { label: 'View', buttons: VIEW.map((tool) => ({ command: tool.id })) },
 ];
 
+/** Three bars in the panes of a dock (#485): two are tabs of one window. */
+const DOCKED_BARS: Readonly<Record<string, readonly ButtonBarGroup[]>> = {
+  draw: [{ label: 'Shapes', buttons: [{ command: 'line' }, { command: 'rectangle' }, { command: 'circle' }] }],
+  change: [{ label: 'Edits', buttons: [{ command: 'move' }, { command: 'rotate' }, { command: 'mirror' }] }],
+  view: [{ label: 'Zoom', buttons: [{ command: 'zoom-in' }, { command: 'zoom-out' }, { command: 'zoom-fit' }] }],
+};
+const DOCKED_PANES: DockPanesOptions = {
+  draw: { title: 'Draw', kind: 'tool', closable: false },
+  change: { title: 'Change', kind: 'tool', closable: false },
+  view: { title: 'View', kind: 'tool', closable: false },
+};
+const DOCKED_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    children: [
+      { kind: 'stack', panes: ['draw', 'change'], activePane: 'draw' },
+      { kind: 'stack', panes: ['view'] },
+    ],
+  },
+};
+
+/** The catalog, each command with a note: the groups it stands in now. */
+const dockedCatalog = (bars: Readonly<Record<string, readonly ButtonBarGroup[]>>): ButtonBarCommand[] => {
+  const groups = Object.values(bars).flat();
+  return [...TOOLS, ...VIEW].map((command) => {
+    const places = groups.filter((group) => group.buttons.some((button) => button.command === command.id)).map((group) => group.label);
+    return { ...command, note: places.length ? `In ${places.join(', ')}` : null };
+  });
+};
+/** One change, given to every bar: each applies its own half. */
+const changeDocked = (bars: Readonly<Record<string, readonly ButtonBarGroup[]>>, change: ButtonBarChange) =>
+  change.type === 'reset' ? DOCKED_BARS : Object.fromEntries(Object.entries(bars).map(([pane, groups]) => [pane, applyButtonBarChange(groups, change)]));
+
 @Component({
   selector: 'demo-button-bar',
   templateUrl: './button-bar.component.html',
   styleUrls: ['./button-bar.component.scss'],
-  imports: [BsButtonBarComponent, BsButtonBarIconTemplateDirective, BsCodeSnippetComponent, BsResizableComponent],
+  imports: [BsButtonBarComponent, BsButtonBarIconTemplateDirective, BsCodeSnippetComponent, BsDockManagerComponent, BsDockManagerPaneDirective, BsResizableComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ButtonBarComponent {
@@ -114,6 +149,17 @@ export class ButtonBarComponent {
   protected readonly stackedTools = STACKED_TOOLS;
   protected readonly stackedWindow = STACKED_WINDOW;
   readonly lastCommand = signal<string | null>(null);
+
+  protected readonly dockedPanes = DOCKED_PANES;
+  readonly dockedLayout = signal<DockLayoutInput>(DOCKED_LAYOUT);
+  readonly dockedBars = signal(DOCKED_BARS);
+  readonly dockedCommands = computed(() => dockedCatalog(this.dockedBars()));
+  readonly dockedChanged = computed(() => this.dockedBars() !== DOCKED_BARS);
+  readonly dockedMode = signal<ButtonBarMode>('use');
+
+  customizeDocked(change: ButtonBarChange): void {
+    this.dockedBars.update((bars) => changeDocked(bars, change));
+  }
 
   run(click: ButtonBarClick): void {
     this.lastCommand.set(click.command.label);

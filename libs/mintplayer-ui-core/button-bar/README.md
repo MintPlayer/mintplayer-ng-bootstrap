@@ -15,11 +15,14 @@ between connected bars. **The bar reports every change and applies none**: your 
 
 ## Data
 
-- **`commands`**: the catalog, every command a bar may show: `{ id, label, title?, icon?, category?, pressed?, disabled? }`.
+- **`commands`**: the catalog, every command a bar may show: `{ id, label, title?, icon?, category?, note?, pressed?, disabled? }`.
   - `label` is always the button's accessible name, also when only the icon shows.
   - `title` is its tooltip, in the bar and in More: a description, its shortcuts. Without one, an icon-only
     button shows its label.
   - `category` is its heading in the "Add command" picker.
+  - `note` shows beside the label in that picker and is part of the option's name there: "Copy In Draw". The
+    filter does not search it. It is your text, so build the commands again after each `customizeChange`, for
+    every connected bar (the demo's "Bars in tabs" does).
   - Setting `pressed` (`true` or `false`) makes it a toggle (`aria-pressed`, and `menuitemcheckbox` in More).
     The app owns the state: flip it in your `buttonClick` handler.
   - A `disabled` command stays focusable, with `aria-disabled`, and reports no click.
@@ -88,7 +91,8 @@ six 20px icons fit on a line of 202px.
 Each group gets a header (its name opens Rename, Move with the arrow keys, Move to…, Remove) and an "Add a
 command" button that opens the picker: a filterable list of the catalog by category. Each button opens
 Move to…, Move with the arrow keys and Remove. After the last group: "Add a group", "Reset" and "Done".
-Removing a group that still has buttons asks first, inline.
+Removing a group that still has buttons asks first, inline. A dragged button shows itself under the pointer, a
+dragged group its name.
 
 Every change arrives as one `customizeChange`:
 
@@ -147,8 +151,11 @@ a background tab of the dock; focus then stays in the bar the button left. The k
 - Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options; <kbd>Alt</kbd> + arrows
   move the focused button or group (the sortable keymap, see `@mintplayer/ui-core/sortable`); the picker's
   filter takes <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd>.
+- Customize mode: <kbd>Delete</kbd> or <kbd>Backspace</kbd> removes the focused button, and the focus goes to the
+  next one. On a group's name it removes the group, and asks first when it still has buttons.
 - Customize mode: these keys show beside the bar while keyboard focus is on a button or a group
-  (`messages.instructions`); <kbd>Escape</kbd> hides them until focus comes back.
+  (`messages.instructions`); <kbd>Escape</kbd> hides them until focus comes back. If you replaced that text, add
+  Delete to it.
 
 ## Server rendering
 
@@ -161,3 +168,6 @@ sight; a bar with `wrap` shows them all, on as many lines as it needs.
 
 A dock toolbar gives its content the toolbar's real size, so a button bar in it moves what does not fit
 into its own More menu. Pass the slot's `orientation` on, and a side tray gets a vertical bar.
+
+With connected bars in the tabs of one dock, hold a dragged button over a tab for half a second: that pane comes
+forward, and the button can be dropped in its bar.

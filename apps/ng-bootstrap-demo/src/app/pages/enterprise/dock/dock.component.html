@@ -18,6 +18,7 @@
       <li>On a focused intersection handle (the round glyph at split crossings): same arrow keys, but <kbd>←</kbd>/<kbd>→</kbd> drives the vertical divider and <kbd>↑</kbd>/<kbd>↓</kbd> drives the horizontal one. <kbd>Home</kbd>/<kbd>End</kbd> drive the vertical divider to its limits, and <kbd>Shift</kbd> is the 1% fine step here too.</li>
       <li>On a floating pane's edge or corner handle: arrow keys resize along that handle's axis (10px per step, <kbd>Shift</kbd> for 1px).</li>
       <li><kbd>Enter</kbd> / <kbd>Space</kbd> on a tab — activate it</li>
+      <li><kbd>Delete</kbd> on a tab, its ×, or a middle click — close its pane. The tab you used before it comes forward, with the focus. A pane with <code>closable: false</code> stays.</li>
       <li>Floating pane close button (×) — also focusable; <kbd>Enter</kbd> / <kbd>Space</kbd> closes</li>
       <li><kbd>M</kbd> on a focused tab — arm pane move mode. Only the bare key arms it; <kbd>Ctrl</kbd>/<kbd>Alt</kbd>/<kbd>⌘</kbd> + <kbd>M</kbd> is left to the browser or the app.</li>
       <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a tool window's title — arm move mode for that pane; its × closes the pane.</li>
@@ -27,11 +28,22 @@
       <li>Move mode stays armed while focus moves around inside the dock and cancels once focus leaves it; the commit always applies to the pane that was focused when <kbd>M</kbd> was pressed. Letters typed into an <code>input</code>, <code>textarea</code>, <code>select</code> or <code>contenteditable</code> inside a pane stay text and commit nothing.</li>
     </ul>
   </details>
+  <p>
+    A document's tab has a ×. Panel 1 has <code>closable: false</code>, so it has none and stays. Back and Forward walk
+    through the panes you were in, also from one stack to another.
+  </p>
+  <div class="dock-demo__windows" role="group" aria-label="History">
+    <button type="button" [color]="Color.secondary" [class.disabled]="!history().back" [attr.aria-disabled]="!history().back" (click)="dock.goBack()">Back</button>
+    <button type="button" [color]="Color.secondary" [class.disabled]="!history().forward" [attr.aria-disabled]="!history().forward" (click)="dock.goForward()">Forward</button>
+    <button type="button" [color]="Color.secondary" (click)="resetLayout()">Reset the layout</button>
+  </div>
   <bs-dock-manager
+    #dock
     [(layout)]="layout"
     [panes]="panes"
     [debugLayoutIntegrity]="isDevMode"
     (layoutChange)="liveLayout.set($event)"
+    (historyChange)="history.set($event)"
     class="dock-demo__surface"
     >
     <ng-container *bsDockManagerPane="let pane">
@@ -111,6 +123,7 @@
 
   <bs-code-snippet [code]="snippetBasicHtml" [language]="'html'"></bs-code-snippet>
   <bs-code-snippet [code]="snippetBasicTs" [language]="'ts'"></bs-code-snippet>
+  <bs-code-snippet [code]="snippetHistoryHtml" [language]="'html'"></bs-code-snippet>
 
   <h2>Floating panes</h2>
 

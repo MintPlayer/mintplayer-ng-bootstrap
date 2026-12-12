@@ -159,19 +159,29 @@ export const attribute = (el, name) => el.props.find((p) => p.type === PROP.ATTR
 
 /** Children without comments and whitespace-only text. */
 export function meaningful(children) {
-  return children.filter((c) => c.type !== NODE.COMMENT && !(c.type === NODE.TEXT && c.content.trim() === ''));
+  return children.filter((c) => c.type !== NODE.COMMENT && !isSpace(c));
 }
+
+const isSpace = (c) => c.type === NODE.TEXT && c.content.trim() === '';
+
+/**
+ * Children without comments, with the spaces Vue renders: its parser has dropped the others by now. For an emitter
+ * whose output drops line breaks (JSX), which has to write them out.
+ */
+export const renderedChildren = (children) => children.filter((c) => c.type !== NODE.COMMENT);
 
 /**
  * Group sibling `v-if` / `v-else-if` / `v-else` elements into one chain item,
  * so each emitter renders a chain as a single conditional.
  */
-export function groupChains(src, children) {
+export function groupChains(src, children, select = meaningful) {
   const out = [];
-  for (const child of meaningful(children)) {
+  for (const child of select(children)) {
     if (child.type === NODE.ELEMENT && directive(child, 'if')) {
       out.push({ chain: [{ cond: directive(child, 'if').exp.content, el: child }] });
     } else if (child.type === NODE.ELEMENT && (directive(child, 'else-if') || directive(child, 'else'))) {
+      // A space between two branches is never rendered.
+      while (out.length && out[out.length - 1].node && isSpace(out[out.length - 1].node)) out.pop();
       const last = out[out.length - 1];
       if (!last?.chain) throw new TemplateError(src.file, child, 'v-else(-if) without a preceding v-if');
       const elseIf = directive(child, 'else-if');

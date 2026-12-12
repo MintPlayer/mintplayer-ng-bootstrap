@@ -20,7 +20,7 @@ import {
 import { BsCodeSnippet } from '@mintplayer/vue-bootstrap/code-snippet';
 import type { DockLayoutInput, DockPanesOptions } from '@mintplayer/vue-bootstrap/dock';
 
-const layout = ref<DockLayoutInput>({
+const INITIAL_LAYOUT: DockLayoutInput = {
   root: {
     kind: 'split',
     direction: 'horizontal',
@@ -31,11 +31,15 @@ const layout = ref<DockLayoutInput>({
     ],
   },
   floating: [],
-});
+};
+const layout = ref<DockLayoutInput>(INITIAL_LAYOUT);
+const dock = ref<InstanceType<typeof BsDockManager> | null>(null);
+/** Which way Back and Forward lead somewhere (#487); the dock says when it changes. */
+const history = ref({ back: false, forward: false });
 
 /** Titles and kinds live beside the layout, never in it (#474). */
 const panes: DockPanesOptions = {
-  'panel-1': { title: 'Panel 1' },
+  'panel-1': { title: 'Panel 1', closable: false },
   'panel-2': { title: 'Panel 2' },
   'panel-3': { title: 'Panel 3' },
 };
@@ -159,7 +163,14 @@ function toggleWindow(pane: string): void {
   cadLayout.value = isDockPaneOpen(current, pane) ? closeDockPane(current, pane, cadPanes) : openDockPane(current, pane, cadPanes);
 }
 
-const SOURCE = `<BsDockManager v-model:layout="layout" :panes="panes">
+const SOURCE = `<!-- dock: a template ref; history: ref({ back: false, forward: false }) -->
+<!-- aria-disabled, not disabled: a disabled button would drop the focus at the end of the way back -->
+<button type="button" :aria-disabled="!history.back" @click="dock?.goBack()">Back</button>
+<button type="button" :aria-disabled="!history.forward" @click="dock?.goForward()">Forward</button>
+
+<!-- panes: { 'panel-1': { title: 'Panel 1', closable: false }, … } has no ×: the user cannot close it -->
+<BsDockManager ref="dock" v-model:layout="layout" :panes="panes"
+  @history-change="(ways) => (history = ways)" @pane-activated="({ pane }) => (active = pane)" @panes-closed="({ panes }) => closed(panes)">
   <template #pane="{ pane }">
     <div v-if="pane === 'panel-1'" class="p-3">…</div>
     <div v-else-if="pane === 'panel-2'" class="p-3">…</div>
@@ -199,6 +210,7 @@ layout.value = isDockPaneOpen(layout.value, pane)
       <ul class="mb-0">
         <li><kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd> — move focus through tab strips, splitter dividers, intersection handles, and floating-pane close buttons</li>
         <li>On a tab strip: <kbd>←</kbd> / <kbd>→</kbd> move between tabs, <kbd>Home</kbd> / <kbd>End</kbd> jump to the first / last one, <kbd>Enter</kbd> / <kbd>Space</kbd> activate the focused tab</li>
+        <li><kbd>Delete</kbd> on a tab, its ×, or a middle click — close its pane. The tab you used before it comes forward, with the focus. A pane with <code>closable: false</code> stays.</li>
         <li>On a splitter divider: <kbd>←</kbd> / <kbd>→</kbd> (or <kbd>↑</kbd> / <kbd>↓</kbd> for a vertical split) resize by 10% — <kbd>Shift</kbd> makes it 1% — and <kbd>Home</kbd> / <kbd>End</kbd> drive it to its limits</li>
         <li>On an intersection handle (the glyph where two splits cross): <kbd>←</kbd> / <kbd>→</kbd> drive the vertical divider and <kbd>↑</kbd> / <kbd>↓</kbd> the horizontal one; <kbd>Home</kbd> / <kbd>End</kbd> drive the vertical one; <kbd>Shift</kbd> is again the 1% fine step</li>
         <li>On a floating pane's edge or corner handle: arrows resize along that handle's axis (10px per step, <kbd>Shift</kbd> for 1px)</li>
@@ -212,12 +224,23 @@ layout.value = isDockPaneOpen(layout.value, pane)
       </ul>
     </details>
 
-    <section style="height: 480px">
+    <section>
       <h2>Basic usage</h2>
+      <p>
+        A document's tab has a ×. Panel 1 has <code>closable: false</code>, so it has none and stays. Back and Forward walk
+        through the panes you were in, also from one stack to another.
+      </p>
+      <div class="dock-demo__windows" role="group" aria-label="History">
+        <button type="button" :class="['btn btn-secondary', { disabled: !history.back }]" :aria-disabled="!history.back" @click="dock?.goBack()">Back</button>
+        <button type="button" :class="['btn btn-secondary', { disabled: !history.forward }]" :aria-disabled="!history.forward" @click="dock?.goForward()">Forward</button>
+        <button type="button" class="btn btn-secondary" @click="layout = INITIAL_LAYOUT">Reset the layout</button>
+      </div>
       <BsDockManager
+        ref="dock"
         v-model:layout="layout"
+        class="dock-demo__basic"
         :panes="panes"
-        style="height: 100%"
+        @history-change="(ways) => (history = ways)"
       >
         <template #pane="{ pane }">
           <div v-if="pane === 'panel-1'" class="p-3"><h3>Panel 1</h3><p>Every pane is rendered by one scoped slot, switched on the pane's name.</p></div>
@@ -333,6 +356,10 @@ layout.value = isDockPaneOpen(layout.value, pane)
 </template>
 
 <style scoped>
+.dock-demo__basic {
+  height: 30rem;
+}
+
 /* The "Tool windows and toolbars" section (#474): a CAD-like shell. */
 
 .dock-demo__windows {

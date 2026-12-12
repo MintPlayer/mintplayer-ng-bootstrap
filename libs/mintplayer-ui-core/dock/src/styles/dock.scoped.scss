@@ -257,6 +257,13 @@
   max-height: 100%;
 }
 
+// Its size is not known yet, so the core could not keep it inside the dock: here its own width and height do
+// (#485 D9). The first frame is right this way, however late a front renders the measured size. Only until then, because
+// a translated window is also the containing block of fixed content in it.
+.dock-floating[data-measuring='true'] {
+  translate: min(0px, calc(var(--dock-host-width) - var(--dock-left) - 100%)) min(0px, calc(var(--dock-host-height) - var(--dock-top) - 100%));
+}
+
 // A window under a drag is transparent to hit-testing, so a drop can target
 // the stack beneath it.
 .dock-floating[data-dragging='true'] {

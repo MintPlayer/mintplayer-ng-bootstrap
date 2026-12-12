@@ -93,6 +93,9 @@ import {
   type DockLabels,
   type DockPaneHost,
   type DockSize,
+  isAutoSized,
+  measuredFloatingSize,
+  measuredPanes,
   type DockView,
   type DockVisualState,
 } from './dock';
@@ -176,6 +179,15 @@ interface Engine {
 
 const engines = new WeakMap<HTMLElement, Engine>();
 const engineOf = (api: Api | null): Engine | undefined => (api ? engines.get(api.host) : undefined);
+
+/**
+ * The `goBack` method, for a front without methods (#487): pass the dock's root element, in React what its `ref`
+ * holds. Does nothing for null, or for an element that is not a dock.
+ */
+export const dockGoBack = (dock: Element | null | undefined): void => engines.get(dock as HTMLElement)?.go(-1);
+
+/** The `goForward` method, by the dock's root element, like `dockGoBack`. */
+export const dockGoForward = (dock: Element | null | undefined): void => engines.get(dock as HTMLElement)?.go(1);
 
 export const mergeDockLabels = (labels: Partial<DockLabels> | null | undefined): DockLabels => ({ ...DOCK_LABELS, ...(labels ?? {}) });
 
@@ -411,7 +423,9 @@ function attachDock(api: Api): () => void {
   /** A window as drawn: an auto axis as last measured, clamped into the host. */
   const floatingBox = (index: number): DockBox | null => {
     const floating = work.floating[index];
-    return floating ? clampBoundsToHost(resolveFloatingBox(floating.bounds, api.state().visual.floatingSizes[index]), hostSize()) : null;
+    return floating
+      ? clampBoundsToHost(resolveFloatingBox(floating.bounds, measuredFloatingSize(floating, api.state().visual.floatingSizes[index])), hostSize())
+      : null;
   };
 
   /** Write a box back as the window's intent: an auto axis stays auto unless `pixels` names it. */
@@ -2458,9 +2472,9 @@ function attachDock(api: Api): () => void {
     const pane = event.button === 1 ? closestOwn(event.target, '.dock-tab-item')?.querySelector<HTMLElement>('.dock-tab[data-pane]')?.dataset['pane'] : undefined;
     return pane && allows(pane, 'closable') ? pane : null;
   };
-  /** The browser would start its autoscroll on the press. */
+  /** The browser would start its autoscroll on the press, and the next key would only end that. */
   const onMouseDown = (event: MouseEvent) => {
-    if (middleTabPane(event)) event.preventDefault();
+    if (event.button === 1 && closestOwn(event.target, '.dock-tab-item')) event.preventDefault();
   };
   const onAuxClick = (event: MouseEvent) => {
     const pane = middleTabPane(event);
@@ -2623,9 +2637,9 @@ function attachDock(api: Api): () => void {
   /* ----- measured sizes: floating windows (#474 D16) and full tray rows (D10) ----- */
 
   const measureSizes = () => {
-    const floatingSizes = work.floating.map((_, index) => {
+    const floatingSizes = work.floating.map((window, index) => {
       const el = byPath('.dock-floating', formatPath({ type: 'floating', index, segments: [] }));
-      return el ? { width: el.offsetWidth, height: el.offsetHeight } : null;
+      return el ? { width: el.offsetWidth, height: el.offsetHeight, panes: measuredPanes(window) } : null;
     });
     const overflowing = ownAll('.dock-tray .dock-toolbar[data-pane]')
       .filter((bar) => {
@@ -2680,6 +2694,8 @@ function attachDock(api: Api): () => void {
     restoreFocus();
     verifyIntegrity();
     observeSizes();
+    // The observer says nothing when another window of the same size takes over an element.
+    if (work.floating.some((window, index) => isAutoSized(window) && !measuredFloatingSize(window, api.state().visual.floatingSizes[index]))) measureSizes();
     scheduleLayoutFrame();
   };
 

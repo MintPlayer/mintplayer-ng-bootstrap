@@ -212,6 +212,9 @@ the template of every front. A template without a manifest is still compiled on 
   moved would ignore a later outside change (a form reset, a "set red" button), because React
   never touches a dirty input's value through `defaultValue`. Every `.prop` value is read during
   render, so `v-if` narrowing holds for it; the ref only writes.
+- **White space** is what Vue's parser leaves: one space beside a text, also for a line break, and between two
+  elements on one line. It separates words, on the screen and in an accessible name. JSX drops it, so React writes
+  `{" "}`.
 - **`mp-attrs`.** Marks the element that receives the consumer's attributes (`aria-*`, `id`,
   `tabindex`, ...) when that is not the root, e.g. the `<select>` inside the select's wrapper.
   - React spreads `attrs` there and types the props for that element.

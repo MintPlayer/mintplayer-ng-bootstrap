@@ -41,7 +41,8 @@ The dock's `minPaneSize` input (default 48) is the floor every flexible pane kee
 
 ## Kinds
 
-- **Document:** a tab in a tab strip above the panel.
+- **Document:** a tab in a tab strip above the panel, with a × beside it. `closable: false` leaves the × out, and
+  the user cannot close the pane in any other way.
 - **Tool:** a caption bar on top with the title (a button that arms move mode or tears off by drag) and
   a × for the active pane; at two or more panes small tabs sit below the panel. One pane is a `region`
   named by its title. A floating window whose root is one tool stack shows a single caption.
@@ -77,6 +78,36 @@ server, which is why they are functions rather than component methods (the React
 imperative handle). Every user close records its anchors through the same helper and fires
 `panesClosed` with the pane names.
 
+### What the user closes, and where they are
+
+The user closes a pane with its ×, with <kbd>Delete</kbd> on its tab, or with a middle click on the tab. The
+tab they used before it comes forward, with the focus. The layout keeps that order per stack, in `recent`; a
+stack you build yourself may leave it out, and then the neighbour comes forward.
+
+- **`panesClosed`** comes first, with every pane one close removed.
+- **`paneActivated`** follows with the pane that came forward. It also fires for a press on a tab or on a
+  caption, <kbd>Enter</kbd> or <kbd>Space</kbd> there, and Back and Forward. It may name a pane that was in
+  front already: the user pressed its caption. Two panes side by side both stay in front, so nothing comes
+  forward when one of them closes: listen to `panesClosed` as well.
+
+### Back and Forward
+
+The dock remembers the panes the user was in, over all its stacks: the last 50, until the page is left. It
+draws no buttons and takes no keys for it. Add your own:
+
+```html
+<button type="button" [attr.aria-disabled]="!history().back" (click)="dock.goBack()">Back</button>
+<bs-dock-manager #dock [(layout)]="layout" [panes]="panes" (historyChange)="history.set($event)">
+```
+
+- **`historyChange`** `{ back, forward }` says which way leads somewhere; both start out false. Use
+  `aria-disabled` rather than `disabled`, which would drop the focus when the last step is taken.
+- **In React,** which has no methods, call `dockGoBack(ref.current)` and `dockGoForward(ref.current)` with the
+  dock's element. They work in every front.
+- A `layout` you write counts as a step when it brings exactly one pane forward, as `showDockPane` does. One that
+  changes more, such as a reset, does not.
+- A pane that is closed is skipped, not reopened.
+
 ### Bring a pane to the front
 
 ```ts
@@ -111,6 +142,10 @@ that holds winning. A pane with `closable: false` is opened even if the layout h
 `viewport`, floating windows are moved and shrunk to stay inside it. Anything that is not a layout
 reads as an empty one, so a corrupt value in storage still gives a working dock.
 
+**A window without a width or a height** (`size: 'auto'`) has no size until the dock has measured it, so its
+`left` and `top` say where it wants to stand. They may lie so far out that only an edge would show. The dock
+draws the window inside itself, and writes nothing back. Your app need not correct them.
+
 ### Toolbars that do not fit
 
 A toolbar shrinks with its row. Its content gets the toolbar's real size: a `bs-button-bar` in it moves
@@ -119,6 +154,7 @@ still true while the content is wider than the toolbar.
 
 ## Keyboard
 
+- **Delete on a tab:** closes its pane. From the active tab, Tab goes to its ×.
 - **M on a tab, or Enter / Space / M on a tool caption's title:** pane move mode. T / R / B / L dock
   beside the current stack, Shift+T / R / B / L along the dock's outer edge, F floats, the arrows cycle
   every drop target, Enter commits, Escape cancels.
@@ -127,12 +163,21 @@ still true while the content is wider than the toolbar.
 - Splitter dividers, intersection handles and floating-window resizers take the arrow keys (Shift for
   the fine step).
 
+## Dragging something else onto a tab
+
+A drag of `@mintplayer/ui-core/sortable`, such as a button bar's button, that rests on a background tab for half a
+second brings that pane forward, so it can be dropped in there (#485). The pane stays in front when the drag is
+cancelled. Nothing has to be set up.
+
 ## Caveats
 
 - **An auto-sized floating window is sized from its content** (`width: max-content`). Content that
   sizes itself from its container (`container-type: inline-size`, percentages, `100%` widths) has no
   intrinsic width to offer and collapses: give it a width of its own, or a pixel `bounds.width`
   (`contain-intrinsic-inline-size` also works).
+- **The `left` and `top` of such a window are where it wants to stand.** The dock measures it and draws it inside, also
+  when `reconcileDockLayout` put it near the edge of a smaller viewport, where it cannot know the width. The layout
+  keeps the wish. An app need not clamp it.
 - **`overflowing` can oscillate** if a toolbar's content shrinks itself when it turns true (hiding
   labels, say) so far that it no longer overflows. Change the look, not the size, on overflow.
 - **A toolbar's content no longer scrolls** (#483). Content wider than its toolbar is clipped: give it

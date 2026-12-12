@@ -288,6 +288,11 @@ export interface DockSize {
   readonly height: number;
 }
 
+/** A floating window's rendered size, and the panes it held then. */
+export interface DockMeasuredSize extends DockSize {
+  readonly panes: string;
+}
+
 export interface DockJoystick {
   readonly left: number;
   readonly top: number;
@@ -321,7 +326,7 @@ export interface DockVisualState {
   readonly pressing: string | null;
   readonly hostSize: DockSize | null;
   /** Each floating window's rendered size, by index: what the clamp uses for an auto axis (#474 D16). */
-  readonly floatingSizes: readonly (DockSize | null)[];
+  readonly floatingSizes: readonly (DockMeasuredSize | null)[];
   /** The toolbars shrunk in a full row (#474 D10). */
   readonly overflowing: readonly string[];
   /** The edge guides show during a pane or window drag (#474 D17). */
@@ -717,14 +722,27 @@ function nodeView(node: DockLayoutNode, path: DockPath, o: DockViewOptions): Doc
   };
 }
 
+/** Which window a measured size belongs to: another one may take its place in the list. */
+export const measuredPanes = (window: DockFloatingStackLayout): string => collectPaneNames(window.root).join('\n');
+
+/** The size `window` was measured at, or null: never, or that was another window at its place in the list. */
+export const measuredFloatingSize = (window: DockFloatingStackLayout, size: DockMeasuredSize | null | undefined): DockSize | null =>
+  size && size.panes === measuredPanes(window) ? size : null;
+
+/** Is an axis of the window left to its content? */
+export const isAutoSized = ({ bounds }: DockFloatingStackLayout): boolean => bounds.width === undefined || bounds.height === undefined;
+
 function floatingView(window: DockFloatingStackLayout, index: number, o: DockViewOptions): DockFloatingView {
   const path: DockPath = { type: 'floating', index, segments: [] };
   const pathStr = formatPath(path);
   const override = o.visual.floatingLive?.index === index ? o.visual.floatingLive : null;
   const intent = override ? override.bounds : window.bounds;
   const host = o.visual.hostSize;
-  const box = resolveFloatingBox(intent, o.visual.floatingSizes[index] ?? null);
+  const measured = measuredFloatingSize(window, o.visual.floatingSizes[index]);
+  const box = resolveFloatingBox(intent, measured);
   const bounds = host && host.width > 0 && host.height > 0 ? clampBoundsToHost(box, host) : box;
+  // Without its size the clamp above cannot keep it inside. The sheet can, from the host's size (#485 D9).
+  const measuring = !!host && host.width > 0 && host.height > 0 && isAutoSized(window) && !measured;
   const titleId = `${o.id}-floating-${index}-title`;
   const toolbar = isToolbarWindow(window, o.panes) && window.root?.kind === 'stack' ? window.root.panes[0] : null;
   const toolStack = !toolbar && window.root?.kind === 'stack' && isToolStack(window.root, o.panes) ? window.root : null;
@@ -744,6 +762,10 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
   // An auto axis has no custom property: the sheet sizes it from the content (#474 D16).
   if (intent.width !== undefined) style['--dock-width'] = px(bounds.width);
   if (intent.height !== undefined) style['--dock-height'] = px(bounds.height);
+  if (host && measuring) {
+    style['--dock-host-width'] = px(host.width);
+    style['--dock-host-height'] = px(host.height);
+  }
   return {
     key: pathStr,
     bag: {
@@ -757,6 +779,7 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
       'data-kind': toolbar ? 'toolbar' : tool ? 'tool' : null,
       'data-auto-width': intent.width === undefined ? 'true' : null,
       'data-auto-height': intent.height === undefined ? 'true' : null,
+      'data-measuring': measuring ? 'true' : null,
       'data-dragging': o.visual.draggingFloating === index ? 'true' : null,
     },
     style,
