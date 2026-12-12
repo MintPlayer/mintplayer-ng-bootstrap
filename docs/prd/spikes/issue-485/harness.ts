@@ -72,6 +72,10 @@ if (scene === 'captions') {
   const panes = { a: tool('Alpha'), b: tool('Beta', { movable: false }), c: { title: 'Gamma' } };
   dock(two('horizontal', { kind: 'stack', panes: ['a'] }, { kind: 'stack', panes: ['b'] }), panes, (pane) => `content ${pane}`);
 }
+if (scene === 'strip') {
+  const panes = { a: { title: 'Home', closable: false }, b: { title: 'Report' }, c: { title: 'Drawing 12' }, d: tool('Draw'), e: tool('Modify') };
+  dock(two('horizontal', { kind: 'stack', panes: ['a', 'b', 'c'], activePane: 'b' }, { kind: 'stack', panes: ['d', 'e'], activePane: 'd' }), panes, (pane) => `content ${pane}`);
+}
 if (scene === 'floating') {
   const panes = { a: tool('Alpha'), b: tool('Beta', { movable: false }), c: { title: 'Gamma' } };
   const win = (pane: string, left: number) => ({ bounds: { left, top: 40, width: 240, height: 200 }, root: { kind: 'stack', panes: [pane] } });

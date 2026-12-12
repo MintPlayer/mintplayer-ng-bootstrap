@@ -86,7 +86,9 @@ describe('the tool look (#474 D8)', () => {
     await mount();
     const stack = stackOf('modify');
     expect(stack.querySelector('.dock-caption__title')!.textContent!.trim()).toBe('Modify');
-    const tabs = [...stack.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')];
+    // The tablist owns its tabs by id (#487): a tab's × may not be inside it.
+    const owned = stack.querySelector('[role="tablist"]')!.getAttribute('aria-owns')!.split(' ');
+    const tabs = owned.map((id) => stack.querySelector<HTMLElement>(`[role="tab"][id="${id}"]`)!);
     expect(tabs.map((t) => t.textContent!.trim())).toEqual(['Modify', 'Organise']);
     const body = stack.querySelector<HTMLElement>('.dock-stack__pane')!;
     expect(body.getAttribute('role')).toBe('tabpanel');

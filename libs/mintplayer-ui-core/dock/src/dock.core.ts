@@ -13,6 +13,7 @@ import type {
   DockTraySide,
 } from './dock-layout';
 import {
+  activateStackPane,
   clampBoundsToHost,
   cleanTrays,
   closeDockPanes,
@@ -22,6 +23,7 @@ import {
   collectCornerSnapTargets,
   collectPaneNames,
   countPanesInTree,
+  dockFrontPanes,
   dockNodeAtEdge,
   dockNodeBeside,
   dockPaneAllows,
@@ -32,6 +34,7 @@ import {
   dropIntoTrays,
   findFirstPaneName,
   findInTrays,
+  findStackContainingPane,
   findParentSplit,
   compactFloatingZIndex,
   FLOATING_Z_CEILING,
@@ -363,6 +366,10 @@ function attachDock(api: Api): () => void {
     path === null ? null : byPath('.dock-stack', typeof path === 'string' ? path : formatPath(path));
   const stripOf = (stack: HTMLElement | null) =>
     stack ? (Array.from(stack.children).find((c) => c.classList.contains('dock-stack__strip')) as HTMLElement | undefined) ?? null : null;
+  /** A strip's tabs, in order; the slot of a dragged tab is not one. */
+  const tabsIn = (strip: HTMLElement | null) => Array.from(strip?.querySelectorAll<HTMLElement>('.dock-tab[data-pane]') ?? []);
+  /** What a tab takes up in its strip: itself and its ×. */
+  const tabItemOf = (tab: HTMLElement) => tab.closest<HTMLElement>('.dock-tab-item') ?? tab;
   const dockedEl = () => ownAll('.dock-docked')[0] ?? null;
 
   /** The splitter root a `.dock-split` composes: its first splitter, never a nested one. */
@@ -422,22 +429,22 @@ function attachDock(api: Api): () => void {
     return node?.kind === 'stack' ? { context: 'docked', path: [...path.segments], node } : null;
   };
 
+  /** The stack holding `pane` in the working layout, in front or not. */
+  const stackNodeOf = (pane: string): DockStackNode | null =>
+    [work.root, ...work.floating.map((window) => window.root)].map((node) => findStackContainingPane(node, pane)).find((stack) => stack !== null) ?? null;
+
   const removePaneFromFloating = (index: number, path: number[], pane: string): boolean => {
     const floating = work.floating[index];
     if (!floating?.root) return false;
     const node = getNodeAtPath(floating.root, path);
     if (!node || node.kind !== 'stack') return false;
-    node.panes = node.panes.filter((p) => p !== pane);
-    if (!node.panes.includes(node.activePane ?? '')) {
-      if (node.panes.length > 0) node.activePane = node.panes[0];
-      else delete node.activePane;
-    }
+    const emptied = removePaneFromStack(node, pane);
     if (floating.activePane === pane) {
       const fallback = findFirstPaneName(floating.root);
       if (fallback) floating.activePane = fallback;
       else delete floating.activePane;
     }
-    return node.panes.length === 0;
+    return emptied;
   };
 
   /** Callers normalize once they have finished mutating. */
@@ -452,7 +459,7 @@ function attachDock(api: Api): () => void {
   };
 
   const setActivePaneForLocation = (location: ResolvedLocation, pane: string) => {
-    location.node.activePane = pane;
+    activateStackPane(location.node, pane);
     if (location.context === 'floating') {
       const floating = work.floating[location.index];
       if (floating) floating.activePane = pane;
@@ -1099,18 +1106,26 @@ function attachDock(api: Api): () => void {
   /**
    * Every close the user makes (#474 D2, D4): remembered for reopening,
    * announced by every title, and reported by `panesClosed`. A pane that may
-   * not close stays.
+   * not close stays. The pane that comes forward in the closed one's stack is
+   * reported by `paneActivated`, and takes the focus the close took (#487).
    */
   const closePanes = (names: readonly string[]) => {
     const open = new Set(dockPaneNames(work));
+    const front = new Set(dockFrontPanes(work));
+    const mates = stackNodeOf(names[0])?.panes ?? [];
     work = closeDockPanes(work, names, paneOptions());
     const still = new Set(dockPaneNames(work));
     const closed = [...new Set(names)].filter((pane) => open.has(pane) && !still.has(pane));
     if (closed.length === 0) return;
     focusFallback = !!doc.activeElement && root.contains(doc.activeElement);
+    const mate = mates.find((pane) => still.has(pane));
+    const heir = mate === undefined ? undefined : stackNodeOf(mate)?.activePane;
+    if (focusFallback && heir) focusKey = { cls: 'dock-tab', pane: heir };
+    const forward = dockFrontPanes(work).filter((pane) => !front.has(pane));
     commit();
     announce(dockLabel(labels().closed, { titles: titles(closed) }));
     api.emit('panesClosed', { panes: closed });
+    forward.forEach((pane) => api.emit('paneActivated', { pane }));
   };
 
   /** A window's ×: every pane in it, or the active one of a lone tool stack (#474 D2, D8). */
@@ -1453,8 +1468,9 @@ function attachDock(api: Api): () => void {
       hostSize(),
     );
     const active = location.node.activePane && panes.includes(location.node.activePane) ? location.node.activePane : panes[0];
+    const recent = location.node.recent;
     panes.forEach((pane) => removePaneFromLocation(location, pane));
-    work.floating.push({ bounds: box, root: { kind: 'stack', panes, activePane: active }, activePane: active });
+    work.floating.push({ bounds: box, root: { kind: 'stack', panes, activePane: active, ...(recent ? { recent } : {}) }, activePane: active });
     const added = work.floating.length - 1;
     promoteFloating(added);
     // Normalizing may drop an emptied floating window before ours.
@@ -1702,9 +1718,11 @@ function attachDock(api: Api): () => void {
 
   /** The tab's slot while it is dragged inside its own strip: the placeholder's index among the other tabs. */
   const headerIndexAt = (stack: HTMLElement, x: number): number => {
-    const tabs = Array.from(stripOf(stack)?.children ?? []).filter((el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains('dock-tab'));
-    const placeholder = tabs.find((t) => t.dataset['placeholder'] === 'true') ?? null;
-    const targets = tabs.filter((t) => t !== placeholder && t.dataset['pane'] && t.dataset['pane'] !== drag?.pane);
+    const strip = stripOf(stack);
+    const placeholder = strip?.querySelector<HTMLElement>('[data-placeholder="true"]') ?? null;
+    const targets = tabsIn(strip)
+      .filter((tab) => tab.dataset['pane'] !== drag?.pane)
+      .map(tabItemOf);
     if (targets.length === 0) return 0;
     const base = placeholder?.getBoundingClientRect() ?? null;
     const center = base && Number.isFinite(base.width) && base.width > 0 ? base.left + base.width / 2 : null;
@@ -1726,8 +1744,8 @@ function attachDock(api: Api): () => void {
     const current = api.state().visual.headerDrag;
     const path = stack.dataset['path'] ?? '';
     if (current && current.path === path && current.index === index) return;
-    const tab = Array.from(stripOf(stack)?.children ?? []).find((el) => (el as HTMLElement).dataset?.['pane'] === drag?.pane) as HTMLElement | undefined;
-    const width = current?.width ?? tab?.offsetWidth ?? 0;
+    const tab = tabsIn(stripOf(stack)).find((el) => el.dataset['pane'] === drag?.pane);
+    const width = current?.width ?? (tab ? tabItemOf(tab).offsetWidth : 0);
     visual({ headerDrag: { path, pane: drag.pane, index, width } });
   };
 
@@ -2029,9 +2047,15 @@ function attachDock(api: Api): () => void {
 
   const onTabKeyDown = (event: KeyboardEvent, tab: HTMLElement) => {
     const origin = tabOrigin(tab);
-    const strip = tab.parentElement;
-    if (!origin || !strip || event.key === 'Enter' || event.key === ' ') return;
-    const tabs = Array.from(strip.children).filter((el): el is HTMLElement => el.classList.contains('dock-tab') && !!(el as HTMLElement).dataset['pane']);
+    if (!origin || event.key === 'Enter' || event.key === ' ') return;
+    if (event.key === 'Delete') {
+      // A held key closes one tab, not the row.
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !allows(origin.pane, 'closable')) return;
+      event.preventDefault();
+      closePanes([origin.pane]);
+      return;
+    }
+    const tabs = tabsIn(tab.closest<HTMLElement>('.dock-stack__strip'));
     const rtl = (win?.getComputedStyle(root).direction ?? 'ltr') === 'rtl';
     const target = rovingTarget(
       event.key,
@@ -2243,7 +2267,7 @@ function attachDock(api: Api): () => void {
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target;
     captionPress = null;
-    if (closestOwn(target, '.dock-floating__close, .dock-caption__close')) {
+    if (closestOwn(target, '.dock-floating__close, .dock-caption__close, .dock-tab__close')) {
       // The chrome or caption would otherwise start a drag on the close button.
       event.stopPropagation();
       return;
@@ -2310,15 +2334,31 @@ function attachDock(api: Api): () => void {
       if (index >= 0) closeFloatingWindow(index);
       return;
     }
-    const captionClose = closestOwn(event.target, '.dock-caption__close[data-pane]');
-    if (captionClose) {
+    const paneClose = closestOwn(event.target, '.dock-caption__close[data-pane], .dock-tab__close[data-pane]');
+    if (paneClose) {
       event.stopPropagation();
-      closePanes([captionClose.dataset['pane'] ?? '']);
+      closePanes([paneClose.dataset['pane'] ?? '']);
       return;
     }
     const tab = closestOwn(event.target, '.dock-tab[data-pane]');
     const origin = tab ? tabOrigin(tab) : null;
     if (origin) activatePane(origin.path, origin.pane);
+  };
+
+  /** The tab a middle press may close (#487): any closable one, with a × of its own or not. */
+  const middleTabPane = (event: MouseEvent): string | null => {
+    const pane = event.button === 1 ? closestOwn(event.target, '.dock-tab-item')?.querySelector<HTMLElement>('.dock-tab[data-pane]')?.dataset['pane'] : undefined;
+    return pane && allows(pane, 'closable') ? pane : null;
+  };
+  /** The browser would start its autoscroll on the press. */
+  const onMouseDown = (event: MouseEvent) => {
+    if (middleTabPane(event)) event.preventDefault();
+  };
+  const onAuxClick = (event: MouseEvent) => {
+    const pane = middleTabPane(event);
+    if (!pane) return;
+    event.preventDefault();
+    closePanes([pane]);
   };
 
   const onDblClick = (event: MouseEvent) => {
@@ -2550,7 +2590,9 @@ function attachDock(api: Api): () => void {
   resizeObserver?.observe(root);
 
   root.addEventListener('pointerdown', onPointerDown);
+  root.addEventListener('mousedown', onMouseDown);
   root.addEventListener('click', onClick);
+  root.addEventListener('auxclick', onAuxClick);
   root.addEventListener('dblclick', onDblClick);
   root.addEventListener('keydown', onKeyDown, { capture: true });
   root.addEventListener('focusin', onFocusIn);
@@ -2605,7 +2647,9 @@ function attachDock(api: Api): () => void {
     resizeObserver?.disconnect();
     sizeObserver?.disconnect();
     root.removeEventListener('pointerdown', onPointerDown);
+    root.removeEventListener('mousedown', onMouseDown);
     root.removeEventListener('click', onClick);
+    root.removeEventListener('auxclick', onAuxClick);
     root.removeEventListener('dblclick', onDblClick);
     root.removeEventListener('keydown', onKeyDown, { capture: true });
     root.removeEventListener('focusin', onFocusIn);

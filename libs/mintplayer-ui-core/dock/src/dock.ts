@@ -356,7 +356,11 @@ export interface DockTabView {
   readonly key: string;
   readonly title: string;
   readonly placeholder: boolean;
+  /** The tab and its ×, together (#487); a placeholder has neither and renders `bag` alone. */
+  readonly item: DockBag;
   readonly bag: DockBag;
+  /** Null when the pane may not close, and in a tool stack, whose caption has the ×. */
+  readonly close: DockBag | null;
   readonly style: DockStyle;
 }
 
@@ -374,6 +378,11 @@ export interface DockStackView {
   /** False with one tool pane, and for a lone pane with `chrome: 'none'`: no tablist then. */
   readonly tabbed: boolean;
   readonly strip: DockBag;
+  /**
+   * The tablist, an empty element that owns the tabs by id: a tablist may hold nothing but tabs, so
+   * one around the row would make each × invalid (#487, measured with axe).
+   */
+  readonly tablist: DockBag;
   readonly tabs: readonly DockTabView[];
   /** The panel; its pane host is re-seated into it by the core, so the template renders it empty. */
   readonly body: DockBag;
@@ -550,6 +559,10 @@ function trayView(side: DockTraySide, o: DockViewOptions): DockTrayView {
   };
 }
 
+/** Without a tab it is no tablist: the role needs one. */
+const tablistBag = (tabIds: readonly string[]): DockBag =>
+  tabIds.length > 0 ? { class: 'dock-stack__tablist', role: 'tablist', 'aria-owns': tabIds.join(' ') } : { class: 'dock-stack__tablist' };
+
 function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): DockNodeView {
   const pathStr = formatPath(path);
   const panes = Array.from(new Set(node.panes));
@@ -562,8 +575,9 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
       stack: {
         caption: null,
         tabbed: true,
-        strip: { class: 'dock-stack__strip', role: 'tablist' },
-        tabs: [{ key: '__empty__', title: o.labels.emptyTab, placeholder: true, bag: { class: 'dock-tab', 'aria-hidden': 'true' }, style: {} }],
+        strip: { class: 'dock-stack__strip' },
+        tablist: tablistBag([]),
+        tabs: [{ key: '__empty__', title: o.labels.emptyTab, placeholder: true, item: {}, bag: { class: 'dock-tab-item dock-tab', 'aria-hidden': 'true' }, close: null, style: {} }],
         body: { class: 'dock-stack__pane' },
         empty: o.labels.emptyStack,
       },
@@ -583,11 +597,26 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
     .map((pane) => {
       const tabId = dockTabId(o.id, path, pane);
       const selected = pane === active;
+      const title = dockPaneTitle(o.panes, pane);
+      const closeTab = dockLabel(o.labels.close, { titles: title });
       return {
         key: pane,
-        title: dockPaneTitle(o.panes, pane),
+        title,
         placeholder: false,
         style: {},
+        item: { class: `dock-tab-item${selected ? ' active' : ''}` },
+        close:
+          !tool && dockPaneAllows(o.panes, pane, 'closable')
+            ? {
+                type: 'button',
+                class: 'dock-tab__close',
+                'aria-label': closeTab,
+                title: closeTab,
+                tabindex: selected ? '0' : '-1',
+                'data-pane': pane,
+                disabled: live ? null : true,
+              }
+            : null,
         bag: {
           type: 'button',
           class: `dock-tab${selected ? ' active' : ''}`,
@@ -610,7 +639,9 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
       title: dockPaneTitle(o.panes, drag.pane),
       placeholder: true,
       style: { '--dock-placeholder-width': px(drag.width) },
-      bag: { class: 'dock-tab dock-tab--placeholder', 'aria-hidden': 'true', 'data-placeholder': 'true' },
+      item: {},
+      bag: { class: 'dock-tab-item dock-tab dock-tab--placeholder', 'aria-hidden': 'true', 'data-placeholder': 'true' },
+      close: null,
     });
   }
   const closeLabel = dockLabel(o.labels.close, { titles: activeTitle });
@@ -640,7 +671,8 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
     stack: {
       caption,
       tabbed,
-      strip: { class: 'dock-stack__strip', role: 'tablist' },
+      strip: { class: 'dock-stack__strip' },
+      tablist: tablistBag(tabs.filter((tab) => !tab.placeholder).map((tab) => String(tab.bag['id']))),
       tabs,
       body: tabbed
         ? {

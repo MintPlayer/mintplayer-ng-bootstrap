@@ -270,19 +270,47 @@ export function collectPaneNames(node: DockLayoutNode | null): string[] {
 }
 
 /**
+ * The panes `stack` remembers and still holds, newest first. The active one is
+ * always the newest, also when a consumer wrote it without touching `recent`.
+ */
+export function recentStackPanes(stack: DockStackNode): string[] {
+  const kept: unknown[] = Array.isArray(stack.recent) ? stack.recent : [];
+  return [...new Set([stack.activePane, ...kept])].filter((pane): pane is string => typeof pane === 'string' && stack.panes.includes(pane));
+}
+
+/** One remembered pane is no history: `activePane` already says it. */
+function rememberPanes(stack: DockStackNode, panes: readonly string[]): void {
+  if (panes.length > 1) stack.recent = [...panes];
+  else delete stack.recent;
+}
+
+/** Make `pane` the active one of `stack`, and the newest it remembers. The one way to switch tabs. */
+export function activateStackPane(stack: DockStackNode, pane: string): void {
+  const before = recentStackPanes(stack);
+  // Without a stored active pane the first one was on screen.
+  const recent = before.length > 0 ? before : stack.panes.slice(0, 1);
+  rememberPanes(stack, [pane, ...recent.filter((p) => p !== pane)]);
+  stack.activePane = pane;
+}
+
+/**
  * Drop `pane` from `stack`, repairing the active tab, and report whether the
  * stack is now empty (which is the caller's cue to normalize the tree that
  * contains it — this function cannot reach it).
+ *
+ * The most recently used pane takes the active one's place (#487). A stack
+ * that remembers none gives it to the next tab, or to the last one left.
  */
 export function removePaneFromStack(stack: DockStackNode, pane: string): boolean {
+  const index = Math.max(0, stack.panes.indexOf(pane));
+  const recent = recentStackPanes(stack).filter((p) => p !== pane);
   stack.panes = stack.panes.filter((p) => p !== pane);
   if (!stack.panes.includes(stack.activePane ?? '')) {
-    if (stack.panes.length > 0) {
-      stack.activePane = stack.panes[0];
-    } else {
-      delete stack.activePane;
-    }
+    const next = recent[0] ?? stack.panes[Math.min(index, stack.panes.length - 1)];
+    if (next === undefined) delete stack.activePane;
+    else stack.activePane = next;
   }
+  rememberPanes(stack, recent);
 
   return stack.panes.length === 0;
 }
@@ -290,7 +318,8 @@ export function removePaneFromStack(stack: DockStackNode, pane: string): boolean
 /**
  * Bottom-up layout sanitizer. Returns a normalized version of `node` where:
  * - Empty stacks (panes.length === 0) are dropped (returned as null).
- * - A stack's `activePane` is repaired if it no longer references one of `panes`.
+ * - A stack's `activePane` is repaired if it no longer references one of `panes`,
+ *   and `recent` keeps only panes the stack holds.
  * - Splits whose direction matches a child split are flattened, with sizes
  *   combined multiplicatively so the resulting on-screen pixel layout is
  *   identical to the pre-merge one.
@@ -305,9 +334,11 @@ export function normalizeLayoutNode(node: DockLayoutNode | null): DockLayoutNode
 
   if (node.kind === 'stack') {
     if (node.panes.length === 0) return null;
+    const recent = recentStackPanes(node);
     if (!node.activePane || !node.panes.includes(node.activePane)) {
-      node.activePane = node.panes[0];
+      node.activePane = recent[0] ?? node.panes[0];
     }
+    rememberPanes(node, recent);
     return node;
   }
 
