@@ -390,6 +390,39 @@ describe('closing from the keyboard: what it leaves alone (#487)', () => {
     expect(closed).toEqual([]);
   });
 
+  it.each([
+    ['a document', 'explorer'],
+    ['a tool', 'draw'],
+  ])('closes nothing when the app has already handled Delete, on the tab of %s', async (_kind, pane) => {
+    await mount({
+      root: {
+        kind: 'split',
+        direction: 'horizontal',
+        children: [
+          { kind: 'stack', panes: ['explorer', 'search'], activePane: 'explorer' },
+          { kind: 'stack', panes: ['draw', 'modify'], activePane: 'draw' },
+        ],
+      },
+    });
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    // A drawing app's shortcut: it hears the key before the dock does, and lets it go on.
+    const erase = (event: KeyboardEvent) => event.preventDefault();
+    document.addEventListener('keydown', erase, true);
+    try {
+      tab(pane).focus();
+      key(tab(pane), 'Delete');
+      await settle();
+    } finally {
+      document.removeEventListener('keydown', erase, true);
+    }
+    expect(closed).toEqual([]);
+    expect(document.activeElement).toBe(tab(pane));
+    // The same press closes the tab when the app has no use for it.
+    key(tab(pane), 'Delete');
+    await settle();
+    expect(closed.map((d) => d.panes)).toEqual([[pane]]);
+  });
+
   it('moves the focus to another stack when the last tab of its own closes', async () => {
     await mount();
     tab('editor').focus();

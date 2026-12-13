@@ -154,7 +154,9 @@ still true while the content is wider than the toolbar.
 
 ## Keyboard
 
-- **Delete on a tab:** closes its pane. From the active tab, Tab goes to its ×.
+- **Delete on a tab:** closes its pane. From the active tab, Tab goes to its ×. An app with its own Delete
+  shortcut listens on `document` in the capture phase and calls `preventDefault()`: the dock then closes
+  nothing. A listener in the bubble phase hears the key too late.
 - **M on a tab, or Enter / Space / M on a tool caption's title:** pane move mode. T / R / B / L dock
   beside the current stack, Shift+T / R / B / L along the dock's outer edge, F floats, the arrows cycle
   every drop target, Enter commits, Escape cancels.

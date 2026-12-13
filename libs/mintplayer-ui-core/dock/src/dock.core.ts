@@ -2156,8 +2156,8 @@ function attachDock(api: Api): () => void {
     const origin = tabOrigin(tab);
     if (!origin || event.key === 'Enter' || event.key === ' ') return;
     if (event.key === 'Delete') {
-      // A held key closes one tab, not the row.
-      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !allows(origin.pane, 'closable')) return;
+      // A held key closes one tab, not the row; a key the app already used closes none.
+      if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !allows(origin.pane, 'closable')) return;
       event.preventDefault();
       closePanes([origin.pane]);
       return;

@@ -118,8 +118,9 @@ Not chosen:
 
 ### D2. Delete and middle click close a tab, and the last used one follows (G1, F2, F3, F8)
 
-- **`Delete` on a focused closable tab** closes it, as the ARIA tabs pattern allows. Not in move mode, and not with a
-  modifier or a repeated key.
+- **`Delete` on a focused closable tab** closes it, as the ARIA tabs pattern allows. Not in move mode, not with a
+  modifier or a repeated key, and not when the app has already handled the key (`defaultPrevented`): Mercator's own
+  Delete erases the selected shapes, and one press must not do both.
 - **A middle click** (`auxclick`, button 1) closes it too. The browser's autoscroll on that press is prevented.
 - **Both work on every closable tab,** also on a tool stack's tabs, which have no × of their own. A pane that may not
   close ignores them.
@@ -336,8 +337,9 @@ cancelled.
 
 **Written while building:**
 - Unit:
-  - Delete in move mode and during a keyboard move; `disabled` before hydration; the focus when a stack's last pane
-    closes; `recent` through a normalize and a reconcile; the ghost without the option;
+  - Delete in move mode and during a keyboard move, and a Delete the app has handled; `disabled` before hydration;
+    the focus when a stack's last pane closes; `recent` through a normalize and a reconcile; the ghost without the
+    option;
   - the trail: one step for a walk with the arrow keys, 50 steps at most, and the focus;
   - two causes of a lost focus after a drop in a pane that was behind, both found in a browser first.
 - e2e, `dock-485.spec.ts`, the same file in the three demos:
