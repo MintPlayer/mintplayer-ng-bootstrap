@@ -119,6 +119,26 @@ describe('SortableList: Alt chords', () => {
     expect(document.activeElement).toBe(button(fresh, 1));
   });
 
+  it('waits for every replaced list before it looks for the moved item, with a list after the target', async () => {
+    const source = mount(['a', 'b'], { connect: () => 'k' });
+    const target = mount(['c'], { connect: () => 'k' });
+    const other = mount(['d', 'e'], { connect: () => 'k' });
+    press(button(source, 1), 'PageDown', { altKey: true });
+    expect(target.moves).toHaveLength(1);
+    // Both lists of the move are new objects, and their engines attach one after the other (#485).
+    [source, target].map((f) => (f.list.destroy(), f.container.remove()));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(document.body);
+    const front = document.createElement('div');
+    document.body.prepend(front);
+    mount(['a'], { connect: () => 'k' }, front);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(other.container.contains(document.activeElement)).toBe(false);
+    const fresh = mount(['b', 'c'], { connect: () => 'k' }, front);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(button(fresh, 0));
+  });
+
   it('skips a connected list that is not displayed, such as one in a background tab', () => {
     const first = mount(['a', 'b'], { connect: () => 'k' });
     const tab = document.body.appendChild(document.createElement('div'));
@@ -323,6 +343,107 @@ describe('SortableList: pointer', () => {
     pointer('pointerdown', input, 10, 10);
     pointer('pointermove', document, 10, 50);
     expect(f.container.children[0].hasAttribute('data-sortable-dragging')).toBe(false);
+  });
+
+  /* ----- holding a drag over something that opens (#485) ----- */
+
+  /** A drag from the list, now over a hold target outside it; `held` collects what the target is told. */
+  function dragOverTarget() {
+    const f = mount(['a', 'b']);
+    layout(f);
+    const target = document.createElement('button');
+    target.setAttribute('data-mp-drag-hold', '');
+    document.body.append(target);
+    const held: EventTarget[] = [];
+    target.addEventListener('mp-drag-hold', (event) => held.push(event.target as EventTarget));
+    pointer('pointerdown', f.container.children[0], 10, 10);
+    pointer('pointermove', document, 10, 30);
+    document.elementFromPoint = () => target;
+    pointer('pointermove', document, 300, 10);
+    return { f, target, held };
+  }
+
+  it('tells a hold target once when a drag rests on it for half a second', () => {
+    const { target, held } = dragOverTarget();
+    vi.advanceTimersByTime(499);
+    expect(held).toEqual([]);
+    // A trembling hand stays on the same target, so the clock runs on.
+    pointer('pointermove', document, 301, 11);
+    vi.advanceTimersByTime(2);
+    expect(held).toEqual([target]);
+    vi.advanceTimersByTime(2000);
+    expect(held).toHaveLength(1);
+    pointer('pointerup', document, 301, 11);
+  });
+
+  it('brings the focus along from a pane that went to the background and is parked after the drop', async () => {
+    const pane = document.body.appendChild(document.createElement('div'));
+    const source = mount(['a', 'b'], { connect: () => 'k' }, pane);
+    const target = mount(['c'], { connect: () => 'k' });
+    const other = mount(['d', 'e'], { connect: () => 'k' });
+    [source, target, other].map(layout);
+    button(source, 0).focus();
+    pointer('pointerdown', source.container.children[0], 10, 10);
+    pointer('pointermove', document, 10, 30);
+    pane.hidden = true;
+    const tab = document.body.appendChild(document.createElement('button'));
+    tab.focus();
+    document.elementFromPoint = () => target.container;
+    pointer('pointermove', document, 10, 35);
+    pointer('pointerup', document, 10, 35);
+    expect(target.moves).toMatchObject([{ item: 'a', to: { index: 1 } }]);
+    // The dock parks the hidden pane at the end of the page, and the target's list is a new object.
+    document.body.append(pane);
+    target.list.destroy();
+    source.container.children[0].remove();
+    const place = document.createElement('div');
+    target.container.replaceWith(place);
+    const fresh = mount(['c', 'a'], { connect: () => 'k' }, place);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(button(fresh, 1));
+  });
+
+  it('tells a hold target nothing when the drag moves on, ends or is cancelled first', () => {
+    const moved = dragOverTarget();
+    document.elementFromPoint = () => moved.f.container;
+    pointer('pointermove', document, 10, 30);
+    vi.advanceTimersByTime(1000);
+    pointer('pointerup', document, 10, 30);
+    expect(moved.held).toEqual([]);
+
+    const dropped = dragOverTarget();
+    pointer('pointerup', document, 300, 10);
+    vi.advanceTimersByTime(1000);
+    expect(dropped.held).toEqual([]);
+
+    const cancelled = dragOverTarget();
+    pointer('pointercancel', document, 300, 10);
+    vi.advanceTimersByTime(1000);
+    expect(cancelled.held).toEqual([]);
+  });
+
+  it("drags along the item's name, or the node the list gives for it", () => {
+    const ghost = () => document.querySelector<HTMLElement>('.sortable-ghost')!;
+    const drag = (f: Fixture) => {
+      layout(f);
+      document.elementFromPoint = () => f.container;
+      pointer('pointerdown', f.container.children[0], 10, 10);
+      pointer('pointermove', document, 10, 30);
+    };
+    drag(mount(['a', 'b']));
+    expect(ghost().textContent).toBe('a');
+    expect(ghost().hasAttribute('data-filled')).toBe(false);
+    pointer('pointerup', document, 10, 30);
+
+    drag(mount(['a', 'b'], { ghost: () => null }));
+    expect(ghost().textContent).toBe('a');
+    pointer('pointerup', document, 10, 30);
+
+    const node = document.createElement('i');
+    drag(mount(['a', 'b'], { ghost: () => node }));
+    expect([...ghost().childNodes]).toEqual([node]);
+    expect(ghost().hasAttribute('data-filled')).toBe(true);
+    pointer('pointerup', document, 10, 30);
   });
 });
 

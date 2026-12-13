@@ -33,6 +33,12 @@
   --mp-button-bar-btn-padding-y: 0.25rem;
 }
 
+.button-bar-demo__dock {
+  height: 18rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--bs-border-color);
+}
+
 /* Icons of one size, so the buttons line up in columns. */
 .button-bar-demo__icon {
   display: inline-block;

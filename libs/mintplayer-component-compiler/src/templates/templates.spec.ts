@@ -35,6 +35,16 @@ describe('emitters', () => {
     expect(text).toContain('export function DemoTemplate(');
   });
 
+  it('React keeps the space between a text and what follows it, which JSX would drop', () => {
+    const jsx = (template: string) => emitReact(read(template), RUNTIME).replace(/\n\s*/g, '');
+    expect(jsx('<div v-bind="bag"><b>1</b> {{ label }}\n <i v-if="label">2</i></div>')).toContain('</b>{" "}{label}{" "}{(label) ?');
+    // Between two elements Vue's parser keeps it on one line, and drops it with the line break.
+    expect(jsx('<div v-bind="bag"><b>1</b> <i>2</i></div>')).toContain('</b>{" "}<i');
+    expect(jsx('<div v-bind="bag"><b>1</b>\n <i>2</i></div>')).toContain('</b><i');
+    // It is no child between the branches of one condition.
+    expect(jsx('<div v-bind="bag"><b v-if="label">1</b> <i v-else>2</i></div>')).not.toContain('{" "}');
+  });
+
   it('Lit binds the bag with props() and falls back for an absent slot', () => {
     const text = emitLit(src, RUNTIME);
     expect(text).toContain("import { props } from '@test/machine'");

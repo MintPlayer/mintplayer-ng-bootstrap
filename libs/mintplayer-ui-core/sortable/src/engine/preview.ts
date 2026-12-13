@@ -63,12 +63,13 @@ export class SortablePreview {
     root.style.setProperty('--sortable-line-length', `${indicator.length}px`);
   }
 
-  /** Show the ghost: the item's name in a box of the item's size, at the pointer. */
-  ghost(from: Element, label: string, size: SortableRect, at: { x: number; y: number }): void {
+  /** Show the ghost in a box of the item's size, at the pointer: the item's name, or a node that fills the box. */
+  ghost(from: Element, content: string | Node, size: SortableRect, at: { x: number; y: number }): void {
     const root = this.#ensure(from);
     const ghost = this.#ghost as HTMLElement;
     ghost.hidden = false;
-    ghost.textContent = label;
+    ghost.replaceChildren(content);
+    ghost.toggleAttribute('data-filled', typeof content !== 'string');
     root.style.setProperty('--sortable-ghost-width', `${size.right - size.left}px`);
     root.style.setProperty('--sortable-ghost-height', `${size.bottom - size.top}px`);
     this.follow(at);

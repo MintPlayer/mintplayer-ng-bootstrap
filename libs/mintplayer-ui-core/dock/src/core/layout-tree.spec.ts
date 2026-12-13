@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DockLayoutNode, DockSplitNode, DockStackNode } from '../dock-layout';
 import {
+  activateStackPane,
   cloneLayoutNode,
   collectPaneNames,
   countPanesInTree,
@@ -438,6 +439,39 @@ describe('removePaneFromStack', () => {
     const s: DockStackNode = { kind: 'stack', panes: ['a', 'b'], activePane: 'a' };
     removePaneFromStack(s, 'a');
     expect(s.activePane).toBe('b');
+  });
+
+  // #487: back to where the user came from, when the stack remembers it.
+  it('activates the most recently used tab when the active one goes, and forgets the one that went', () => {
+    const s: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c', 'd'], activePane: 'b', recent: ['b', 'd', 'c'] };
+    removePaneFromStack(s, 'b');
+    expect(s.activePane).toBe('d');
+    expect(s.recent).toEqual(['d', 'c']);
+  });
+
+  it('skips a remembered tab the stack no longer holds', () => {
+    const s: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c'], activePane: 'b', recent: ['b', 'gone', 'c'] };
+    removePaneFromStack(s, 'b');
+    expect(s.activePane).toBe('c');
+  });
+
+  it('starts remembering at the first switch, and takes an active pane the app wrote as the newest', () => {
+    const s: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c'] };
+    activateStackPane(s, 'c');
+    expect(s).toEqual({ kind: 'stack', panes: ['a', 'b', 'c'], activePane: 'c', recent: ['c', 'a'] });
+    s.activePane = 'b';
+    activateStackPane(s, 'a');
+    expect(s.recent).toEqual(['a', 'b', 'c']);
+  });
+
+  // Without a history (an older saved layout, one an app built): its place in the strip decides.
+  it('activates the next tab when the active one goes, or the previous one after the last', () => {
+    const middle: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c', 'd'], activePane: 'b' };
+    removePaneFromStack(middle, 'b');
+    expect(middle.activePane).toBe('c');
+    const last: DockStackNode = { kind: 'stack', panes: ['a', 'b', 'c'], activePane: 'c' };
+    removePaneFromStack(last, 'c');
+    expect(last.activePane).toBe('b');
   });
 
   it('leaves a still-valid active tab alone', () => {

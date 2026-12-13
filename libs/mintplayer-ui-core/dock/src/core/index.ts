@@ -7,5 +7,6 @@ export * from './panes';
 export * from './resize';
 export * from './sizes';
 export * from './snapshot';
+export * from './trail';
 export * from './trays';
 export * from './types';

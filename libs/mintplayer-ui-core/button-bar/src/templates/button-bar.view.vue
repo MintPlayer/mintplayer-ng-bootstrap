@@ -70,7 +70,7 @@ defineSlots<{
           <div v-bind="view.picker.listbox">
             <div v-for="category in view.picker.categories" :key="category.key" v-bind="category.root">
               <div v-bind="category.header">{{ category.label }}</div>
-              <div v-for="option in category.options" :key="option.key" v-bind="option.root"><span v-if="option.icon" class="button-bar-icon me-2" aria-hidden="true"><slot name="iconTemplate" :command="option.command">{{ option.icon }}</slot></span>{{ option.label }}</div>
+              <div v-for="option in category.options" :key="option.key" v-bind="option.root"><span v-if="option.icon" class="button-bar-icon me-2" aria-hidden="true"><slot name="iconTemplate" :command="option.command">{{ option.icon }}</slot></span>{{ option.label }} <span v-if="option.note" class="button-bar-note">{{ option.note }}</span></div>
             </div>
           </div>
           <div v-if="view.picker.empty" v-bind="view.picker.empty">{{ view.picker.emptyText }}</div>

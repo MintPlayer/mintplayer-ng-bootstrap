@@ -1,5 +1,5 @@
 import { announceToPage } from '@mintplayer/ui-core/announce';
-import { DragGesture } from '@mintplayer/ui-core/drag';
+import { DRAG_HOLD_ATTR, DRAG_HOLD_EVENT, DRAG_HOLD_MS, DRAGGING_ATTR, DragGesture } from '@mintplayer/ui-core/drag';
 import { followFocus, focusTarget } from './focus';
 import { indicatorAt, insertionIndex } from './hit-test';
 import { sortableKey } from './keyboard';
@@ -12,7 +12,7 @@ export const SORTABLE_LIST_ATTR = 'data-sortable';
 export const SORTABLE_ITEM_ATTR = 'data-sortable-item';
 export const SORTABLE_HANDLE_ATTR = 'data-sortable-handle';
 /** On the item being dragged or picked up, for the sheet. */
-export const SORTABLE_DRAGGING_ATTR = 'data-sortable-dragging';
+export const SORTABLE_DRAGGING_ATTR = DRAGGING_ATTR;
 
 /** A press on these inside an item edits text: it never starts a drag. */
 const TEXT_ENTRY = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-sortable-ignore]';
@@ -23,6 +23,8 @@ const SCROLL_EDGE = 40;
 const SCROLL_STEP = 16;
 /** Q3: a finger rests this long before a press becomes a drag (the library's measured hold, `DragGesture`). */
 const TOUCH_HOLD_MS = 600;
+/** After a hold target was told, the page may change under the drag, a render later: measure each frame this long. */
+const HOLD_SETTLE_MS = 500;
 
 export interface SortableListOptions<T = unknown, L = unknown> {
   /** The list as the consumer knows it: what moves name in `from.list` and `to.list`. */
@@ -44,6 +46,12 @@ export interface SortableListOptions<T = unknown, L = unknown> {
   readonly confirmDrop?: (move: SortableMove<unknown, unknown>) => boolean | Promise<boolean>;
   /** The move was made, into this list: apply it. Only the target list reports a move. */
   readonly move: (move: SortableMove<unknown, L>) => void;
+  /**
+   * What the pointer drags along, in a box of the item's size (#485): a node of the caller's own, such as a
+   * copy of the item. Null or nothing shows the item's name. The engine does not copy items itself: a
+   * copied form field, video or custom element would start a second life.
+   */
+  readonly ghost?: (element: HTMLElement) => Node | null;
   /** The scope stamped on the preview the engine adds to the page; the group's sheet styles it. */
   readonly scope?: string;
 }
@@ -60,6 +68,8 @@ interface Session {
   readonly from: SortablePosition;
   readonly label: string;
   readonly mode: 'pointer' | 'keyboard';
+  /** What had focus inside the item when the session began. */
+  readonly focused: HTMLElement | null;
   readonly preview: SortablePreview;
   target: Target | null;
 }
@@ -115,6 +125,9 @@ export class SortableList<T = unknown, L = unknown> {
   #rects = new Map<SortableList, { items: HTMLElement[]; rects: SortableRect[]; box: SortableRect }>();
   #frame: number | undefined;
   #pointer = { x: 0, y: 0 };
+  /** The hold target under the pointer, and the clock until it is told. */
+  #hold: { element: Element; timer: ReturnType<typeof setTimeout> } | null = null;
+  #settleUntil = 0;
   #disposers: (() => void)[] = [];
   /** The document listeners of the current press. */
   #releasers: (() => void)[] = [];
@@ -238,7 +251,7 @@ export class SortableList<T = unknown, L = unknown> {
    * Report the move (after `confirmDrop`), announce it, and keep focus on the item. Synchronous up to
    * the report unless `confirmDrop` returns a promise.
    */
-  async #commit(session: Session, target: Target, focused: HTMLElement | null): Promise<void> {
+  async #commit(session: Session, target: Target, focused: HTMLElement | null, standIn: Element | null = null): Promise<void> {
     const messages = session.source.messages;
     if (target.list === session.source && target.index === session.from.index) {
       if (session.mode === 'keyboard') this.#announce(messages.cancelled(this.#about(session, target)));
@@ -268,14 +281,23 @@ export class SortableList<T = unknown, L = unknown> {
       return;
     }
     const about = this.#about(session, target);
-    // A re-render may replace the target list itself; the list that takes its place is at the same rank.
+    // A re-render may replace the target list itself; the list that takes its place is at the same rank. The
+    // source's list may be replaced too, and the two attach one by one: a rank means nothing until all are back.
+    // A list that is not displayed does not count, because a background pane may be moved about in the page.
     const key = target.list.connect;
-    const rank = connectedSortableLists(key).indexOf(target.list);
-    const landed = () => (target.list.container.isConnected ? target.list : connectedSortableLists(key)[rank]);
+    const peers = () => connectedSortableLists(key).filter((list) => list.container.isConnected && list.displayed);
+    const then = peers();
+    const rank = then.indexOf(target.list);
+    const landed = () => {
+      if (target.list.container.isConnected) return target.list;
+      const now = peers();
+      return now.length === then.length ? now[rank] : undefined;
+    };
     stopFollowing();
     stopFollowing = followFocus({
       doc: this.#doc,
       focused,
+      standIn,
       find: () => {
         const element = landed()?.items()[target.index];
         return element ? focusTarget(element) : null;
@@ -458,7 +480,7 @@ export class SortableList<T = unknown, L = unknown> {
       // The pointer is gone (a cancelled touch): the move handler will end the press.
     }
     const box = rectOf(press.element);
-    session.preview.ghost(press.element, session.label, box, point);
+    session.preview.ghost(press.element, this.#options.ghost?.(press.element) ?? session.label, box, point);
     this.#drag(point);
     this.#scrollLoop();
   }
@@ -468,9 +490,23 @@ export class SortableList<T = unknown, L = unknown> {
     if (!session || session.mode !== 'pointer') return;
     this.#pointer = point;
     session.preview.follow(point);
+    this.#restOn(this.#doc.elementFromPoint(point.x, point.y)?.closest(`[${DRAG_HOLD_ATTR}]`) ?? null);
     const target = this.#hit(session, point);
     session.target = target && this.#allowed(session, target) ? target : null;
     this.#showLine(session);
+  }
+
+  /** The drag is over this hold target now, or over none. Staying on one tells it once. */
+  #restOn(element: Element | null): void {
+    if (element === (this.#hold?.element ?? null)) return;
+    if (this.#hold) clearTimeout(this.#hold.timer);
+    this.#hold = element && {
+      element,
+      timer: setTimeout(() => {
+        element.dispatchEvent(new CustomEvent(DRAG_HOLD_EVENT, { bubbles: true }));
+        this.#settleUntil = performance.now() + HOLD_SETTLE_MS;
+      }, DRAG_HOLD_MS),
+    };
   }
 
   #onPointerUp(event: PointerEvent): void {
@@ -489,7 +525,12 @@ export class SortableList<T = unknown, L = unknown> {
     setTimeout(() => press.element.removeEventListener('click', swallow, { capture: true }), 0);
     const target = session.target;
     this.#end(session, false);
-    if (target) void this.#commit(session, target, this.#doc.activeElement instanceof HTMLElement && press.element.contains(this.#doc.activeElement) ? this.#doc.activeElement : null);
+    if (!target) return;
+    const holder = this.#doc.activeElement;
+    const inside = holder instanceof HTMLElement && press.element.contains(holder) ? holder : null;
+    // A hold put the item's pane in the background, and its focus went elsewhere: it still follows the item.
+    const displaced = !session.source.displayed;
+    void this.#commit(session, target, displaced ? session.focused : inside, displaced ? holder : null);
   }
 
   #cancelPress(announce = false): void {
@@ -511,7 +552,8 @@ export class SortableList<T = unknown, L = unknown> {
       else node = node.parentElement?.closest(`[${SORTABLE_LIST_ATTR}]`) ?? null;
     }
     if (!list) {
-      const peers = session.source.#peers().filter(accepts);
+      // The source's own list may be hidden since a hold: it then measures nothing, at the page's corner.
+      const peers = session.source.#peers().filter((peer) => accepts(peer) && peer.displayed);
       list =
         peers.find((peer) => {
           const box = this.#geometry(peer, session).box;
@@ -549,7 +591,7 @@ export class SortableList<T = unknown, L = unknown> {
     if (!win?.requestAnimationFrame) return;
     const tick = () => {
       if (!active || active.mode !== 'pointer') return;
-      if (this.#autoScroll(this.#pointer)) {
+      if (this.#autoScroll(this.#pointer) || performance.now() < this.#settleUntil) {
         this.#rects.clear();
         this.#drag(this.#pointer);
       }
@@ -593,6 +635,7 @@ export class SortableList<T = unknown, L = unknown> {
   #begin(element: HTMLElement, mode: 'pointer' | 'keyboard', show = true): Session | null {
     const at = this.itemAt(element);
     if (!at || active) return null;
+    const holder = this.#doc.activeElement;
     const session: Session = {
       source: this as SortableList,
       element,
@@ -600,6 +643,7 @@ export class SortableList<T = unknown, L = unknown> {
       from: { list: this.list, index: at.index },
       label: this.labelOf(at.item, element),
       mode,
+      focused: holder instanceof HTMLElement && element.contains(holder) ? holder : null,
       preview: new SortablePreview(this.#doc, this.#options.scope ?? 'sortable'),
       target: null,
     };
@@ -621,6 +665,8 @@ export class SortableList<T = unknown, L = unknown> {
     active = null;
     if (this.#frame !== undefined) this.#doc.defaultView?.cancelAnimationFrame(this.#frame);
     this.#frame = undefined;
+    this.#restOn(null);
+    this.#settleUntil = 0;
     session.element.removeAttribute(SORTABLE_DRAGGING_ATTR);
     session.preview.remove();
     this.#rects.clear();

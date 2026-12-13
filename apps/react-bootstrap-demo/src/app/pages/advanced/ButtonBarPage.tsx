@@ -9,6 +9,7 @@ import {
   type ButtonBarMode,
 } from '@mintplayer/react-bootstrap/button-bar';
 import { BsCodeSnippet } from '@mintplayer/react-bootstrap/code-snippet';
+import { BsDockManager, type DockLayoutInput, type DockPanesOptions } from '@mintplayer/react-bootstrap/dock';
 import { BsResizable } from '@mintplayer/react-bootstrap/resizable';
 import './ButtonBarPage.css';
 
@@ -86,6 +87,40 @@ const STACKED_WINDOW: ButtonBarGroup[] = [
   { label: 'View', buttons: VIEW.map((tool) => ({ command: tool.id })) },
 ];
 
+/** Three bars in the panes of a dock (#485): two are tabs of one window. */
+const DOCKED_BARS: Readonly<Record<string, readonly ButtonBarGroup[]>> = {
+  draw: [{ label: 'Shapes', buttons: [{ command: 'line' }, { command: 'rectangle' }, { command: 'circle' }] }],
+  change: [{ label: 'Edits', buttons: [{ command: 'move' }, { command: 'rotate' }, { command: 'mirror' }] }],
+  view: [{ label: 'Zoom', buttons: [{ command: 'zoom-in' }, { command: 'zoom-out' }, { command: 'zoom-fit' }] }],
+};
+const DOCKED_PANES: DockPanesOptions = {
+  draw: { title: 'Draw', kind: 'tool', closable: false },
+  change: { title: 'Change', kind: 'tool', closable: false },
+  view: { title: 'View', kind: 'tool', closable: false },
+};
+const DOCKED_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    children: [
+      { kind: 'stack', panes: ['draw', 'change'], activePane: 'draw' },
+      { kind: 'stack', panes: ['view'] },
+    ],
+  },
+};
+
+/** The catalog, each command with a note: the groups it stands in now. */
+const dockedCatalog = (bars: Readonly<Record<string, readonly ButtonBarGroup[]>>): ButtonBarCommand[] => {
+  const groups = Object.values(bars).flat();
+  return [...TOOLS, ...VIEW].map((command) => {
+    const places = groups.filter((group) => group.buttons.some((button) => button.command === command.id)).map((group) => group.label);
+    return { ...command, note: places.length ? `In ${places.join(', ')}` : null };
+  });
+};
+/** One change, given to every bar: each applies its own half. */
+const changeDocked = (bars: Readonly<Record<string, readonly ButtonBarGroup[]>>, change: ButtonBarChange) =>
+  change.type === 'reset' ? DOCKED_BARS : Object.fromEntries(Object.entries(bars).map(([pane, groups]) => [pane, applyButtonBarChange(groups, change)]));
+
 type Toggle = 'bold' | 'italic' | 'underline';
 const isToggle = (id: string): id is Toggle => id === 'bold' || id === 'italic' || id === 'underline';
 
@@ -117,6 +152,10 @@ export function ButtonBarPage() {
   const changed = standard !== STANDARD || review !== REVIEW;
   const [mode, setMode] = useState<ButtonBarMode>('use');
   const [lastCommand, setLastCommand] = useState<string | null>(null);
+  const [dockedLayout, setDockedLayout] = useState<DockLayoutInput>(DOCKED_LAYOUT);
+  const [dockedBars, setDockedBars] = useState(DOCKED_BARS);
+  const dockedCommands = useMemo(() => dockedCatalog(dockedBars), [dockedBars]);
+  const [dockedMode, setDockedMode] = useState<ButtonBarMode>('use');
 
   const run = (click: ButtonBarClick) => {
     setLastCommand(click.command.label);
@@ -150,6 +189,7 @@ export function ButtonBarPage() {
           <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
           <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
           <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
+          <li>Customize mode: <kbd>Delete</kbd> or <kbd>Backspace</kbd> removes the focused button, or the group when its name has the focus; a group with buttons asks first.</li>
           <li>Customize mode: while the keyboard is on a button or a group name, these keys show beside the bar; <kbd>Escape</kbd> hides them.</li>
         </ul>
       </details>
@@ -262,9 +302,53 @@ export function ButtonBarPage() {
       </section>
 
       <section className="mt-4">
+        <h2>Bars in tabs</h2>
+        <p>
+      Three connected bars in a dock: Draw and Change are tabs of one window, and View stands beside them. Drag a button
+      onto the tab at the back and hold it there for half a second: that pane comes forward, and you can drop the button in its
+      bar. "Add a command" says in which groups each command already stands.
+        </p>
+        <p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            data-testid="customize-docked"
+            aria-pressed={dockedMode === 'customize'}
+            onClick={() => setDockedMode((current) => (current === 'customize' ? 'use' : 'customize'))}
+          >
+            Customize the bars in the dock
+          </button>
+        </p>
+        <BsDockManager
+          className="button-bar-demo__dock"
+          aria-label="Bars in tabs"
+          layout={dockedLayout}
+          onLayoutChange={setDockedLayout}
+          panes={DOCKED_PANES}
+          pane={({ pane }) => (
+            <div className="p-2">
+              <BsButtonBar
+                aria-label={`${DOCKED_PANES[pane]?.title} bar`}
+                display="icon"
+                connect="docked"
+                commands={dockedCommands}
+                groups={dockedBars[pane]}
+                mode={dockedMode}
+                onModeChange={setDockedMode}
+                changed={dockedBars !== DOCKED_BARS}
+                onButtonClick={run}
+                onCustomizeChange={(change) => setDockedBars((bars) => changeDocked(bars, change))}
+                iconTemplate={({ command }) => <span className="button-bar-demo__icon">{command.icon}</span>}
+              />
+            </div>
+          )}
+        />
+      </section>
+
+      <section className="mt-4">
         <h2>Data and options</h2>
         <ul>
-          <li><code>commands</code> is your catalog. A command's <code>label</code> is always its accessible name, also when only the icon shows. Its <code>title</code> is its tooltip, in the bar and in More; without one an icon-only button shows its label. Set <code>pressed</code> to make it a toggle; a <code>disabled</code> command stays focusable and reports no click.</li>
+          <li><code>commands</code> is your catalog. A command's <code>label</code> is always its accessible name, also when only the icon shows. Its <code>title</code> is its tooltip, in the bar and in More; without one an icon-only button shows its label. Set <code>pressed</code> to make it a toggle; a <code>disabled</code> command stays focusable and reports no click. A command's <code>note</code> shows beside it in the "Add a command" list and is part of its name there, for where it already stands, say. The filter does not search it.</li>
           <li><code>groups</code> places commands in the bar. A lower <code>priority</code> stays visible longer; buttons without one move into More first, from the end.</li>
           <li><code>display</code> is <code>icon</code>, <code>text</code> or <code>icon-text</code>, <code>variant</code> a Bootstrap button variant, and <code>orientation</code> horizontal or vertical.</li>
           <li><code>wrap</code> takes more lines instead of moving buttons into More. A group wider than the bar wraps its own buttons too; a vertical bar wraps into columns.</li>

@@ -166,7 +166,7 @@ export interface ButtonBarPickerView {
     readonly label: string;
     readonly root: CoreBag;
     readonly header: CoreBag;
-    readonly options: readonly { readonly key: string; readonly label: string; readonly icon: string | null; readonly command: ButtonBarCommand; readonly root: CoreBag }[];
+    readonly options: readonly { readonly key: string; readonly label: string; readonly note: string | null; readonly icon: string | null; readonly command: ButtonBarCommand; readonly root: CoreBag }[];
   }[];
   readonly empty: CoreBag | null;
   readonly emptyText: string;
@@ -567,6 +567,7 @@ function pickerView(inputs: ButtonBarInputs, state: ButtonBarState, m: ButtonBar
         .map(({ command, index }) => ({
           key: command.id,
           label: command.label,
+          note: command.note || null,
           icon: command.icon ?? null,
           command,
           root: {

@@ -14,12 +14,14 @@ export function followFocus(options: {
   readonly focused: HTMLElement | null;
   /** The element to focus when `focused` is gone: the item at the move's target index. */
   readonly find: () => HTMLElement | null;
+  /** What holds focus in its place since the item's pane went to the background mid-drag; focus may leave it. */
+  readonly standIn?: Element | null;
   readonly timeoutMs?: number;
 }): () => void {
   const { doc, focused } = options;
   if (!focused || typeof MutationObserver === 'undefined') return () => undefined;
   const view = doc.defaultView;
-  const lost = () => doc.activeElement === null || doc.activeElement === doc.body;
+  const lost = () => doc.activeElement === null || doc.activeElement === doc.body || doc.activeElement === options.standIn;
   let done = false;
   let frame: number | undefined;
   const check = () => {

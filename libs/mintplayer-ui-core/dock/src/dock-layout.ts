@@ -22,6 +22,12 @@ export interface DockStackNode {
    * Optional pane name that should be active when the layout is rendered.
   */
   activePane?: string;
+  /**
+   * The stack's panes in the order they were last used, newest first, written by the dock when the
+   * user switches tabs (#487). When the active pane goes, the most recent one left takes its place;
+   * without it, the next tab does. Leave it out of a layout you build yourself.
+   */
+  recent?: string[];
 }
 
 /**

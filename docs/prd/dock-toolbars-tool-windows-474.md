@@ -518,7 +518,7 @@ Accepted. The owner skipped the M0 grill; where the implementation refined a dec
 | D4 | `panesClosed { panes }` fires after the close and lists every pane; no cancellable event (Q1) | `paneClosing` with `preventDefault` (precedent: code-snippet `lineActivate`): can be added later without breaking anything |
 | D5 | `panes` input, code-only; `layout.titles` removed (breaking) | Keeping `titles` beside `panes`: two sources for one string |
 | D6 | A stack's look is derived from its panes' kinds | A `style` on the stack node: display data in the layout |
-| D7 | `closable` defaults to true. A × shows only when everything it closes may close. No × on document tabs | A tab × for documents (Q3) |
+| D7 | `closable` defaults to true. A × shows only when everything it closes may close. No × on document tabs (**reversed by #487:** [dock-tabs-button-bar-485.md](./dock-tabs-button-bar-485.md), D1) | A tab × for documents (Q3) |
 | D8 | Tool look: caption + ×, bottom tabs at 2+, the caption drag tears the stack off | Caption drag moving the stack in place |
 | D9 | Toolbars live only in trays or a floating toolbar window. Intake moves stray toolbars to the top tray | Toolbars allowed in stacks: the measured 576 × 745 px toolbar |
 | D10 | Trays in the snapshot, single-line rows in order, no `offset`. A full row keeps its height: the last toolbar shrinks first, its content scrolls, and the slot gets `overflowing` (Q2) | Wrapping onto a new row (the tray grows and moves the drawing); clipping; offsets |
@@ -555,7 +555,7 @@ docked at the top or bottom and vertically at the left or right (D18).
 |---|---|---|---|
 | Q1 | A cancellable close (`paneClosing`)? | **No, not now.** `panesClosed` fires after the close and lists every pane | Mercator saves on its own, and its tool windows hold no unsaved state. `closable: false` keeps the drawing. A cancellable event can be added later without breaking anything |
 | Q2 | Free placement in a tray row? | **Order only.** A full row keeps its height (D10) | Saved offsets break when the dock gets narrower. A tray that grows by a row moves the drawing under the cursor (Mercator PRD §5.51: 7 failed E2E tests) |
-| Q3 | A × on document tabs? | **No, not now** | Mercator's only document is the drawing, and it must not close. Tool panes close through their caption (§5.3) |
+| Q3 | A × on document tabs? | **No, not now** (since #487: **yes**, see [dock-tabs-button-bar-485.md](./dock-tabs-button-bar-485.md)) | Mercator's only document is the drawing, and it must not close. Tool panes close through their caption (§5.3) |
 | Q4 | A merged window's ×: everything, or the active stack? | **Everything, and it names everything** ("Close Draw, Modify and Organise") | Users expect a window's × to close the window. Closing one stack is that stack's caption ×, so both actions exist. `panesClosed` lists every pane |
 | Q5 | One PR, or the bugs first? | **One PR** (the default of global rule 8; splitting needs the owner's word) | Nothing in Mercator waits on the fixes alone: its CSS hides gap 8 until the features land. Gap 4's fix depends on Q4 and `panesClosed`. Only gap 8 could stand alone, and it is a few lines |
 | Q6 | A floating toolbar's orientation? | **Always horizontal** | The slot's `orientation` turns the content back. Resizing a floating toolbar can wrap its buttons (§5.4) |

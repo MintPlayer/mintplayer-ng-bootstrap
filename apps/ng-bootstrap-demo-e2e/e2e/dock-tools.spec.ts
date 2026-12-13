@@ -295,4 +295,26 @@ test.describe('bs-dock-manager — edge guides (#474 D17)', () => {
     await page.mouse.up();
     await expect(guides).toHaveAttribute('data-visible', 'false');
   });
+
+  // #486: the app hears about a press on a caption. Back is how the page shows it: the press is a step.
+  test('a press on the caption of a floating window uses its pane, and dragging that window does not', async ({ page }) => {
+    const back = page.getByRole('button', { name: 'Back', exact: true });
+    const caption = mainDock(page).getByRole('button', { name: 'Move pane: Panel 5', exact: true });
+    const panel = (name: string) => mainDock(page).getByRole('tab', { name, exact: true });
+    await panel('Panel 2').click();
+    await caption.hover();
+    const before = (await caption.boundingBox())!;
+    await page.mouse.down();
+    // Up to a corner of the pane below: in its middle stand the buttons that would dock the window.
+    await page.mouse.move(before.x + before.width / 2 - 120, before.y + before.height / 2 - 60, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await caption.boundingBox())!.x - before.x)).toBe(-120);
+    // Had the drag been a step, Back would lead to Panel 2.
+    await back.click();
+    await expect(panel('Panel 1')).toHaveAttribute('aria-selected', 'true');
+    await expect(back).toHaveAttribute('aria-disabled', 'true');
+
+    await caption.click();
+    await expect(back).toHaveAttribute('aria-disabled', 'false');
+  });
 });

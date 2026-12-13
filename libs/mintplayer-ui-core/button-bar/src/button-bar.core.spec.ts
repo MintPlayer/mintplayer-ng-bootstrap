@@ -549,6 +549,84 @@ describe('button bar: customize mode (D7)', () => {
     expect(h.events('customizeChange')).toEqual([{ type: 'group-add', label: 'View', to: { list: before, index: 2 } }]);
     h.dispose();
   });
+
+  /* ----- Delete and Backspace (#485) ----- */
+
+  const placed = (h: { q: (selector: string) => HTMLElement | null }, g: number, b: number) => h.q(`[data-bb-action="button-menu"][data-bb-group="${g}"][data-bb-button="${b}"]`)!;
+
+  it.each(['Delete', 'Backspace'])('removes the focused button with %s, as "Remove" in its menu does', async (key) => {
+    const h = await customize();
+    const format = h.inputs().groups[0];
+    placed(h, 0, 1).focus();
+    await h.key(placed(h, 0, 1), key);
+    expect(h.events('customizeChange')).toEqual([{ type: 'button-remove', item: format.buttons[1], from: { list: format, index: 1 } }]);
+    h.dispose();
+  });
+
+  it('moves focus to the next button after Delete, and to the previous one after the last', async () => {
+    const h = await customize();
+    const remove = async (g: number, b: number) => {
+      const count = h.events('customizeChange').length;
+      placed(h, g, b).focus();
+      await h.key(placed(h, g, b), 'Delete');
+      expect(h.events('customizeChange')).toHaveLength(count + 1);
+      h.setInputs({ groups: applyButtonBarChange(h.inputs().groups, h.events('customizeChange')[count] as ButtonBarChange) });
+      await h.settle();
+      return document.activeElement?.textContent;
+    };
+    expect(await remove(0, 0)).toContain('Italic');
+    expect(await remove(0, 1)).toContain('Italic');
+    h.dispose();
+  });
+
+  it('removes one button for one press, however long the key is held', async () => {
+    const h = await customize();
+    const press = (repeat: boolean) => {
+      placed(h, 0, 0).focus();
+      placed(h, 0, 0).dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', repeat, bubbles: true, cancelable: true }));
+    };
+    press(false);
+    press(true);
+    press(true);
+    await h.settle();
+    expect(h.events('customizeChange')).toHaveLength(1);
+    h.dispose();
+  });
+
+  it('leaves a button alone when Delete is pressed while the keyboard is moving it, or with a modifier', async () => {
+    const h = await customize();
+    const button = h.q('[data-bb-action="button-menu"][data-bb-group="0"][data-bb-button="0"]')!;
+    button.focus();
+    button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', shiftKey: true, bubbles: true, cancelable: true }));
+    button.setAttribute('data-sortable-dragging', 'keyboard');
+    await h.key(button, 'Delete');
+    expect(h.events('customizeChange')).toEqual([]);
+    button.removeAttribute('data-sortable-dragging');
+    h.dispose();
+  });
+
+  it('asks before Delete on a group\'s name removes a group with buttons, with focus on Cancel', async () => {
+    const h = await customize();
+    const name = h.q('[data-bb-action="group-menu"][data-bb-group="0"]')!;
+    name.focus();
+    await h.key(name, 'Delete');
+    expect(h.q('.button-bar-confirm')).not.toBeNull();
+    expect(document.activeElement?.getAttribute('data-bb-action')).toBe('cancel-remove');
+    expect(h.events('customizeChange')).toEqual([]);
+    h.dispose();
+  });
+
+  it('removes an empty group at once with Delete on its name', async () => {
+    const h = await customize();
+    const before: ButtonBarGroup[] = [...groups(), { label: 'Empty', buttons: [] }];
+    h.setInputs({ groups: before });
+    await h.settle();
+    const name = h.q('[data-bb-action="group-menu"][data-bb-group="2"]')!;
+    name.focus();
+    await h.key(name, 'Delete');
+    expect(h.events('customizeChange')).toEqual([{ type: 'group-remove', item: before[2], from: { list: before, index: 2 } }]);
+    h.dispose();
+  });
 });
 
 describe('filterCommands', () => {
@@ -556,5 +634,7 @@ describe('filterCommands', () => {
     expect(filterCommands(COMMANDS, 'file').map((c) => c.id)).toEqual(['save', 'open']);
     expect(filterCommands(COMMANDS, 'format ita').map((c) => c.id)).toEqual(['italic']);
     expect(filterCommands(COMMANDS, '  ').map((c) => c.id)).toHaveLength(5);
+    // A note says where a command stands, so a search for "draw" would list everything in Draw (#485 Q11).
+    expect(filterCommands([{ id: 'copy', label: 'Copy', note: 'In Draw' }], 'draw')).toEqual([]);
   });
 });

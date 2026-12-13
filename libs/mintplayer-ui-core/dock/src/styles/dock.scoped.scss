@@ -257,6 +257,13 @@
   max-height: 100%;
 }
 
+// Its size is not known yet, so the core could not keep it inside the dock: here its own width and height do
+// (#485 D9). The first frame is right this way, however late a front renders the measured size. Only until then, because
+// a translated window is also the containing block of fixed content in it.
+.dock-floating[data-measuring='true'] {
+  translate: min(0px, calc(var(--dock-host-width) - var(--dock-left) - 100%)) min(0px, calc(var(--dock-host-height) - var(--dock-top) - 100%));
+}
+
 // A window under a drag is transparent to hit-testing, so a drop can target
 // the stack beneath it.
 .dock-floating[data-dragging='true'] {
@@ -323,6 +330,10 @@ button.dock-floating__title {
   text-align: start;
   cursor: move;
   touch-action: none;
+}
+
+button.dock-floating__title[data-movable='false'] {
+  cursor: default;
 }
 
 button.dock-floating__title:focus-visible {
@@ -509,8 +520,8 @@ button.dock-floating__title:focus-visible {
   overflow: hidden;
 }
 
-// The tablist: a nav-tabs strip that scrolls sideways when the tabs overflow
-// (a touch swipe scrolls it from JS, see the core).
+// The tabs: a nav-tabs strip that scrolls sideways when they overflow (a touch
+// swipe scrolls it from JS, see the core).
 .dock-stack__strip {
   flex: 0 0 auto;
   display: flex;
@@ -522,15 +533,37 @@ button.dock-floating__title:focus-visible {
   border-bottom: 1px solid var(--bs-border-color);
 }
 
-.dock-tab {
+// It owns the tabs by id and holds nothing: out of the flow, so it takes no gap.
+// Never display: none, which takes its role away.
+.dock-stack__tablist {
+  position: absolute;
+}
+
+// A tab and its × in one frame.
+.dock-tab-item {
   flex: 0 0 auto;
-  appearance: none;
+  display: flex;
+  align-items: center;
   margin: 0 0 -1px;
-  padding: 0.375rem 0.875rem;
   border: 1px solid transparent;
   border-top-left-radius: var(--bs-border-radius, 0.375rem);
   border-top-right-radius: var(--bs-border-radius, 0.375rem);
-  background: transparent;
+}
+
+.dock-tab-item:hover {
+  border-color: var(--bs-secondary-bg) var(--bs-secondary-bg) var(--bs-border-color);
+}
+
+.dock-tab-item.active {
+  background: var(--bs-body-bg);
+  border-color: var(--bs-border-color) var(--bs-border-color) var(--bs-body-bg);
+}
+
+.dock-tab {
+  flex: 0 0 auto;
+  appearance: none;
+  padding: 0.375rem 0.875rem;
+  border-radius: inherit;
   color: var(--bs-link-color);
   font: inherit;
   white-space: nowrap;
@@ -542,14 +575,20 @@ button.dock-floating__title:focus-visible {
   -webkit-touch-callout: none;
 }
 
-.dock-tab:hover {
-  border-color: var(--bs-secondary-bg) var(--bs-secondary-bg) var(--bs-border-color);
+// The button itself has no frame; a placeholder is frame and tab in one element.
+.dock-tab-item > .dock-tab {
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+
+// Room for the × comes from the tab's own padding.
+.dock-tab-item > .dock-tab:not(:last-child) {
+  padding-inline-end: 0.25rem;
 }
 
 .dock-tab.active {
   color: var(--bs-emphasis-color);
-  background: var(--bs-body-bg);
-  border-color: var(--bs-border-color) var(--bs-border-color) var(--bs-body-bg);
 }
 
 .dock-tab:active {
@@ -562,6 +601,44 @@ button.dock-floating__title:focus-visible {
 }
 
 .dock-tab:disabled {
+  cursor: default;
+}
+
+// Always there, since a finger can't hover: quiet in the background, full in front (#487).
+.dock-tab__close {
+  flex: 0 0 auto;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  margin-inline-end: 0.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dock-tab-item.active > .dock-tab__close {
+  color: var(--bs-emphasis-color);
+}
+
+.dock-tab__close:hover {
+  background: rgba(var(--bs-primary-rgb), 0.15);
+  color: var(--bs-emphasis-color);
+}
+
+.dock-tab__close:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
+.dock-tab__close:disabled {
   cursor: default;
 }
 
@@ -630,7 +707,8 @@ button.dock-floating__title:focus-visible {
   -webkit-user-select: none;
 }
 
-.dock-caption__title:disabled {
+.dock-caption__title:disabled,
+.dock-caption__title[data-movable='false'] {
   cursor: default;
 }
 
@@ -668,14 +746,17 @@ button.dock-floating__title:focus-visible {
   border-top: 1px solid var(--bs-border-color);
 }
 
-.dock-stack--tool .dock-tab {
+.dock-stack--tool > .dock-stack__strip > .dock-tab-item {
   margin: -1px 0 0;
-  padding: 0.125rem 0.5rem;
-  font-size: 0.8125rem;
   border-radius: 0 0 var(--bs-border-radius, 0.375rem) var(--bs-border-radius, 0.375rem);
 }
 
-.dock-stack--tool .dock-tab.active {
+.dock-stack--tool > .dock-stack__strip .dock-tab {
+  padding: 0.125rem 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.dock-stack--tool > .dock-stack__strip > .dock-tab-item.active {
   border-color: var(--bs-body-bg) var(--bs-border-color) var(--bs-border-color);
 }
 
@@ -753,6 +834,11 @@ button.dock-floating__title:focus-visible {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+
+  // Its pane went to the background while something was being dragged out of it.
+  &[hidden] {
+    display: none;
+  }
 }
 
 /*! @mps-global */
@@ -858,6 +944,7 @@ button.dock-floating__title:focus-visible {
   .dock-drop-joystick__button,
   .dock-edge-guide,
   .dock-caption__close,
+  .dock-tab__close,
   .dock-tab {
     transition: none !important;
     animation: none !important;

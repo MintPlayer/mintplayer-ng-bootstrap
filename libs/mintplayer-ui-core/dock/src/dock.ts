@@ -1,3 +1,4 @@
+import { DRAG_HOLD_ATTR } from '@mintplayer/ui-core/drag';
 import { hydratedAttr } from '@mintplayer/ui-core/store';
 import type { SplitterResizeEventDetail } from '@mintplayer/ui-core/splitter';
 import type {
@@ -287,6 +288,11 @@ export interface DockSize {
   readonly height: number;
 }
 
+/** A floating window's rendered size, and the panes it held then. */
+export interface DockMeasuredSize extends DockSize {
+  readonly panes: string;
+}
+
 export interface DockJoystick {
   readonly left: number;
   readonly top: number;
@@ -320,7 +326,7 @@ export interface DockVisualState {
   readonly pressing: string | null;
   readonly hostSize: DockSize | null;
   /** Each floating window's rendered size, by index: what the clamp uses for an auto axis (#474 D16). */
-  readonly floatingSizes: readonly (DockSize | null)[];
+  readonly floatingSizes: readonly (DockMeasuredSize | null)[];
   /** The toolbars shrunk in a full row (#474 D10). */
   readonly overflowing: readonly string[];
   /** The edge guides show during a pane or window drag (#474 D17). */
@@ -356,7 +362,11 @@ export interface DockTabView {
   readonly key: string;
   readonly title: string;
   readonly placeholder: boolean;
+  /** The tab and its ×, together (#487); a placeholder has neither and renders `bag` alone. */
+  readonly item: DockBag;
   readonly bag: DockBag;
+  /** Null when the pane may not close, and in a tool stack, whose caption has the ×. */
+  readonly close: DockBag | null;
   readonly style: DockStyle;
 }
 
@@ -374,6 +384,11 @@ export interface DockStackView {
   /** False with one tool pane, and for a lone pane with `chrome: 'none'`: no tablist then. */
   readonly tabbed: boolean;
   readonly strip: DockBag;
+  /**
+   * The tablist, an empty element that owns the tabs by id: a tablist may hold nothing but tabs, so
+   * one around the row would make each × invalid (#487, measured with axe).
+   */
+  readonly tablist: DockBag;
   readonly tabs: readonly DockTabView[];
   /** The panel; its pane host is re-seated into it by the core, so the template renders it empty. */
   readonly body: DockBag;
@@ -550,6 +565,10 @@ function trayView(side: DockTraySide, o: DockViewOptions): DockTrayView {
   };
 }
 
+/** Without a tab it is no tablist: the role needs one. */
+const tablistBag = (tabIds: readonly string[]): DockBag =>
+  tabIds.length > 0 ? { class: 'dock-stack__tablist', role: 'tablist', 'aria-owns': tabIds.join(' ') } : { class: 'dock-stack__tablist' };
+
 function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): DockNodeView {
   const pathStr = formatPath(path);
   const panes = Array.from(new Set(node.panes));
@@ -562,8 +581,9 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
       stack: {
         caption: null,
         tabbed: true,
-        strip: { class: 'dock-stack__strip', role: 'tablist' },
-        tabs: [{ key: '__empty__', title: o.labels.emptyTab, placeholder: true, bag: { class: 'dock-tab', 'aria-hidden': 'true' }, style: {} }],
+        strip: { class: 'dock-stack__strip' },
+        tablist: tablistBag([]),
+        tabs: [{ key: '__empty__', title: o.labels.emptyTab, placeholder: true, item: {}, bag: { class: 'dock-tab-item dock-tab', 'aria-hidden': 'true' }, close: null, style: {} }],
         body: { class: 'dock-stack__pane' },
         empty: o.labels.emptyStack,
       },
@@ -583,11 +603,26 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
     .map((pane) => {
       const tabId = dockTabId(o.id, path, pane);
       const selected = pane === active;
+      const title = dockPaneTitle(o.panes, pane);
+      const closeTab = dockLabel(o.labels.close, { titles: title });
       return {
         key: pane,
-        title: dockPaneTitle(o.panes, pane),
+        title,
         placeholder: false,
         style: {},
+        item: { class: `dock-tab-item${selected ? ' active' : ''}`, [DRAG_HOLD_ATTR]: '' },
+        close:
+          !tool && dockPaneAllows(o.panes, pane, 'closable')
+            ? {
+                type: 'button',
+                class: 'dock-tab__close',
+                'aria-label': closeTab,
+                title: closeTab,
+                tabindex: selected ? '0' : '-1',
+                'data-pane': pane,
+                disabled: live ? null : true,
+              }
+            : null,
         bag: {
           type: 'button',
           class: `dock-tab${selected ? ' active' : ''}`,
@@ -610,11 +645,13 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
       title: dockPaneTitle(o.panes, drag.pane),
       placeholder: true,
       style: { '--dock-placeholder-width': px(drag.width) },
-      bag: { class: 'dock-tab dock-tab--placeholder', 'aria-hidden': 'true', 'data-placeholder': 'true' },
+      item: {},
+      bag: { class: 'dock-tab-item dock-tab dock-tab--placeholder', 'aria-hidden': 'true', 'data-placeholder': 'true' },
+      close: null,
     });
   }
   const closeLabel = dockLabel(o.labels.close, { titles: activeTitle });
-  const moveLabel = dockLabel(o.labels.movePane, { title: activeTitle });
+  const movable = dockPaneAllows(o.panes, active, 'movable');
   const caption: DockCaptionView | null =
     tool && !windowChrome
       ? {
@@ -622,10 +659,12 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
           title: {
             type: 'button',
             class: 'dock-caption__title',
-            'aria-label': moveLabel,
+            // A pane that stays put is named by its title: the press only says which pane (#486).
+            'aria-label': movable ? dockLabel(o.labels.movePane, { title: activeTitle }) : null,
             title: activeTitle,
             'data-pane': active,
-            disabled: live && dockPaneAllows(o.panes, active, 'movable') ? null : true,
+            'data-movable': movable ? null : 'false',
+            disabled: live ? null : true,
           },
           titleText: activeTitle,
           close: dockPaneAllows(o.panes, active, 'closable')
@@ -640,7 +679,8 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
     stack: {
       caption,
       tabbed,
-      strip: { class: 'dock-stack__strip', role: 'tablist' },
+      strip: { class: 'dock-stack__strip' },
+      tablist: tablistBag(tabs.filter((tab) => !tab.placeholder).map((tab) => String(tab.bag['id']))),
       tabs,
       body: tabbed
         ? {
@@ -682,21 +722,34 @@ function nodeView(node: DockLayoutNode, path: DockPath, o: DockViewOptions): Doc
   };
 }
 
+/** Which window a measured size belongs to: another one may take its place in the list. */
+export const measuredPanes = (window: DockFloatingStackLayout): string => collectPaneNames(window.root).join('\n');
+
+/** The size `window` was measured at, or null: never, or that was another window at its place in the list. */
+export const measuredFloatingSize = (window: DockFloatingStackLayout, size: DockMeasuredSize | null | undefined): DockSize | null =>
+  size && size.panes === measuredPanes(window) ? size : null;
+
+/** Is an axis of the window left to its content? */
+export const isAutoSized = ({ bounds }: DockFloatingStackLayout): boolean => bounds.width === undefined || bounds.height === undefined;
+
 function floatingView(window: DockFloatingStackLayout, index: number, o: DockViewOptions): DockFloatingView {
   const path: DockPath = { type: 'floating', index, segments: [] };
   const pathStr = formatPath(path);
   const override = o.visual.floatingLive?.index === index ? o.visual.floatingLive : null;
   const intent = override ? override.bounds : window.bounds;
   const host = o.visual.hostSize;
-  const box = resolveFloatingBox(intent, o.visual.floatingSizes[index] ?? null);
+  const measured = measuredFloatingSize(window, o.visual.floatingSizes[index]);
+  const box = resolveFloatingBox(intent, measured);
   const bounds = host && host.width > 0 && host.height > 0 ? clampBoundsToHost(box, host) : box;
+  // Without its size the clamp above cannot keep it inside. The sheet can, from the host's size (#485 D9).
+  const measuring = !!host && host.width > 0 && host.height > 0 && isAutoSized(window) && !measured;
   const titleId = `${o.id}-floating-${index}-title`;
   const toolbar = isToolbarWindow(window, o.panes) && window.root?.kind === 'stack' ? window.root.panes[0] : null;
   const toolStack = !toolbar && window.root?.kind === 'stack' && isToolStack(window.root, o.panes) ? window.root : null;
   const tool = !!toolStack;
   const title = floatingTitle(window, o.panes, o.labels);
   const activeTool = toolStack ? activeOf(toolStack) : null;
-  const moveLabel = activeTool ? dockLabel(o.labels.movePane, { title }) : null;
+  const movable = !!activeTool && dockPaneAllows(o.panes, activeTool, 'movable');
   const closing = floatingClosesPanes(window, o.panes);
   const closable = closing.length > 0 && closing.every((pane) => dockPaneAllows(o.panes, pane, 'closable'));
   const closeLabel = dockLabel(o.labels.close, { titles: dockList(closing.map((pane) => dockPaneTitle(o.panes, pane)), o.locale) });
@@ -709,6 +762,10 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
   // An auto axis has no custom property: the sheet sizes it from the content (#474 D16).
   if (intent.width !== undefined) style['--dock-width'] = px(bounds.width);
   if (intent.height !== undefined) style['--dock-height'] = px(bounds.height);
+  if (host && measuring) {
+    style['--dock-host-width'] = px(host.width);
+    style['--dock-host-height'] = px(host.height);
+  }
   return {
     key: pathStr,
     bag: {
@@ -722,6 +779,7 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
       'data-kind': toolbar ? 'toolbar' : tool ? 'tool' : null,
       'data-auto-width': intent.width === undefined ? 'true' : null,
       'data-auto-height': intent.height === undefined ? 'true' : null,
+      'data-measuring': measuring ? 'true' : null,
       'data-dragging': o.visual.draggingFloating === index ? 'true' : null,
     },
     style,
@@ -733,9 +791,10 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
           class: 'dock-floating__title',
           id: titleId,
           title,
-          'aria-label': moveLabel,
+          'aria-label': movable ? dockLabel(o.labels.movePane, { title }) : null,
           'data-pane': activeTool,
-          disabled: o.hydrated && dockPaneAllows(o.panes, activeTool, 'movable') ? null : true,
+          'data-movable': movable ? null : 'false',
+          disabled: o.hydrated ? null : true,
         }
       : { class: 'dock-floating__title', id: titleId, title },
     titleText: title,

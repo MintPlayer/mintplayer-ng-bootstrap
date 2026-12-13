@@ -20,6 +20,17 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Breaking
 
+- **Dock: document tabs close, and captions report a press (issues #486 and #487).**
+  - **Every closable document tab has a ×.** An app that does not want it sets `closable: false` on the pane; that
+    tab then has no ×, and <kbd>Delete</kbd> and a middle click, which close any other tab, do nothing on it.
+  - **Closing the active tab brings the tab used before it forward,** with the focus, not the first tab of the
+    stack. The layout remembers the order in a stack's new optional `recent`.
+  - **`paneActivated` fires more often:** for a press on a tool window's caption (also by Enter and Space, and for a
+    pane that may not move), and after `panesClosed` for the pane that came forward.
+  - **The tab strip's DOM:** each `.dock-tab` sits in a `.dock-tab-item` with its ×, so `.dock-stack__strip >
+    .dock-tab` matches nothing. The `tablist` is an empty element in the strip that owns the tabs
+    (`aria-owns`), because a × may not stand inside a `tablist`.
+  - **A caption that may not move is no longer `disabled`.**
 - **File manager: refused names say why, the icons view renames through the prompt, and the breadcrumb
   is `bs-breadcrumb` (issue #481).**
   - **`FileManagerDialogRequest` gains a member:** `{ kind: 'prompt', intent: 'rename', nodeId, label,
@@ -1131,6 +1142,17 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Added
 
+- **Dock: Back and Forward (issue #487).** `goBack()` and `goForward()` walk through the panes the user was in, over
+  all stacks, and `historyChange` `{ back, forward }` says which way leads somewhere. `dockGoBack(element)` and
+  `dockGoForward(element)` do the same in React, which has no methods. The dock draws no buttons of its own.
+- **Button bar: removing by key, notes in the catalog, and dragging between tabs (issue #485).**
+  - <kbd>Delete</kbd> or <kbd>Backspace</kbd> in customize mode removes the focused button, or the group whose name has
+    the focus; a group with buttons asks first.
+  - **`note` on a command** shows beside it in "Add a command" and is part of the option's name, for where the
+    command already stands.
+  - **A drag that rests on a background tab of the dock** for half a second brings that pane forward, so a button can be
+    dropped in a bar there. Any element can ask for this with `data-mp-drag-hold`.
+  - **A dragged button shows itself,** icon and all, instead of its cut-off name. The sortable engine takes `ghost`.
 - **File manager: the tree's width, focus after opening a folder, and the open folder for commands
   (issue #481).**
   - **`treeSize`** (two-way): the folder tree's width, a number in px or any CSS length. The server HTML
@@ -1278,6 +1300,12 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Fixed
 
+- **Sortable and button bar: the focus follows an item into the right list (issue #485).** With a third connected
+  list on the page, the focus could land in that one after a move between the first two.
+- **Dock: an auto-sized window near the edge is no longer painted outside the dock (issue #485).** In Angular and React
+  it could stand there for one frame, until it was measured.
+- **React: the space between a text and what stands beside it is back.** The other fronts have it: between an icon and
+  its label in the file manager, and around the labels of the query builder, for instance.
 - **React: `v-html` nodes survive a render (issue #481).** Every generated React front rebuilt each
   `v-html` node (the file manager's icons, the code snippet's lines, …) on every render, so a double
   click on a file manager icon never opened the folder. The markup now passes through one cached

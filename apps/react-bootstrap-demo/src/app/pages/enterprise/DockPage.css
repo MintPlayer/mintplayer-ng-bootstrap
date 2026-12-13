@@ -1,3 +1,7 @@
+.dock-demo__basic {
+  height: 30rem;
+}
+
 /* The "Tool windows and toolbars" section (#474): a CAD-like shell. */
 
 .dock-demo__windows {

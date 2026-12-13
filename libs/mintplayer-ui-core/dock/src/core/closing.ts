@@ -1,5 +1,6 @@
 import type { DockLayoutNode, DockLayoutSnapshot, DockPaneAnchor, DockPanesOptions, DockStackNode } from '../dock-layout';
 import {
+  activateStackPane,
   collectPaneNames,
   dockNodeBesideAncestor,
   findFirstPaneName,
@@ -31,6 +32,20 @@ export function isDockPaneOpen(layout: DockLayoutLike, pane: string): boolean {
 /** Every pane the layout shows, docked, floating or in a tray. */
 export function dockOpenPanes(layout: DockLayoutLike): string[] {
   return [...new Set(dockPaneNames(toDockSnapshot(layout)))];
+}
+
+/** The pane in front in every stack, docked and floating. With `panes`, a floating toolbar's is left out. */
+export function dockFrontPanes(layout: DockLayoutLike, panes?: DockPanesOptions | null): string[] {
+  const snapshot = toDockSnapshot(layout);
+  const front: string[] = [];
+  const read = (node: DockLayoutNode | null) =>
+    forEachStack(node, (stack) => {
+      const pane = stack.panes.includes(stack.activePane ?? '') ? stack.activePane : stack.panes[0];
+      if (pane !== undefined && dockPaneKind(panes, pane) !== 'toolbar') front.push(pane);
+    });
+  read(snapshot.root);
+  snapshot.floating.forEach((window) => read(window.root));
+  return front;
 }
 
 const mates = (stack: DockStackNode | null, pane: string): DockPaneAnchor[] =>
@@ -102,7 +117,7 @@ function placeAt(snapshot: DockLayoutSnapshot, pane: string, anchor: DockPaneAnc
       const stack = findStackContainingPane(window ? window.root : snapshot.root, anchor.with);
       if (!stack) return false;
       stack.panes.push(pane);
-      stack.activePane = pane;
+      activateStackPane(stack, pane);
       if (window) window.activePane = pane;
       return true;
     }
@@ -174,7 +189,7 @@ export function showDockPane(
   const index = snapshot.floating.findIndex((window) => collectPaneNames(window.root).includes(pane));
   const window = index >= 0 ? snapshot.floating[index] : null;
   const stack = findStackContainingPane(window ? window.root : snapshot.root, pane);
-  if (stack) stack.activePane = pane;
+  if (stack) activateStackPane(stack, pane);
   if (window) {
     window.activePane = pane;
     raise(snapshot, index);
