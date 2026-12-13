@@ -2,7 +2,8 @@
 
 PRD: [dock-tabs-button-bar-485.md](./dock-tabs-button-bar-485.md)
 
-Status: **Accepted, 2026-12-12. M0–M7 are done. Next: M8.**
+Status: **Accepted, 2026-12-12. M0–M7 are done, and M8's local sweep has run. Open: the owner's checks with NVDA and a
+phone.**
 
 Branch `fix/485-486-487-dock-tabs-button-bar`, from `master` f94aa76e2. One pull request for the three issues.
 

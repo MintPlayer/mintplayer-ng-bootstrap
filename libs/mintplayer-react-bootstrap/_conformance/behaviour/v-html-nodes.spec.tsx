@@ -21,7 +21,7 @@ import { render } from './harness';
  */
 
 /** Lets the core's async work (a lazy chunk, highlighting) land. */
-async function settle(until: () => boolean = () => true, tries = 40): Promise<void> {
+async function settle(until: () => boolean = () => true, tries = 120): Promise<void> {
   for (let i = 0; i < tries && !until(); i++) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
@@ -46,7 +46,8 @@ describe('React keeps the nodes a template renders with v-html (#481 D10, T4)', 
   it('the code snippet keeps its highlighted line', async () => {
     const { before, after } = await sameNodeAfterRender(
       (className) => <BsCodeSnippet className={className} code={'const answer = 42;'} language="typescript" />,
-      (root) => root.querySelector('.line-text')?.firstChild,
+      // Not the plain text that stands there until the highlighter is loaded: that one is replaced.
+      (root) => root.querySelector('.line-text > span'),
     );
     expect(before).toBeTruthy();
     expect(after).toBe(before);

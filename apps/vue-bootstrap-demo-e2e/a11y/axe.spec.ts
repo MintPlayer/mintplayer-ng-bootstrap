@@ -50,6 +50,19 @@ axeAuditSuite(test, expect, [
   },
   { path: '/enterprise/datatables' },
   {
+    path: '/advanced/button-bar',
+    ready: async (page) => {
+      await page.waitForSelector('.dock[data-mp-hydrated]');
+    },
+    // Customize mode with "Add a command" open: handles, the groups' own buttons, and the notes in the catalog (#485).
+    interact: async (page) => {
+      await page.getByTestId('customize-docked').click();
+      await page.getByRole('button', { name: 'Add a command to Shapes', exact: true }).first().click();
+      await page.locator('.button-bar-note').first().waitFor();
+    },
+    allow: [{ rule: 'aria-required-attr', reason: '#488: the handles of the resizable box on this page have no aria-valuenow' }],
+  },
+  {
     path: '/enterprise/dock',
     ready: async (page) => {
       await page.waitForSelector('.dock[data-mp-hydrated]');

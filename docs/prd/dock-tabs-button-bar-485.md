@@ -347,7 +347,8 @@ cancelled.
     strip;
   - an auto-sized window that is never painted outside the dock.
 - e2e, `dock-tools.spec.ts`, Angular only: a press on a caption is a step, a drag of that window is not.
-- axe: the existing suites visit the dock page, which now has × buttons.
+- axe: the existing suites visit the dock page, which now has × buttons. The button bar page is new in them, with the
+  catalog open. It allows one rule for the resizable box on that page (#488).
 
 G7 has no red unit test: jsdom has no layout, and the layout data doesn't change. Its e2e test was red in Firefox.
 
