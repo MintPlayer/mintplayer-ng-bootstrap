@@ -2,7 +2,8 @@
 
 Issue: [#494](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/494) · Plan:
 [dock-auto-hide-494-plan.md](./dock-auto-hide-494-plan.md) · Spikes: `docs/prd/spikes/issue-494/` · Status:
-**Draft, 2026-12-15.** The open questions (§8) need the owner's answer before M1.
+**Accepted, 2026-12-15.** The owner answered Q1–Q10 in a grill the same day (§8). The answers changed D3, D11,
+D14 and D15. The spikes S1–S5 come next.
 
 Builds on [#493](./dock-tool-window-sizing-493.md): the slide-out uses its per-axis bounds and its scrolling pane
 host.
@@ -56,7 +57,7 @@ All paths are under `libs/mintplayer-ui-core/dock/src/` unless they say otherwis
 
 ## 3. Goals
 
-- **G1.** A docked tool stack can be auto-hidden and pinned again, by pointer and by keyboard.
+- **G1.** A docked tool stack in an outer zone can be auto-hidden and pinned again, by pointer and by keyboard.
 - **G2.** An auto-hidden stack is a tab on a strip along the dock's edge. Activating a tab slides its window out
   over the docked area. It slides back when focus leaves it, on a press outside it, or on Escape.
 - **G3.** Pinning puts the stack back where it stood.
@@ -66,7 +67,10 @@ All paths are under `libs/mintplayer-ui-core/dock/src/` unless they say otherwis
 
 ## 4. Non-goals
 
-- **Auto-hiding documents, toolbars or floating windows.** Visual Studio does not either.
+- **Auto-hiding documents, toolbars or floating windows,** or a tool stack inside the document area (D3). Visual
+  Studio does not either.
+- **Opening on hover** (Q2). A press opens the slide-out. A hover that opens a large overlay is easy to trigger by
+  accident, and touch has no hover.
 - **Dragging a pane onto a strip** to auto-hide it. The pin button does that.
 - **A dock-owned "Auto Hide All" button.** A pure function for the consumer's menu is enough (D14).
 - **Animation beyond a short slide**, which `prefers-reduced-motion` turns off.
@@ -105,10 +109,23 @@ export interface DockLayout {
 **D2. A group is the whole stack** (Visual Studio's default, Q1). One pin button, one meaning: the stack leaves
 the tree together and comes back together.
 
-**D3. Which side.** The edge of the docked area that the stack touches. A pure function over the tree,
-`dockAutoHideSide(root, stack)`: a stack touches the left edge if it is the first child of every horizontal split
-above it, and so on. Where it touches two edges, the edge across its own split wins (a column at the left goes
-left). Where it touches none, the measured rects decide. S3 settles the rule with a table of cases.
+**D3. Only a stack in an outer zone can be hidden, and its zone is its side** (Q8). In Visual Studio a window can
+only be unpinned from the zones around the documents, never from inside the document area, so its side is always
+known. In this dock's tree, a pure function `dockAutoHideSide(root, stack, panes)` returns the side or `null`:
+- Walk up from the stack to the **lowest split that holds a document pane**. The stack is in an outer zone when its
+  branch of that split holds no document and is that split's **first or last** child. The side is that split's
+  direction and the branch's position: first in a horizontal split is `left`, last is `right`; first in a vertical
+  split is `top`, last is `bottom`.
+- **A layout with no document pane** uses the root split instead: the stack's branch must be the root's first or
+  last child.
+- Anything else, such as a stack between two documents or tabbed among them, has no side: no pin button, and
+  `autoHideDockPane` refuses it.
+- **Nothing is measured.** The side follows from the tree alone, so the same layout hides the same way on every
+  screen.
+- **The edge guides** (#474 D17) always dock into an outer zone: the first or last child of the root, beside the
+  documents' branch.
+- So a column at the left goes `left`, its top palette included, and an Output stack docked under the drawing goes
+  `bottom`. S3 settles the rule with a table of cases.
 
 **D4. Pinning puts it back.** The group's `at` comes from `dockPaneAnchors` for the stack, without its own
 stack-mates (they travel with it): its `beside` anchors and, for a docked stack, nothing else. Pinning tries them
@@ -150,26 +167,36 @@ Q2.
 - Escape is pressed inside it. Focus returns to the strip tab.
 It does not close during a drag, a resize or move mode.
 
+**The press outside goes through by default** (Q10). It closes the slide-out *and* reaches its target, as in Visual
+Studio: pick the line tool, click in the drawing, and that click starts the line. A new input,
+`autoHideOutsidePress: 'through' | 'consume'` (default `'through'`), lets a consumer whose tools act on a single
+press make the first press only close the slide-out.
+
 **D12. Pinning, moving and closing from the slide-out.**
 - **The pin button** pins the group (D4). **Shift+click on a strip tab** pins too (Visual Studio).
 - **Move mode** works from the caption's title, as on any tool caption. Committing a drop pins the group at the
   drop: docked, beside, along an edge or floating.
 - **The ×** closes the active pane (#474's tool caption rule). Its anchor is D5.
 
-**D13. The pin button.** In a docked tool stack's caption, beside the ×: "Auto-hide {title}". In the slide-out:
+**D13. The pin button.** In the caption of a docked tool stack in an outer zone (D3), beside the ×:
+"Auto-hide {title}". In the slide-out:
 "Pin {title}". The label carries the state, because the button moves the pane; it has no `aria-pressed`.
 
 **D14. Pure functions**, like `closeDockPane` (#474 D15):
 - `autoHideDockPane(layout, pane, panes)`: hides the stack holding `pane`;
 - `pinDockPane(layout, pane, panes)`: pins the group holding `pane`;
 - `isDockPaneAutoHidden(layout, pane)`;
-- `autoHideAllDockPanes(layout, panes)`: every docked tool stack that may be hidden.
-- **`showDockPane` on an auto-hidden pane** opens its slide-out. The layout carries no visual state, and React
-  exposes no methods (#474 §2.2), so S4 decides how the core learns it should open.
+- `autoHideAllDockPanes(layout, panes)`: every tool stack in an outer zone that may be hidden.
+- **`showDockPane` on an auto-hidden pane** opens its slide-out and leaves the pane auto-hidden (Q9), as Visual
+  Studio's View menu does. The layout carries no visual state, and React exposes no methods (#474 §2.2), so S4
+  decides how the core learns it should open. **If S4 finds no clean way, `showDockPane` pins the pane instead**: it
+  must show, and pinning always shows.
 
-**D15. The gate: `pinnable?: boolean`** in `DockPaneOptions`. `false`: the pane is always pinned and its caption
-has no pin button. It defaults to `true` for `kind: 'tool'`; documents and toolbars never auto-hide. A stack is
-hidden only if every pane in it is pinnable.
+**D15. The gate: `canAutoHide?: boolean`** in `DockPaneOptions` (Q4; the owner asked for a "can" name, and
+`canPin: false` would read as "cannot be pinned" when it means "always pinned"). `false`: the pane is always pinned
+and its caption has no pin button. It defaults to `true` for `kind: 'tool'`; documents and toolbars never
+auto-hide. A stack shows a pin button only when every pane in it can auto-hide **and** it stands in an outer zone
+(D3).
 
 ### 5.4 Accessibility
 
@@ -198,14 +225,15 @@ hidden only if every pane in it is pinnable.
 |---|---|---|
 | D1 | A new `autoHidden` list in the layout | A flag on the stack in the tree: the tree would hold panes that take no room, and every tree walk would have to skip them |
 | D2 | A group is the whole stack | The active pane only: a second mode behind an option, as in Visual Studio |
-| D3 | The side from the tree, rects as the fallback | Always the nearest edge by geometry: the same layout could hide to different sides on different screens |
+| D3 | Only a stack in an outer zone hides, to its zone's side, defined relative to the documents | The nearest edge by geometry: the same layout could hide to different sides on different screens. The outermost split alone: an Output stack under the drawing would hide to the right. Edge-guide docks only: a palette docked beside the drawing by a drop zone could never hide |
 | D4 | Pinning uses the stack's anchors, then its side's edge | Always the edge: the stack would not come back where it stood |
 | D5 | A closed auto-hidden pane reopens on its strip | It reopens floating: the user hid it, and expects it hidden |
 | D6 | Strips inside the docked area | Strips outside the trays: a toolbar would stand between a strip and the window it opens |
 | D7 | The slide-out renders in the dock root | A body-host overlay (CLAUDE.md's rule for popups): the slide-out belongs to the dock's area and must SSR as the same tree |
 | D9 | One slide-out at a time | Several: they would overlap on the same side |
 | D13 | The label carries the state | `aria-pressed`: the button moves the pane rather than toggling a setting |
-| D15 | `pinnable` gate, tools only | Every kind |
+| D11 | A press outside goes through by default; `autoHideOutsidePress` can consume it | Always consume: an extra click on every tool pick in a CAD editor |
+| D15 | `canAutoHide` gate, tools only | Every kind; the name `pinnable` or `canPin`, which read as the opposite of what `false` does |
 
 ## 7. Risks
 
@@ -220,14 +248,19 @@ hidden only if every pane in it is pinnable.
   place. Each gets a case for strips and the slide-out, with a spec.
 - **Coverage.** The model changes are pure `core/*` functions with specs, where the coverage gate can see them.
 
-## 8. Open questions (for the owner)
+## 8. Questions answered (2026-12-15)
 
-| # | Question | Recommendation | Why |
+Answered by the owner in a grill. Where the owner left the choice to Claude, the answer says so.
+
+| # | Question | Answer | Why |
 |---|---|---|---|
-| Q1 | Does the pin hide the whole stack or only the active pane? | **The whole stack** (D2) | Visual Studio's default. One button, one meaning |
-| Q2 | Does hovering a strip tab open the slide-out (Visual Studio does, after a delay)? | **Press only**, for now | Touch has no hover, and a hover that opens an overlay is easy to trigger by accident. It can be added later as an input, without breaking anything |
-| Q3 | Where do the strips go: inside the docked area, or outside the trays? | **Inside** (D6) | The tab sits next to the window it opens |
-| Q4 | Which panes may auto-hide? | **Docked tool stacks only** (D15) | As in Visual Studio. A document hidden at the edge has nowhere to slide back from |
-| Q5 | "Auto Hide All": a dock button, or a pure function? | **A pure function** (D14) | The dock has no window menu. The consumer's menu calls it |
-| Q6 | Does the slide-out's size persist as a share or in pixels? | **A share** (D1) | #474 D13: no pixels in a stored layout |
-| Q7 | A new output (`panesAutoHidden`)? | **No** | `layoutChange` carries it, and nothing in Mercator needs a separate event. Can be added later |
+| Q1 | Does the pin hide the whole stack or only the active pane? | **The whole stack** (D2) | Visual Studio's default. One button, one meaning. A pane hidden alone must first be dragged out of its stack |
+| Q4 | Which panes may auto-hide, and what is the gate called? | **Docked tool stacks only**, gated by **`canAutoHide`** (D15) | As in Visual Studio. A floating palette is docked first. The owner asked for a "can" name |
+| Q8 | Which side does a stack hide to? | **Only a stack in an outer zone hides, to that zone's side**, outer meaning relative to the documents (D3; the rule is Claude's choice) | The owner: Visual Studio unpins only from the outer zones, never from the document area, so the side is always known. The dock's edge guides already dock into those zones |
+| Q3 | Where do the strips go: inside the docked area, or outside the trays? | **Inside** (D6) | The tab sits next to the window it opens. The first hide on a side moves the drawing once, by the strip's width |
+| Q2 | Does hovering a strip tab open the slide-out (Visual Studio does, after a delay)? | **Press only** | The owner: hover risks a bad UX. Touch has no hover, and the pointer crosses the edges constantly in a CAD editor |
+| Q6 | Does the slide-out's size persist as a share or in pixels? | **A share** (D1) | #474 D13: no pixels in a stored layout. A palette's `maxWidth`/`maxHeight` (#493 D4) caps a slide-out on a wide screen |
+| Q9 | What does `showDockPane` do with an auto-hidden pane? | **It slides out; if S4 finds no clean signal, it pins** (D14) | The user asked to see the pane, not to change the layout. Pinning is the fallback that always shows |
+| Q10 | Does a press outside the slide-out also reach its target? | **Yes by default; the consumer can choose** (`autoHideOutsidePress`, D11) | Pick a tool, click in the drawing: one click, as in Visual Studio. A consumer whose tools act on a single press can consume it |
+| Q5 | "Auto Hide All": a dock button, or a pure function? | **A pure function** (D14) | The dock has no window menu. The consumer's menu calls it. No "pin all", as in Visual Studio |
+| Q7 | A new output (`panesAutoHidden`)? | **No** | `layoutChange` carries it, and nothing in Mercator needs a separate event. An output can be added later; removing one breaks consumers |

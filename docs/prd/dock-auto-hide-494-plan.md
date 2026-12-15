@@ -2,7 +2,8 @@
 
 PRD: [dock-auto-hide-494.md](./dock-auto-hide-494.md)
 
-Status: **Draft, 2026-12-15.** Branch `feat/494-dock-auto-hide`, from `fix/493-dock-tool-window-sizing`: the
+Status: **M0 done, 2026-12-15** (the owner's grill answered Q1–Q10; see the PRD's §8). Branch
+`feat/494-dock-auto-hide`, from `fix/493-dock-tool-window-sizing`: the
 slide-out uses #493's bounds and scrolling. Once #493 is squashed into `master`, this branch is rebased onto
 `master` (`git rebase --onto master <#493 tip>`), which means a force-push and needs the owner's word. One PR here,
 then one PR in MintPlayer.Spark (M9).
@@ -17,7 +18,7 @@ runs **once**, in M8. Push once, at the end of M8.
 | Milestone | Scope |
 |---|---|
 | S1–S5 | Spikes (below) |
-| M0 | Grill: the owner answers Q1–Q7 of the PRD with the spike results in hand |
+| M0 | Grill: the owner answers the PRD's questions. **Done before the spikes** (2026-12-15); a spike that contradicts an answer goes back to the owner |
 | M1 | Specs (red) |
 | M2 | The layout model and the pure functions (D1–D5, D14, D15) |
 | M3 | Strips, slide-out and pin button: views and templates (D6–D8, D13) |
@@ -54,23 +55,25 @@ running demo. None of it is committed as product code.
   - Escape inside an open dropdown closes the dropdown only.
 - **Decides:** D11's "inside" rule. M4 waits for it.
 
-### S3: which side
-- **Write `dockAutoHideSide` as a pure function** and run it against a table in a scratch spec:
-  - a palette alone at the left edge; at the top edge;
-  - a column of two palettes at the right edge (both go right);
-  - a stack in the middle of three columns (touches only the top and the bottom);
-  - a stack touching no edge;
-  - a layout whose root is the stack itself.
-- **Decides:** D3, and whether rects are ever needed.
+### S3: outer zones and their sides
+- **Write `dockAutoHideSide` as a pure function** (the PRD's D3 rule: the lowest split holding a document; the
+  stack's branch holds none and is its first or last child) and run it against a table in a scratch spec:
+  - a palette alone at the left edge, by edge guide and by drop zone; at the top edge;
+  - a column of two palettes at the left: both go `left`, the top one included;
+  - `[left column | center: drawing over Output]`: Output goes `bottom`;
+  - two drawings side by side with Properties right of one of them: `right` (the PRD's §8 accepted this);
+  - a tool stack between two documents, and one tabbed among them: `null`;
+  - a layout with no document (the root split decides) and a layout whose root is a single stack (`null`).
+- **Decides:** the edge cases of D3. Nothing is measured.
 
 ### S4: `showDockPane` on an auto-hidden pane
 - **The constraint:** the layout carries no visual state, and React exposes no methods.
 - **Options to try:**
   1. A transient `reveal` field on the group, consumed by intake and never written back.
   2. A `layout` change that moves an auto-hidden pane to the front of its group means "open it".
-  3. Leave it to the consumer: `showDockPane` pins the pane.
-- **Measure** each with the Lit front and the React demo: does the slide-out open once, and does a later
-  `layoutChange` round trip (the consumer writing back what it got) open it again?
+  3. The fallback the owner accepted (Q9): `showDockPane` pins the pane.
+- **Measure** 1 and 2 with the Lit front and the React demo: does the slide-out open once, and does a later
+  `layoutChange` round trip (the consumer writing back what it got) open it again? If neither is clean, take 3.
 - **Decides:** the last bullet of D14.
 
 ### S5: the strip's keyboard model
@@ -90,11 +93,14 @@ running demo. None of it is committed as product code.
     two. Pinning with a lost anchor docks along the side. Closing from a group writes an `autoHidden` anchor;
     reopening rejoins the group.
   - `showing.spec.ts`: an auto-hidden pane is open, never in front.
-  - `dockAutoHideSide`: S3's table.
+  - `dockAutoHideSide`: S3's table. `autoHideDockPane` refuses a stack with no side, and one whose panes cannot
+    all auto-hide.
 - **Lit front spec:** the strip tabs render with `aria-expanded="false"`, disabled before hydration. A press opens
-  the slide-out with the pane's host seated in it. Escape closes it and focuses the tab.
+  the slide-out with the pane's host seated in it. Escape closes it and focuses the tab. A stack in the document
+  area has no pin button.
 - **ng e2e** (`dock-auto-hide.spec.ts`): pin and unpin by pointer and by keyboard; focus leaving closes the
-  slide-out; a dropdown inside does not.
+  slide-out; a dropdown inside does not; a press in the drawing closes it and reaches the drawing, and with
+  `autoHideOutsidePress: 'consume'` it only closes it.
 
 ### M2: the layout model
 - **D1:** `DockAutoHiddenGroup` and `autoHidden` in `dock-layout.ts`; intake in `core/snapshot.ts`;
@@ -102,7 +108,7 @@ running demo. None of it is committed as product code.
 - **D3:** `dockAutoHideSide` in `core/`.
 - **D4, D5:** `placeStackAt` and the new anchor kind in `core/closing.ts`.
 - **D14:** the pure functions, exported from the dock entry.
-- **D15:** `pinnable` in `DockPaneOptions` and `dockPaneAllows`.
+- **D15:** `canAutoHide` in `DockPaneOptions` and `dockPaneAllows`.
 
 ### M3: views and templates
 - **Views** in `dock.ts`: the four strips, the slide-out (a tool stack view with a pin button), and the pin button
@@ -113,7 +119,8 @@ running demo. None of it is committed as product code.
 
 ### M4: behaviour
 - **In `dock.core.ts`:** click routing for strip tabs and the pin button; the open slide-out as visual state;
-  focus-out, outside press and Escape with S2's rule; the resizer writing `share`; Shift+click to pin; move mode
+  focus-out, outside press and Escape with S2's rule; the `autoHideOutsidePress` input (`'through'` by default,
+  `'consume'` stops the press); the resizer writing `share`; Shift+click to pin; move mode
   from the slide-out's caption; `seatPaneHosts` and `verifyIntegrity` for strips and the slide-out;
   `FOCUS_CLASSES`.
 
@@ -128,7 +135,9 @@ running demo. None of it is committed as product code.
 - **Keep it lean.** No new page.
 
 ### M7: docs
-- **The dock README:** auto-hide, the layout's `autoHidden`, `pinnable`, the pure functions, the keymap.
+- **The dock README:** auto-hide, outer zones (only a tool stack beside the documents can hide, and an unset
+  `kind` is a document), the layout's `autoHidden`, `canAutoHide`, `autoHideOutsidePress`, the pure functions,
+  the keymap.
 - **CHANGELOG:** a new feature; nothing breaking.
 - **Versions.**
 
@@ -144,6 +153,6 @@ running demo. None of it is committed as product code.
 - **Then** push once and open the PR. The PR body carries the reasoning that outlives the branch.
 
 ### M9: MintPlayer.Spark
-- **After the release,** Mercator turns auto-hide on for its palettes (`pinnable` is on by default for tools) and
+- **After the release,** Mercator turns auto-hide on for its palettes (`canAutoHide` is on by default for tools) and
   adds "Auto Hide All" to its menu, if the owner wants it there.
 - **Then** the dependency bump and one Spark PR.
