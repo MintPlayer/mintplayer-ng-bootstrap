@@ -27,6 +27,18 @@ async function create(): Promise<ComponentFixture<ReactiveHost>> {
 
 const inner = (f: ComponentFixture<unknown>) => (f.nativeElement as HTMLElement).querySelector('bs-otp-input input') as HTMLInputElement;
 
+describe('focus() on the host (#498 D5: zoneless)', () => {
+  it('lands in the input when it is asked before the first render', async () => {
+    const f = TestBed.createComponent(BsOtpInputComponent);
+    (f.nativeElement as HTMLElement).focus();
+    // A zoneless app renders in a later task: a retry in a microtask comes before it.
+    await Promise.resolve();
+    f.detectChanges();
+    await f.whenStable();
+    expect(document.activeElement).toBe((f.nativeElement as HTMLElement).querySelector('input'));
+  });
+});
+
 describe('BsOtpInputValueAccessor with Angular forms', () => {
   it('shows the form value in the input, named by the host aria-label, and stays pristine', async () => {
     const f = await create();

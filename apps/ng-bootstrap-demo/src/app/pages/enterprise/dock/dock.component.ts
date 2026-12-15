@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, isDevMode, signal, viewChild, ChangeDetectionStrategy} from '@angular/core';
+import { afterNextRender, Component, computed, inject, Injector, isDevMode, signal, viewChild, ChangeDetectionStrategy } from '@angular/core';
 import { BsBadgeComponent } from '@mintplayer/ng-bootstrap/badge';
 import {
   BsDockManagerComponent,
@@ -48,6 +48,21 @@ const STALE_CAD_LAYOUT = {
     ],
   },
   toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
+};
+
+/** A phone's layout before the dock has a size: the drawing alone (#498). */
+const PHONE_BARE: DockLayoutInput = { root: { kind: 'stack', panes: ['drawing'] } };
+
+/** Once it has one: the palettes as one stack below the drawing. No `sizes`: the dock fits the stack to its content. */
+const PHONE_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'vertical',
+    children: [
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'stack', panes: ['draw', 'modify'] },
+    ],
+  },
 };
 
 @Component({
@@ -239,6 +254,32 @@ export class DockComponent {
   toggleWindow(pane: string): void {
     const layout = this.cadLayout();
     this.cadLayout.set(isDockPaneOpen(layout, pane) ? closeDockPane(layout, pane, this.cadPanes) : openDockPane(layout, pane, this.cadPanes));
+  }
+
+  /* ----- a layout that arrives late (#498) ----- */
+
+  private readonly injector = inject(Injector);
+
+  readonly phonePanes: DockPanesOptions = {
+    drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+    draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+    modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+  };
+
+  readonly phoneLayout = signal<DockLayoutInput>(PHONE_BARE);
+
+  constructor() {
+    afterNextRender(() => this.arrangePhone());
+  }
+
+  /**
+   * As an app that knows its layout only once the dock is on screen: the drawing alone, then, after the next
+   * render, the palettes below it with Draw in front. `showDockPane` hands the split back without weights, so the
+   * dock still fits it, however late it arrives.
+   */
+  arrangePhone(): void {
+    this.phoneLayout.set(PHONE_BARE);
+    afterNextRender(() => this.phoneLayout.set(showDockPane(PHONE_LAYOUT, 'draw', this.phonePanes)), { injector: this.injector });
   }
 
   liveLayout = signal<DockLayoutInput | undefined>(undefined);

@@ -324,6 +324,9 @@ export function removePaneFromStack(stack: DockStackNode, pane: string): boolean
  *   combined multiplicatively so the resulting on-screen pixel layout is
  *   identical to the pre-merge one.
  * - Splits with 0 children become null. Splits with 1 child are unwrapped.
+ * - A split's weights are normalized to fractions summing to 1. A split without
+ *   valid weights keeps none (#498 D4) unless it flattens a child: the dock fits
+ *   such a split's sized stacks, so it must reach the dock without them.
  *
  * Idempotent: passing the result back through this function yields the same
  * structure. Mutates the input tree in place but only returns nodes that
@@ -342,33 +345,43 @@ export function normalizeLayoutNode(node: DockLayoutNode | null): DockLayoutNode
     return node;
   }
 
+  // Weights of the wrong length were never the app's choice: the split has none (#493 D2, `dockFitPanes`).
+  const weighted = Array.isArray(node.sizes) && node.sizes.length === node.children.length;
   const slotSizes = normalizeSizesArray(node.sizes, node.children.length);
 
-  // Pair each child with its slot weight, drop nulls, then expand any
-  // same-direction child split into its grandchildren with sizes scaled
-  // multiplicatively. A 0.4 slot containing [0.3, 0.7] becomes [0.12, 0.28].
-  const survivors = node.children
+  // Pair each child with its slot weight and drop nulls.
+  const kept = node.children
     .map((child, i) => ({ child: normalizeLayoutNode(child), slot: slotSizes[i] }))
-    .filter((p): p is { child: DockLayoutNode; slot: number } => p.child !== null)
-    .flatMap(({ child, slot }) => {
-      if (child.kind === 'split' && child.direction === node.direction) {
-        const innerSizes = normalizeSizesArray(child.sizes, child.children.length);
-        return child.children.map((grandchild, idx) => ({
-          child: grandchild,
-          slot: slot * innerSizes[idx],
-        }));
-      }
-      return [{ child, slot }];
-    });
+    .filter((p): p is { child: DockLayoutNode; slot: number } => p.child !== null);
+  const flattens = kept.some(({ child }) => child.kind === 'split' && child.direction === node.direction);
+  // Expand any same-direction child split into its grandchildren with sizes
+  // scaled multiplicatively. A 0.4 slot containing [0.3, 0.7] becomes [0.12, 0.28].
+  const survivors = kept.flatMap(({ child, slot }) => {
+    if (child.kind === 'split' && child.direction === node.direction) {
+      const innerSizes = normalizeSizesArray(child.sizes, child.children.length);
+      return child.children.map((grandchild, idx) => ({
+        child: grandchild,
+        slot: slot * innerSizes[idx],
+      }));
+    }
+    return [{ child, slot }];
+  });
 
   if (survivors.length === 0) return null;
   if (survivors.length === 1) return survivors[0].child;
 
   node.children = survivors.map((s) => s.child);
-  node.sizes = normalizeSizesArray(
-    survivors.map((s) => s.slot),
-    survivors.length,
-  );
+  // A split without weights stays without (#498 D4): the dock fits its sized stacks, and weights it invented
+  // here would be handed out (helpers, captureLayout, a model write) and never fitted. Flattening writes them,
+  // so nothing moves.
+  if (weighted || flattens) {
+    node.sizes = normalizeSizesArray(
+      survivors.map((s) => s.slot),
+      survivors.length,
+    );
+  } else {
+    delete node.sizes;
+  }
   return node;
 }
 

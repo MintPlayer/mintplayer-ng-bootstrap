@@ -38,6 +38,20 @@ function type(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new InputEvent('input', { bubbles: true }));
 }
 
+describe('focus() on the host (#498 D5: zoneless)', () => {
+  it('lands in the number field when it is asked before the first render', async () => {
+    const f = TestBed.createComponent(BsPhoneInputComponent);
+    (f.nativeElement as HTMLElement).focus();
+    // A zoneless app renders in a later task: a retry in a microtask comes before it.
+    await Promise.resolve();
+    f.detectChanges();
+    await f.whenStable();
+    const field = (f.nativeElement as HTMLElement).querySelector('input[type=tel]');
+    expect(field).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+});
+
 describe('BsPhoneInputValueAccessor with reactive forms', () => {
   it('decomposes the form value into country and digits, named by the host aria-label, and stays pristine', async () => {
     const f = await create(ReactiveHost);

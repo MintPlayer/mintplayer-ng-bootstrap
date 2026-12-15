@@ -656,6 +656,28 @@ describe('normalizeLayoutNode — the invariants it establishes', () => {
     ) as DockSplitNode;
     expect(result.sizes?.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
   });
+
+  // #498 D4: a split without weights is one the dock fits, so normalizing never invents them.
+  it('leaves a split without weights without them, also when a child goes', () => {
+    const result = normalizeLayoutNode(
+      split('vertical', [stack('a'), { kind: 'stack', panes: [] }, split('horizontal', [stack('b'), stack('c')])]),
+    ) as DockSplitNode;
+    expect(result.children).toHaveLength(2);
+    expect('sizes' in result).toBe(false);
+    expect('sizes' in (result.children[1] as DockSplitNode)).toBe(false);
+  });
+
+  it('drops weights of the wrong length: they were never the app’s choice', () => {
+    const result = normalizeLayoutNode(split('horizontal', [stack('a'), stack('b')], [1, 2, 3])) as DockSplitNode;
+    expect('sizes' in result).toBe(false);
+  });
+
+  it('writes weights where it flattens, so nothing moves', () => {
+    const result = normalizeLayoutNode(
+      split('horizontal', [stack('a'), split('horizontal', [stack('b'), stack('c')])]),
+    ) as DockSplitNode;
+    expect(result.sizes).toEqual([0.5, 0.25, 0.25]);
+  });
 });
 
 /*

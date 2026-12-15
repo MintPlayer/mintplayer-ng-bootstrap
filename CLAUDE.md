@@ -298,6 +298,23 @@ heaviest examples. PRD: `docs/prd/headless-catalog-437.md`.
 - **C6. Dark mode is page-level**: `[data-bs-theme]` on `<html>` reaches every front. The baseline still
   publishes `--mp-color-mode` for a consumer's own shadow roots; no front queries it.
 
+### Zoneless (every library; owner, 2026-12-15, #498)
+
+Every library works in a zoneless Angular app, and none needs zone.js: no `NgZone`, `onStable`,
+`onMicrotaskEmpty`, `runOutsideAngular` or zone-based change detection (`ui-core/_conformance/zoneless.spec.ts`).
+What changes is **when a front renders**, and a core must not guess it:
+
+- A zoneless Angular app renders in a task it schedules, racing a timer against a frame; React renders an update
+  from a timer, a frame or an effect in a later task; Lit and Vue in a microtask. So **a microtask always comes
+  before a zoneless render**, and **a frame asked for before a state change can run before the render of it**.
+- **A core that reads DOM a front renders checks that the DOM shows its state** before it measures or writes:
+  a signature the view writes into the bag and the core compares (the dock's `data-children` on `.dock-split`),
+  or a lookup by the state's own key. Never decide "gone" from the DOM; read it from the state, and wait.
+- **Wake on the render, not on a budget**: a MutationObserver whose filter covers the attributes the render
+  changes, or a ResizeObserver; a bounded frame retry only as the fallback.
+- **In an Angular front, "after the render" is `afterNextRender`** (with an `injector` outside an injection
+  context), never `queueMicrotask` or `setTimeout(0)`.
+
 ## Accessibility
 
 Non-negotiable for new components and for edits to existing ones. WCAG 2.2 AA + the WAI-ARIA

@@ -20,6 +20,7 @@ import {
   dockPaneOptions,
   dockPaneTitle,
   dockSplitConstraints,
+  dockSplitSignature,
   dockStackAutoHideSide,
   floatingZIndex,
   forEachStack,
@@ -781,7 +782,8 @@ function nodeView(node: DockLayoutNode, path: DockPath, o: DockViewOptions): Doc
   const pathStr = formatPath(path);
   const constraints = dockSplitConstraints(node, o.panes, o.minPaneSize, o.visual.fitting);
   return {
-    bag: { class: 'dock-split', 'data-path': pathStr, 'data-direction': node.direction },
+    // `data-children`: the core reads this split's DOM only while it shows this split (#498 D2).
+    bag: { class: 'dock-split', 'data-path': pathStr, 'data-direction': node.direction, 'data-children': dockSplitSignature(node) },
     stack: null,
     split: true,
     direction: node.direction,

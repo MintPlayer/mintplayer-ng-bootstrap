@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, ElementRef, Injector, OnInit, forwardRef, inject, signal } from '@angular/core';
+import { DestroyRef, Directive, ElementRef, Injector, OnInit, afterNextRender, forwardRef, inject, signal } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { BsOtpInputComponent } from '../generated';
 
@@ -64,12 +64,14 @@ export class BsOtpInputValueAccessor implements ControlValueAccessor, OnInit {
 export class BsOtpInputFocusDirective {
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const injector = inject(Injector);
     Object.defineProperty(host, 'focus', {
-      // Before the first render there is no input yet; try again once it exists.
+      // Before the first render there is no input yet: focus it once Angular has rendered. Not a microtask, which a
+      // zoneless app runs before its render (#498 D5).
       value: (options?: FocusOptions) => {
         const input = host.querySelector('input');
         if (input) input.focus(options);
-        else queueMicrotask(() => host.querySelector('input')?.focus(options));
+        else afterNextRender(() => host.querySelector('input')?.focus(options), { injector });
       },
       configurable: true,
       writable: true,

@@ -64,6 +64,12 @@
   height: 28rem;
 }
 
+// A phone's dock (#498): as narrow as one, and as tall as the CAD shell.
+.dock-demo__phone {
+  width: min(100%, 24rem);
+  height: 28rem;
+}
+
 .cad-drawing {
   min-width: 12rem;
   min-height: 8rem;

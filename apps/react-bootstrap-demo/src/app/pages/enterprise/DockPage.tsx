@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BsDockManager,
   autoHideAllDockPanes,
@@ -132,6 +132,27 @@ const STALE_CAD_LAYOUT = {
 
 const WINDOWS = ['draw', 'modify', 'properties', 'standard'];
 
+const PHONE_PANES: DockPanesOptions = {
+  drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+  draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+  modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+};
+
+/** A phone's layout before the dock has a size: the drawing alone (#498). */
+const PHONE_BARE: DockLayoutInput = { root: { kind: 'stack', panes: ['drawing'] } };
+
+/** Once it has one: the palettes as one stack below the drawing. No `sizes`: the dock fits the stack to its content. */
+const PHONE_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'vertical',
+    children: [
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'stack', panes: ['draw', 'modify'] },
+    ],
+  },
+};
+
 function Palette({ label, tools, vertical }: { label: string; tools: typeof DRAW_TOOLS; vertical: boolean }) {
   return (
     <div className={`cad-palette${vertical ? ' cad-palette--vertical' : ''}`} role="group" aria-label={label}>
@@ -260,6 +281,15 @@ export function DockPage() {
     });
     setCadLayout(result.layout);
     setReport({ dropped: result.dropped, added: result.added });
+  };
+  // As an app that knows its layout only once the dock is on screen (#498): the drawing alone, then, in an effect
+  // after that render, the palettes below it with Draw in front. `showDockPane` hands the split back without weights.
+  const [phoneLayout, setPhoneLayout] = useState<DockLayoutInput>(PHONE_BARE);
+  const [arrangement, setArrangement] = useState(0);
+  useEffect(() => setPhoneLayout(showDockPane(PHONE_LAYOUT, 'draw', PHONE_PANES)), [arrangement]);
+  const arrangePhone = () => {
+    setPhoneLayout(PHONE_BARE);
+    setArrangement((count) => count + 1);
   };
   const standardBar = (orientation: 'horizontal' | 'vertical') => (
     <BsButtonBar
@@ -402,6 +432,28 @@ export function DockPage() {
           pane={({ pane, orientation }) => cadContent(pane, orientation, standardBar)}
         />
         <BsCodeSnippet code={TOOLS_SOURCE} language="tsx" />
+      </section>
+
+      <section>
+        <h2>A layout that arrives late</h2>
+        <p>
+          An app often knows its layout only once the dock is on screen: on a phone the palettes go below the drawing, on
+          a wide screen they float beside it. Here the drawing stands alone until the dock has rendered; then the
+          palettes come as one stack below it, Draw in front (<code>showDockPane</code>). Their split has
+          no <code>sizes</code>, so the dock fits the stack to its content once it is on screen, however late the layout
+          arrives. After that it is a weight like any other, and its divider moves.
+        </p>
+        <div className="dock-demo__windows" role="group" aria-label="Phone layout">
+          <button type="button" className="btn btn-secondary" onClick={arrangePhone}>Arrange again</button>
+        </div>
+        <BsDockManager
+          className="dock-demo__phone"
+          aria-label="Phone workspace"
+          layout={phoneLayout}
+          onLayoutChange={setPhoneLayout}
+          panes={PHONE_PANES}
+          pane={({ pane, orientation }) => cadContent(pane, orientation, () => null)}
+        />
       </section>
 
       <section>

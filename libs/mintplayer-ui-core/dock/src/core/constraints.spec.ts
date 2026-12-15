@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DockLayoutNode, DockPanesOptions, DockSplitNode, DockStackNode } from '../dock-layout';
-import { dockFitPanes, dockNodeBounds, dockSplitConstraints, dockStackStartSize } from './constraints';
+import { dockFitPanes, dockNodeBounds, dockSplitConstraints, dockSplitPanes, dockSplitSignature, dockStackStartSize } from './constraints';
 
 const stack = (...panes: string[]): DockStackNode => ({ kind: 'stack', panes });
 const split = (direction: 'horizontal' | 'vertical', children: DockLayoutNode[], sizes?: number[]): DockSplitNode => ({
@@ -110,5 +110,51 @@ describe('dockFitPanes', () => {
     const root = split('horizontal', [split('vertical', [stack('strip'), stack('a')]), stack('b')], [1]);
     const floating = [{ bounds: { left: 0, top: 0 }, root: split('vertical', [stack('fixed'), stack('c')]) }];
     expect(dockFitPanes({ root, floating }, panes)).toEqual(['strip', 'fixed']);
+  });
+});
+
+/** #498 D1: whether a pane being fitted still has a split to be fitted in is read from the layout, never the DOM. */
+describe('dockSplitPanes', () => {
+  it('lists the panes of every stack that stands in a split, docked or floating', () => {
+    const root = split('horizontal', [split('vertical', [stack('a', 'b'), stack('c')]), stack('d')]);
+    const floating = [
+      { bounds: { left: 0, top: 0 }, root: split('vertical', [stack('e'), stack('f')]) },
+      { bounds: { left: 0, top: 0 }, root: stack('g') },
+    ];
+    // A set: the order is the walk's, a split before its children.
+    expect(dockSplitPanes({ root, floating }).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  it('leaves out a stack that is the whole dock or a whole window', () => {
+    expect(dockSplitPanes({ root: stack('a'), floating: [{ bounds: { left: 0, top: 0 }, root: stack('b') }] })).toEqual([]);
+    expect(dockSplitPanes({ root: null, floating: [] })).toEqual([]);
+  });
+});
+
+/** #498 D2: what a split renders, so the DOM at a path is known to show the split the layout has there. */
+describe('dockSplitSignature', () => {
+  const at = (direction: 'horizontal' | 'vertical', ...children: DockLayoutNode[]) => dockSplitSignature(split(direction, children));
+
+  it('is the same for the same direction, the same stacks and the same front tabs', () => {
+    expect(at('vertical', stack('a', 'b'), stack('c'))).toBe(at('vertical', stack('a', 'b'), stack('c')));
+  });
+
+  it('differs for another direction, another stack, another order or another front tab', () => {
+    const base = at('vertical', stack('a', 'b'), stack('c'));
+    expect(at('horizontal', stack('a', 'b'), stack('c'))).not.toBe(base);
+    expect(at('vertical', stack('a', 'd'), stack('c'))).not.toBe(base);
+    expect(at('vertical', stack('c'), stack('a', 'b'))).not.toBe(base);
+    expect(at('vertical', { kind: 'stack', panes: ['a', 'b'], activePane: 'b' }, stack('c'))).not.toBe(base);
+  });
+
+  it('ignores the weights, and a nested split’s inside (it has its own)', () => {
+    const nested = (...panes: string[]) => split('horizontal', [stack(...panes), stack('z')]);
+    expect(dockSplitSignature(split('vertical', [nested('a'), stack('c')], [1, 3]))).toBe(at('vertical', nested('b'), stack('c')));
+    expect(at('vertical', nested('a'), stack('c'))).not.toBe(at('vertical', split('vertical', [stack('a'), stack('z')]), stack('c')));
+  });
+
+  it('cannot be faked by pane names that hold its separators', () => {
+    expect(at('vertical', stack('a,b'), stack('c'))).not.toBe(at('vertical', stack('a', 'b'), stack('c')));
+    expect(at('vertical', stack('a"]', 'x'))).not.toBe(at('vertical', stack('a'), stack('x')));
   });
 });

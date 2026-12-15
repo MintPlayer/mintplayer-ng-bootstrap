@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DockFloatingStackLayout, DockLayout, DockLayoutNode, DockPanesOptions, DockSplitNode, DockStackNode } from '../dock-layout';
 import { closeDockPane, dockOpenPanes, isDockPaneOpen, reconcileDockLayout, showDockPane } from './closing';
+import { dockFitPanes } from './constraints';
 import { compactFloatingZIndex, FLOATING_Z_CEILING, normalizeDockSnapshot } from './snapshot';
 
 const stack = (...panes: string[]): DockStackNode => ({ kind: 'stack', panes, activePane: panes[0] });
@@ -54,6 +55,18 @@ describe('showDockPane', () => {
     const copy = JSON.parse(JSON.stringify(layout));
     showDockPane(layout, 'b');
     expect(layout).toEqual(copy);
+  });
+
+  // #498 D4: Mercator's phone layout went through here and came back weighted, so the dock never fitted it.
+  it('hands back a split without weights without them, so the dock still fits it', () => {
+    const panes: DockPanesOptions = { t: { kind: 'tool', size: 'auto' }, u: { kind: 'tool', size: 'auto' } };
+    const layout: DockLayout = { root: { kind: 'split', direction: 'vertical', children: [stack('doc'), stack('t', 'u')] } };
+    const shown = showDockPane(layout, 'u', panes);
+    expect('sizes' in (shown.root as DockSplitNode)).toBe(false);
+    expect(dockFitPanes(shown, panes)).toEqual(['t', 'u']);
+    // Closing a pane beside them leaves the split as unweighted as it was.
+    const three: DockLayout = { root: { kind: 'split', direction: 'vertical', children: [stack('doc'), stack('t', 'u'), stack('x')] } };
+    expect(dockFitPanes(closeDockPane(three, 'x', panes), panes)).toEqual(['t', 'u']);
   });
 });
 

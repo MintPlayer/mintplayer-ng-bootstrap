@@ -28,6 +28,8 @@ import {
   countPanesInTree,
   dockFitPanes,
   dockFrontPanes,
+  dockSplitPanes,
+  dockSplitSignature,
   dockNodeAtEdge,
   dockNodeBeside,
   dockPaneAllows,
@@ -1055,31 +1057,37 @@ function attachDock(api: Api): () => void {
   /* ----- split weights and intersection handles ----- */
 
   const pushed = new WeakMap<HTMLElement, string>();
+  /** What a splitter was last given: the split it showed, and its weights. */
+  const pushKey = (node: DockSplitNode) => `${dockSplitSignature(node)}${JSON.stringify(normalizeSizesArray(node.sizes, node.children.length))}`;
+  /** Frames a fit has waited for its render (#498 D3). */
+  let fitAttempts = 0;
 
-  /** Push stored weights into each split's splitter as pixels, once per change. */
+  /**
+   * Push stored weights into each split's splitter as pixels, once per change. A split the app gave no weights
+   * gets even ones (#498 D4: the layout keeps none until a fit or a resize writes them). A split whose DOM still
+   * shows the split that stood at its path before is retried, like a splitter that has not attached yet (D2).
+   */
   const pushSplitSizes = (attempt = 0) => {
     let retry = false;
     ownAll('.dock-split').forEach((split) => {
       const path = parsePath(split.dataset['path']);
       const node = path ? resolveSplitNode(path, work.root, work.floating) : null;
       const splitter = splitterOf(split);
-      if (!node || !splitter || !node.sizes?.length) return;
-      const key = JSON.stringify(node.sizes);
+      if (!node || !splitter) return;
+      const key = pushKey(node);
       if (pushed.get(splitter) === key) return;
       const control = splitterControl(splitter);
-      const rect = splitter.getBoundingClientRect();
-      const size = node.direction === 'horizontal' ? rect.width : rect.height;
-      if (!control) {
+      if (!control || split.dataset['children'] !== dockSplitSignature(node)) {
         retry = true;
         return;
       }
+      const rect = splitter.getBoundingClientRect();
+      const size = node.direction === 'horizontal' ? rect.width : rect.height;
       if (!Number.isFinite(size) || size <= 0) return;
-      const total = node.sizes.reduce((s, w) => s + Math.max(w, 0), 0);
-      if (total <= 0) return;
-      control.setPanelSizes(node.sizes.map((w) => (Math.max(w, 0) / total) * size));
+      control.setPanelSizes(normalizeSizesArray(node.sizes, node.children.length).map((w) => w * size));
       pushed.set(splitter, key);
     });
-    // A splitter attaches after its first render; try again next frame.
+    // A splitter attaches after its first render, and a front renders a new layout after this frame at times; try again next frame.
     if (retry && attempt < 10) frame(() => pushSplitSizes(attempt + 1));
   };
 
@@ -1087,7 +1095,10 @@ function attachDock(api: Api): () => void {
   const fit = (panes: readonly string[]) => {
     const fitting = api.state().visual.fitting;
     const next = [...new Set([...fitting, ...panes])];
-    if (next.length !== fitting.length) visual({ fitting: next });
+    if (next.length === fitting.length) return;
+    // New work: the wait for its render starts again (#498 D3).
+    fitAttempts = 0;
+    visual({ fitting: next });
   };
 
   /**
@@ -1095,10 +1106,16 @@ function attachDock(api: Api): () => void {
    * (the splitter's content-sized or fixed panel), so it is measured where it
    * now stands, in the orientation it now has. Its split's panels are read
    * back as weights, and the stack leaves `fitting`: from then on it is
-   * weighted like the rest, and the user resizes it. A split that has no size
-   * yet (hidden, not laid out) waits for a later frame.
+   * weighted like the rest, and the user resizes it.
+   *
+   * It only ever measures a split whose DOM shows it (#498 D2: `data-children`
+   * matches): a frame can run before the front has rendered a new layout (React
+   * renders in a later task; zoneless Angular races a timer against a frame),
+   * and the split that stood at the same path before is not this one. Whether a
+   * pane still has a split to be fitted in is read from the layout (D1), so a
+   * split the front has not rendered yet is waited for, never given up on. A
+   * split that has no size yet (hidden, not laid out) waits too.
    */
-  let fitAttempts = 0;
   const fitPending = () => {
     const fitting = api.state().visual.fitting;
     if (fitting.length === 0) {
@@ -1107,12 +1124,11 @@ function attachDock(api: Api): () => void {
     }
     const done = new Set<string>();
     let weighed = false;
-    let waiting = false;
     ownAll('.dock-split').forEach((split) => {
       const path = parsePath(split.dataset['path']);
       const node = path ? resolveSplitNode(path, work.root, work.floating) : null;
       const splitter = splitterOf(split);
-      if (!node || !splitter) return;
+      if (!node || !splitter || split.dataset['children'] !== dockSplitSignature(node)) return;
       const fresh = node.children.flatMap((child) => (child.kind === 'stack' ? child.panes.filter((pane) => fitting.includes(pane)) : []));
       if (fresh.length === 0) return;
       const axis = node.direction === 'horizontal' ? 'width' : 'height';
@@ -1124,10 +1140,7 @@ function attachDock(api: Api): () => void {
       const unrendered = sized.some((s, i) => s && !paneEls[i]?.hasAttribute('data-size'));
       const extent = splitter.getBoundingClientRect()[axis] - dividersOf(splitter).reduce((sum, el) => sum + el.getBoundingClientRect()[axis], 0);
       const fitted = paneEls.map((el, i) => (sized[i] ? el?.getBoundingClientRect()[axis] ?? 0 : 0));
-      if (unrendered || paneEls.length !== node.children.length || !(extent > 0) || sized.some((s, i) => s && !(fitted[i] > 0))) {
-        waiting = true;
-        return;
-      }
+      if (unrendered || paneEls.length !== node.children.length || !(extent > 0) || sized.some((s, i) => s && !(fitted[i] > 0))) return;
       // The fitted panels keep what they measured; the others share the rest by the weights they had.
       // (Their own pixels are not final in this frame: the splitter refits them on its next one.)
       const weights = normalizeSizesArray(node.sizes, node.children.length);
@@ -1140,16 +1153,15 @@ function attachDock(api: Api): () => void {
       weighed = true;
       fresh.forEach((pane) => done.add(pane));
     });
-    // A fitted pane that is no longer in any split (it was floated, closed, or its split went) is done too.
-    const inSplits = new Set(ownAll('.dock-split').flatMap((split) => {
-      const path = parsePath(split.dataset['path']);
-      const node = path ? resolveSplitNode(path, work.root, work.floating) : null;
-      return node ? node.children.flatMap((child) => (child.kind === 'stack' ? child.panes : [])) : [];
-    }));
+    // A fitted pane that is no longer in a split of the layout (it was floated, closed, or its split went) is done
+    // too. Read from the layout, not the DOM: a split the front has not rendered yet is still to come (#498 D1).
+    const inSplits = new Set(dockSplitPanes(work));
     fitting.filter((pane) => !inSplits.has(pane)).forEach((pane) => done.add(pane));
     if (done.size > 0) visual({ fitting: fitting.filter((pane) => !done.has(pane)) });
     if (weighed) commit();
-    // Try a few more frames for a stack still waiting; a dock without a size retries when it gets one.
+    // Try a few more frames for a stack still waiting. Its render wakes it again (the MutationObserver, D3), and a dock
+    // without a size retries when it gets one (the ResizeObserver).
+    const waiting = fitting.some((pane) => !done.has(pane));
     fitAttempts = waiting ? fitAttempts + 1 : 0;
     if (done.size > 0 || (waiting && fitAttempts < 10)) scheduleLayoutFrame();
   };
@@ -1314,7 +1326,7 @@ function attachDock(api: Api): () => void {
       if (!resized || !weights) return;
       node.sizes = weights;
       splitterControl(track.splitter)?.setPanelSizes(resized.pixels);
-      pushed.set(track.splitter, JSON.stringify(node.sizes));
+      pushed.set(track.splitter, pushKey(node));
     };
     state.hs.forEach((h) => apply(h, y - h.start));
     state.vs.forEach((v) => apply(v, x - v.start));
@@ -3140,7 +3152,14 @@ function attachDock(api: Api): () => void {
     }
     afterRender();
   });
-  observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dock-pane-body', DRAGGING_ATTR] });
+  // A front may render a new layout into the elements of the old one, and a stack becomes content-sized by an
+  // attribute: both wake the layout frame, so a fit waiting for its render measures once it is there (#498 D3).
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-dock-pane-body', DRAGGING_ATTR, 'data-children', 'data-size'],
+  });
 
   const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
     const size = hostSize();
@@ -3173,7 +3192,7 @@ function attachDock(api: Api): () => void {
       // Only the flexible panels' weights change (#474 D13).
       node.sizes = weights;
       const splitter = splitterAt(path);
-      if (splitter) pushed.set(splitter, JSON.stringify(node.sizes));
+      if (splitter) pushed.set(splitter, pushKey(node));
       commit();
       scheduleIntersections();
     },

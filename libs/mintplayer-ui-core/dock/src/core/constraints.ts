@@ -112,3 +112,34 @@ export function dockFitPanes(snapshot: Pick<DockLayoutSnapshot, 'root' | 'floati
   (snapshot.floating ?? []).forEach((window) => read(window.root));
   return fit;
 }
+
+/**
+ * The panes of every stack that stands in a split, docked or floating (#498 D1).
+ * A pane being fitted that is not among them has nothing left to be fitted in:
+ * it was floated, closed, auto-hidden, or its split went. One that is among them
+ * waits for its split to render, however long the front takes.
+ */
+export function dockSplitPanes(snapshot: Pick<DockLayoutSnapshot, 'root' | 'floating'>): string[] {
+  const panes: string[] = [];
+  const read = (node: DockLayoutNode | null) =>
+    forEachSplit(node, (split) => split.children.forEach((child) => child.kind === 'stack' && panes.push(...child.panes)));
+  read(snapshot.root);
+  (snapshot.floating ?? []).forEach((window) => read(window.root));
+  return panes;
+}
+
+/**
+ * What a split renders, as its `.dock-split` element carries it (`data-children`,
+ * #498 D2): its direction and, per child, the front tab and panes of a stack or
+ * the direction of a nested split. The core reads a split's DOM only while this
+ * matches the split the layout has at that path, so a frame that runs before the
+ * front has rendered a new layout never measures, or pushes weights into, the
+ * split that stood there before. Weights are not part of it, and a nested split
+ * has its own. JSON, so no pane name can pass for another shape.
+ */
+export function dockSplitSignature(split: DockSplitNode): string {
+  return JSON.stringify([
+    split.direction,
+    ...split.children.map((child) => (child.kind === 'stack' ? [child.activePane ?? child.panes[0] ?? null, ...child.panes] : child.direction)),
+  ]);
+}
