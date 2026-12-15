@@ -2,10 +2,10 @@
 
 PRD: [dock-tool-window-sizing-493.md](./dock-tool-window-sizing-493.md)
 
-Status: **M0–M5 done, 2026-12-15** (the owner's grill answered Q1–Q7; see the PRD's §8; what was built is the
-PRD's §9). Branch
-`fix/493-dock-tool-window-sizing`, from `master`. One PR here, then one small PR in MintPlayer.Spark (M7). #494
-(auto-hide) is a separate PR on top of this one.
+Status: **M0–M6 done, 2026-12-15** (the owner's grill answered Q1–Q7; see the PRD's §8; what was built is the
+PRD's §9). Shipped as PR #495, squashed into `master` the same day; M7 (MintPlayer.Spark) waits for the release.
+Branch `fix/493-dock-tool-window-sizing`, from `master`. #494 (auto-hide) was a separate PR, built on this one and
+rebased onto `master` once it had merged.
 
 Spike notes go in `docs/prd/spikes/issue-493/`, one short `S<n>-*.md` each: what was measured, where, and what it
 settles. Browser checks use the `playwright_node` MCP against the running demos.

@@ -3,12 +3,13 @@
 PRD: [dock-auto-hide-494.md](./dock-auto-hide-494.md)
 
 Status: **S1–S5 and M0–M8 done, 2026-12-15** (the local sweep; the PR body lists it). S5's NVDA check was replaced,
-at the owner's word, by a read of Chromium's accessibility tree through DevTools. M9 after the release. The PRD's §9 records
-where the build differs from the design. Branch
-`feat/494-dock-auto-hide`, from `fix/493-dock-tool-window-sizing`: the
-slide-out uses #493's bounds and scrolling. Once #493 is squashed into `master`, this branch is rebased onto
-`master` (`git rebase --onto master <#493 tip>`), which means a force-push and needs the owner's word. One PR here,
-then one PR in MintPlayer.Spark (M9).
+at the owner's word, by a read of Chromium's accessibility tree through DevTools. M9 after the release. The PRD's §9
+records where the build differs from the design.
+
+Branch `feat/494-dock-auto-hide` was built on `fix/493-dock-tool-window-sizing`: the slide-out uses #493's bounds and
+scrolling. Once #493 (PR #495) was squashed into `master`, the branch was rebased onto `master`
+(`git rebase --onto master <#493 tip>`, with the owner's word for the force-push). One PR here, then one PR in
+MintPlayer.Spark (M9).
 
 Spike notes go in `docs/prd/spikes/issue-494/`, one short `S<n>-*.md` each: what was measured, where, and what it
 settles. Browser checks use the `playwright_node` MCP against the running demos.
