@@ -2,7 +2,8 @@
 
 PRD: [dock-tool-window-sizing-493.md](./dock-tool-window-sizing-493.md)
 
-Status: **M0 done, 2026-12-15** (the owner's grill answered Q1–Q7; see the PRD's §8). Branch
+Status: **M0–M5 done, 2026-12-15** (the owner's grill answered Q1–Q7; see the PRD's §8; what was built is the
+PRD's §9). Branch
 `fix/493-dock-tool-window-sizing`, from `master`. One PR here, then one small PR in MintPlayer.Spark (M7). #494
 (auto-hide) is a separate PR on top of this one.
 

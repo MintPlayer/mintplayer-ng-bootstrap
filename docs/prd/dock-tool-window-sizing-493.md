@@ -3,7 +3,7 @@
 Issue: [#493](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/493) · Plan:
 [dock-tool-window-sizing-493-plan.md](./dock-tool-window-sizing-493-plan.md) · Spikes:
 `docs/prd/spikes/issue-493/` · Status: **Accepted, 2026-12-15.** The owner answered Q1–Q7 in a grill the same day
-(§8). The spikes S1–S3 come next.
+(§8). Spikes S1–S3 done; implemented as §9 describes.
 
 Follow-up PR: [#494 auto-hide](./dock-auto-hide-494.md) builds on this one. It ships separately (the owner left
 the split to Claude; see the auto-hide PRD §1).
@@ -203,3 +203,29 @@ throughout: "more or less how Visual Studio behaves", which is "kind of like a C
 | Q4 | Stale weights in saved layouts (§7)? | **Mercator resets its saved layouts once** (a new storage key) | The dock cannot tell a weight the user chose from one a lock left behind. Keeping the layouts would open palettes at half the dock; a migration in the dock would need a version field in every layout for one consumer |
 | Q5 | Does the dock's pane host scroll by default (D7)? | **Yes**, toolbars excepted | Visual Studio does, and it is what makes D6 safe. S2 measures stray scrollbars and keyboard scrolling |
 | Q6 | "Fit to content" by double-clicking a divider (with a key for it)? | **Not now** | D2 gives the content's size at docking, and Visual Studio has no such gesture. Add it later without breaking anything |
+
+## 9. As built
+
+- **The starting share is a one-frame fit** (S1). A pane that enters a docked split through a dock operation (a drop
+  beside a stack, a floating stack docked beside one, an edge dock by drag, guide or Shift+T/R/B/L) is added to
+  `visual.fitting`. For that frame its splitter panel gets the stack's `size` (`'auto'` or px; only when every pane
+  of the stack agrees), so it is measured where it now stands and in the orientation it now has. The layout frame
+  then keeps the fitted panel's pixels, shares the rest among the others by the weights they had, writes the
+  split's `sizes` and commits. From then on it is a weight like any other. No cap at one half: the other children's
+  minimums still hold through the splitter. A split without a size yet waits; the resize observer schedules the
+  frame again while anything is fitting.
+- **A layout from outside fits once** (`dockFitPanes`): the first state and every adopted `layout` input fit the
+  sized stacks of each split that has no valid `sizes`. A split with `sizes` is never refitted, so a stored layout
+  reopens as it was saved. The server renders the fitting frame, so the SSR HTML shows the palette at its content's
+  size.
+- **Bounds** (`dockNodeBounds`, S3): a stack takes its panes' largest minimum (at least `minPaneSize`) and smallest
+  maximum; a split along the axis sums its children; a split across it takes the largest minimum and the smallest
+  maximum; a minimum beats a smaller maximum. Dividers are not added to the sums.
+- **The pane host scrolls** (S2): `.dock-pane-content { overflow: auto }`; a toolbar's host keeps
+  `overflow: visible` inside its clipping body. No `tabindex`: Chromium and Firefox make a scrolling host without
+  focusable content keyboard-focusable themselves.
+- **Demos:** the CAD layouts in the three demos drop `sizes: [1, 5]`, so Draw is fitted to its content on the first
+  render. No third palette was added: the e2e shrinks the dock to fill a column of two instead.
+- **Tests:** `constraints.spec.ts` (the pure functions), a Lit spec (nothing is locked; a split without weights is
+  fitted and then weighted), and the ng e2e: the divider beside the palette is live, a palette docked alone along
+  the left edge resizes (bug 1), two palettes in a short column stay inside it and their content scrolls (bug 2).
