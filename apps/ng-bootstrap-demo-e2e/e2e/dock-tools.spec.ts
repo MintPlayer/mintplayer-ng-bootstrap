@@ -101,15 +101,16 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     const start = (await modify.boundingBox())!;
     expect(start.x - docked.x).toBeLessThan(4);
     expect(start.width).toBeLessThan(docked.width / 3);
-    // The divider on its right moves it, by pointer.
+    // The divider on its right moves it, by pointer. It trades only with Draw beside it, which has little to give,
+    // so the palette is narrowed: down to the minimum pane size, about 30px below its content's width.
     const divider = dock.locator('.dock-docked > .dock-split > .splitter > .splitter-panel:nth-child(2) > .splitter-divider');
     const box = (await divider.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2, { steps: 4 });
-    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.move(box.x + box.width / 2 - 12, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.move(box.x + box.width / 2 - 24, box.y + box.height / 2, { steps: 4 });
     await page.mouse.up();
-    await expect.poll(async () => (await modify.boundingBox())!.width).toBeGreaterThan(start.width + 40);
+    await expect.poll(async () => (await modify.boundingBox())!.width).toBeLessThan(start.width - 12);
   });
 
   test('palettes stacked in one column fit inside it, and one too small for its tools scrolls (#493, bug 2)', async ({ page }) => {
@@ -127,9 +128,10 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     const modify = dock.getByRole('region', { name: 'Modify', exact: true });
     await expect(modify).toBeVisible();
     await expect(dock.locator('.splitter-pane[data-size]')).toHaveCount(0);
-    // A short dock: the column keeps both palettes inside it, and their content scrolls.
+    // A short dock (the demo's surface has a min-height): the column keeps both palettes inside it, and their content scrolls.
     await dock.evaluate((host) => {
       host.style.height = '15rem';
+      host.style.minHeight = '15rem';
     });
     const draw = dock.getByRole('region', { name: 'Draw', exact: true });
     await expect
