@@ -28,6 +28,7 @@ defineProps<{ node: DockNodeView }>();
     <template v-if="node.stack">
       <div v-if="node.stack.caption" v-bind="node.stack.caption.bag">
         <button v-bind="node.stack.caption.title">{{ node.stack.caption.titleText }}</button>
+        <button v-if="node.stack.caption.pin" v-bind="node.stack.caption.pin"></button>
         <button v-if="node.stack.caption.close" v-bind="node.stack.caption.close">×</button>
       </div>
       <div v-if="node.stack.tabbed" v-bind="node.stack.strip">

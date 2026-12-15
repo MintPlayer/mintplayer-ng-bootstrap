@@ -149,6 +149,9 @@
       <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a palette's caption title — arm pane move mode, with the keys above.</li>
       <li>Double-click a floating toolbar's caption to put it back in its tray.</li>
       <li>The Standard toolbar is a button bar: <kbd>←</kbd> / <kbd>→</kbd> between its buttons (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray), <kbd>Home</kbd> / <kbd>End</kbd> to either end, <kbd>Enter</kbd> on More opens it.</li>
+      <li>Auto-hide: the pin button in a palette's caption sends the palette to the strip on its side. Only a palette beside the drawing has one.</li>
+      <li>On a strip: <kbd>Tab</kbd> reaches it once, <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> on a top or bottom strip) and <kbd>Home</kbd> / <kbd>End</kbd> move along its tabs, <kbd>Enter</kbd> / <kbd>Space</kbd> slides the pane out and moves the focus into it, and the same keys on that tab slide it back. <kbd>Shift</kbd> + click pins the pane.</li>
+      <li>In the slide-out: <kbd>Esc</kbd> slides it back and returns to its tab, and so does moving the focus or pressing outside it. Its pin button puts the palette back where it stood. On its inner edge, the arrow keys resize it (<kbd>Shift</kbd>: bigger steps), and <kbd>Home</kbd> / <kbd>End</kbd> go to its limits.</li>
     </ul>
   </details>
 
@@ -163,6 +166,7 @@
     }
     <button type="button" [color]="Color.secondary" [attr.aria-pressed]="standardMode() === 'customize'" (click)="standardMode.set(standardMode() === 'customize' ? 'use' : 'customize')">Customize the Standard toolbar</button>
     <button type="button" [color]="Color.secondary" (click)="restoreStaleLayout()">Restore a stale layout</button>
+    <button type="button" [color]="Color.secondary" (click)="autoHideAll()">Auto-hide palettes</button>
   </div>
   @if (reconcileReport(); as report) {
     <p class="small" data-testid="reconcile-report">Dropped: {{ report.dropped.join(', ') || 'none' }} · Added: {{ report.added.join(', ') || 'none' }}</p>
@@ -191,6 +195,14 @@
             }
           </div>
         }
+        @case ('properties') {
+          <dl class="cad-properties">
+            @for (property of cadProperties; track property.name) {
+              <dt>{{ property.name }}</dt>
+              <dd>{{ property.value }}</dd>
+            }
+          </dl>
+        }
         @case ('standard') {
           <bs-button-bar aria-label="Standard commands" display="text" variant="light"
                          [commands]="cadCommands" [groups]="standardGroups()" [(mode)]="standardMode" [changed]="standardChanged()" [orientation]="orientation"
@@ -212,7 +224,8 @@
 
   <h2>Show a pane, restore a stale layout</h2>
   <p>
-    <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front.
+    <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front. An auto-hidden
+    one slides out, and stays auto-hidden.
     <code>reconcileDockLayout</code> takes a layout an older version of the app saved: panes the app no longer has
     are dropped, and new ones are placed (or recorded as closed).
   </p>

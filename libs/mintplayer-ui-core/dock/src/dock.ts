@@ -14,11 +14,13 @@ import type {
 import {
   clampBoundsToHost,
   collectPaneNames,
+  dockNodeBounds,
   dockPaneAllows,
   dockPaneKind,
   dockPaneOptions,
   dockPaneTitle,
   dockSplitConstraints,
+  dockStackAutoHideSide,
   floatingZIndex,
   forEachStack,
   formatPath,
@@ -103,6 +105,18 @@ export interface DockLabels {
   toolbarMoved: string;
   /** Between the titles of a window's stacks in its caption. */
   captionSeparator: string;
+  /** A docked tool caption's button that auto-hides its stack (#494 D13). `{title}` */
+  autoHide: string;
+  /** The slide-out's button that pins its stack back. `{title}` */
+  pin: string;
+  /** `{title}`, `{side}` */
+  autoHidden: string;
+  /** `{title}` */
+  pinned: string;
+  /** A strip of auto-hidden panes. `{side}` */
+  autoHideStrip: string;
+  /** The slide-out's resizer. `{title}` */
+  resizeSlideOut: string;
   /** BCP 47 tag for lists of titles ("Draw, Modify and Organise"); empty: the dock's `lang`, else English. */
   locale: string;
 }
@@ -147,6 +161,12 @@ export const DOCK_LABELS: DockLabels = {
   toolbarDocked: 'Toolbar {title} moved to the {side} tray.',
   toolbarMoved: 'Toolbar {title}: {side} tray, row {row}, position {position} of {count}.',
   captionSeparator: ' · ',
+  autoHide: 'Auto-hide {title}',
+  pin: 'Pin {title}',
+  autoHidden: '{title} auto-hidden, {side}.',
+  pinned: '{title} pinned.',
+  autoHideStrip: 'Auto-hidden panes, {side}',
+  resizeSlideOut: 'Resize {title}',
   locale: '',
 };
 
@@ -339,6 +359,12 @@ export interface DockVisualState {
    * for one frame, the dock reads that back as a weight, and the pane leaves the list.
    */
   readonly fitting: readonly string[];
+  /** The auto-hidden pane whose slide-out is open (#494 D9: one at a time). */
+  readonly autoHideOpen: string | null;
+  /** The slide-out's share across its side while its resizer is dragged; committed at the end. */
+  readonly autoHideShare: number | null;
+  /** The strip tab focused last: its strip's Tab stop while no pane of that strip is open. */
+  readonly autoHideStop: string | null;
 }
 
 export const DOCK_VISUAL_IDLE: DockVisualState = {
@@ -358,6 +384,9 @@ export const DOCK_VISUAL_IDLE: DockVisualState = {
   edgeSide: null,
   toolbarMoving: null,
   fitting: [],
+  autoHideOpen: null,
+  autoHideShare: null,
+  autoHideStop: null,
 };
 
 /* ----- the rendered tree ----- */
@@ -381,7 +410,37 @@ export interface DockCaptionView {
   readonly bag: DockBag;
   readonly title: DockBag;
   readonly titleText: string;
+  /** Auto-hides the stack (#494 D13): only on a docked tool stack in an outer zone whose panes may all hide. */
+  readonly pin: DockBag | null;
   readonly close: DockBag | null;
+}
+
+/** One auto-hidden pane's tab on a strip (#494 D6): a disclosure button for the slide-out. */
+export interface DockStripTabView {
+  readonly key: string;
+  readonly title: string;
+  readonly bag: DockBag;
+}
+
+/** The auto-hidden panes along one side of the docked area, a group of tabs per stack. */
+export interface DockStripView {
+  readonly key: DockTraySide;
+  readonly bag: DockBag;
+  readonly groups: readonly { readonly key: string; readonly bag: DockBag; readonly tabs: readonly DockStripTabView[] }[];
+}
+
+/** The open auto-hidden pane, slid out over the docked area against its side (#494 D7, D8). */
+export interface DockSlideOutView {
+  readonly bag: DockBag;
+  readonly style: DockStyle;
+  readonly caption: DockBag;
+  readonly title: DockBag;
+  readonly titleText: string;
+  readonly pin: DockBag;
+  readonly close: DockBag | null;
+  /** The panel; the core seats the pane's host in it. */
+  readonly body: DockBag;
+  readonly resizer: DockBag;
 }
 
 export interface DockStackView {
@@ -484,6 +543,12 @@ export interface DockView {
   /** The top and left trays: before the docked area, in reading order. */
   readonly traysBefore: readonly DockTrayView[];
   readonly docked: DockBag;
+  /** The strips of auto-hidden panes inside the docked area (#494 D6), top and left: before the tree in reading order. A side with none has no strip. */
+  readonly stripsBefore: readonly DockStripView[];
+  /** The right and bottom strips. */
+  readonly stripsAfter: readonly DockStripView[];
+  /** The open slide-out, or null. */
+  readonly slideOut: DockSlideOutView | null;
   readonly dockedNode: DockNodeView | null;
   /** The right and bottom trays. */
   readonly traysAfter: readonly DockTrayView[];
@@ -658,6 +723,9 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
   }
   const closeLabel = dockLabel(o.labels.close, { titles: activeTitle });
   const movable = dockPaneAllows(o.panes, active, 'movable');
+  // Only a docked tool stack in an outer zone, whose panes may all hide, can auto-hide (#494 D3, D15).
+  const hides = tool && path.type === 'docked' && dockStackAutoHideSide(o.layout.root, node, o.panes) !== null;
+  const autoHideLabel = dockLabel(o.labels.autoHide, { title: activeTitle });
   const caption: DockCaptionView | null =
     tool && !windowChrome
       ? {
@@ -673,6 +741,9 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
             disabled: live ? null : true,
           },
           titleText: activeTitle,
+          pin: hides
+            ? { type: 'button', class: 'dock-caption__pin', 'aria-label': autoHideLabel, title: autoHideLabel, 'data-pane': active, disabled: live ? null : true }
+            : null,
           close: dockPaneAllows(o.panes, active, 'closable')
             ? { type: 'button', class: 'dock-caption__close', 'aria-label': closeLabel, title: closeLabel, 'data-pane': active, disabled: live ? null : true }
             : null,
@@ -838,21 +909,140 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
   };
 }
 
+/* ----- auto-hide (#494) ----- */
+
+/** A slide-out whose group remembers no share takes this much of the docked area. */
+export const DOCK_SLIDE_OUT_SHARE = 0.25;
+/** The range its resizer keeps the share in; the resizer's `aria-valuemin` and `aria-valuemax` say the same. */
+export const DOCK_SLIDE_OUT_SHARE_RANGE = { min: 0.05, max: 0.95 } as const;
+
+export const dockStripTabId = (rootId: string, pane: string): string => `${rootId}-autohide-${slug(pane, 'pane')}`;
+export const dockSlideOutId = (rootId: string): string => `${rootId}-slideout`;
+const isSideways = (side: DockTraySide) => side === 'left' || side === 'right';
+
+/**
+ * The strips (#494 D6, §5.4): a tab per auto-hidden pane, a group per stack,
+ * in the order they were hidden. Once live a strip is a `toolbar` with one Tab
+ * stop (the open pane's tab, else the one focused last, else its first); before that the tabs are
+ * disabled and the strip has no role, so the server's HTML claims nothing it
+ * cannot do (Tier 2).
+ */
+function stripViews(o: DockViewOptions, sides: readonly DockTraySide[]): DockStripView[] {
+  const groups = o.layout.autoHidden ?? [];
+  const open = o.visual.autoHideOpen;
+  return sides.filter((side) => groups.some((group) => group.side === side)).map((side) => {
+    const own = groups.filter((group) => group.side === side);
+    const panes = own.flatMap((group) => group.panes);
+    const last = o.visual.autoHideStop;
+    const stop = open !== null && panes.includes(open) ? open : last !== null && panes.includes(last) ? last : panes[0];
+    return {
+      key: side,
+      bag: {
+        class: `dock-strip dock-strip--${side}`,
+        'data-side': side,
+        role: o.hydrated ? 'toolbar' : null,
+        'aria-label': o.hydrated ? dockLabel(o.labels.autoHideStrip, { side: dockSideLabel(o.labels, side) }) : null,
+        'aria-orientation': o.hydrated ? (isSideways(side) ? 'vertical' : 'horizontal') : null,
+      },
+      groups: own.map((group, index) => ({
+        key: group.panes[0] ?? String(index),
+        bag: { class: 'dock-strip__group' },
+        tabs: group.panes.map((pane) => {
+          const expanded = pane === open;
+          const title = dockPaneTitle(o.panes, pane);
+          return {
+            key: pane,
+            title,
+            bag: {
+              type: 'button',
+              class: `dock-strip__tab${expanded ? ' active' : ''}`,
+              id: dockStripTabId(o.id, pane),
+              'data-pane': pane,
+              'aria-expanded': expanded ? 'true' : 'false',
+              'aria-controls': expanded ? dockSlideOutId(o.id) : null,
+              tabindex: pane === stop ? '0' : '-1',
+              title,
+              disabled: o.hydrated ? null : true,
+            },
+          };
+        }),
+      })),
+    };
+  });
+}
+
+/**
+ * The open slide-out (#494 D7, D8): against its side of the docked area, a
+ * share of it across that side, within the group's bounds on that axis
+ * (#493 D4). Its caption has the title, the pin button and the ×; its inner
+ * edge is a resizer. Not a dialog: it traps nothing.
+ */
+function slideOutView(o: DockViewOptions): DockSlideOutView | null {
+  const pane = o.visual.autoHideOpen;
+  const group = pane === null ? undefined : (o.layout.autoHidden ?? []).find((candidate) => candidate.panes.includes(pane));
+  if (pane === null || !group) return null;
+  const side = group.side;
+  const id = dockSlideOutId(o.id);
+  const title = dockPaneTitle(o.panes, pane);
+  const bounds = dockNodeBounds({ kind: 'stack', panes: group.panes }, isSideways(side) ? 'width' : 'height', o.panes, o.minPaneSize);
+  const wanted = o.visual.autoHideShare ?? group.share ?? DOCK_SLIDE_OUT_SHARE;
+  const share = Math.min(DOCK_SLIDE_OUT_SHARE_RANGE.max, Math.max(DOCK_SLIDE_OUT_SHARE_RANGE.min, wanted));
+  const live = o.hydrated ? null : true;
+  const closeLabel = dockLabel(o.labels.close, { titles: title });
+  const pinLabel = dockLabel(o.labels.pin, { title });
+  return {
+    bag: { class: `dock-slideout dock-slideout--${side}`, id, role: 'region', 'aria-labelledby': `${id}-title`, tabindex: '-1', 'data-side': side, 'data-pane': pane },
+    style: {
+      '--dock-slideout-share': String(share),
+      '--dock-slideout-min': px(bounds.min),
+      ...(bounds.max === null ? {} : { '--dock-slideout-max': px(bounds.max) }),
+    },
+    caption: { class: 'dock-slideout__caption' },
+    title: { class: 'dock-slideout__title', id: `${id}-title` },
+    titleText: title,
+    pin: { type: 'button', class: 'dock-slideout__pin', 'aria-label': pinLabel, title: pinLabel, 'data-pane': pane, disabled: live },
+    close: dockPaneAllows(o.panes, pane, 'closable')
+      ? { type: 'button', class: 'dock-slideout__close', 'aria-label': closeLabel, title: closeLabel, 'data-pane': pane, disabled: live }
+      : null,
+    body: { class: 'dock-slideout__body', 'data-dock-pane-body': pane },
+    resizer: {
+      class: 'dock-slideout__resizer',
+      role: 'separator',
+      tabindex: '0',
+      'aria-label': dockLabel(o.labels.resizeSlideOut, { title }),
+      'aria-controls': id,
+      'aria-orientation': isSideways(side) ? 'vertical' : 'horizontal',
+      // The share in percent, within the range the resizer keeps it in (as the splitter's dividers report theirs).
+      'aria-valuemin': String(Math.round(DOCK_SLIDE_OUT_SHARE_RANGE.min * 100)),
+      'aria-valuemax': String(Math.round(DOCK_SLIDE_OUT_SHARE_RANGE.max * 100)),
+      'aria-valuenow': String(Math.round(share * 100)),
+      'aria-valuetext': `${Math.round(share * 100)}%`,
+      'data-side': side,
+    },
+  };
+}
+
 function paneViews(o: DockViewOptions): DockPaneView[] {
   const floating = new Set(o.layout.floating.flatMap((window) => collectPaneNames(window.root)));
+  const hiddenSide = new Map((o.layout.autoHidden ?? []).flatMap((group) => group.panes.map((pane) => [pane, group.side] as const)));
   const shown = new Set([
     ...[o.layout.root, ...o.layout.floating.map((window) => window.root)].flatMap((node) => stacksOf(node).map(activeOf)),
     ...Object.values(o.layout.toolbars ?? {}).flatMap((rows) => (rows ?? []).flatMap((row) => row.panes)),
+    ...(o.visual.autoHideOpen === null ? [] : [o.visual.autoHideOpen]),
   ]);
-  return o.paneHosts.map(({ name, host }) => ({
-    name,
-    host,
-    kind: dockPaneKind(o.panes, name),
-    floating: floating.has(name),
-    active: shown.has(name),
-    orientation: paneOrientation(o.layout, o.panes, name),
-    overflowing: o.visual.overflowing.includes(name),
-  }));
+  return o.paneHosts.map(({ name, host }) => {
+    const side = hiddenSide.get(name);
+    return {
+      name,
+      host,
+      kind: dockPaneKind(o.panes, name),
+      floating: floating.has(name),
+      active: shown.has(name),
+      // An auto-hidden pane lays out along its strip's side, as it did beside the documents.
+      orientation: side ? (isSideways(side) ? 'vertical' : 'horizontal') : paneOrientation(o.layout, o.panes, name),
+      overflowing: o.visual.overflowing.includes(name),
+    };
+  });
 }
 
 export function connectDock(o: DockViewOptions): DockView {
@@ -871,6 +1061,9 @@ export function connectDock(o: DockViewOptions): DockView {
     root: { class: 'dock', role: 'region', 'aria-label': o.label ?? labels.dock, ...hydratedAttr(o.hydrated) },
     traysBefore: [trayView('top', o), trayView('left', o)],
     docked: { class: 'dock-docked', 'data-path': formatPath({ type: 'docked', segments: [] }) },
+    stripsBefore: stripViews(o, ['top', 'left']),
+    stripsAfter: stripViews(o, ['right', 'bottom']),
+    slideOut: slideOutView(o),
     dockedNode: o.layout.root ? nodeView(o.layout.root, { type: 'docked', segments: [] }, o) : null,
     traysAfter: [trayView('right', o), trayView('bottom', o)],
     floatingLayer: { class: 'dock-floating-layer' },
@@ -889,7 +1082,8 @@ export function connectDock(o: DockViewOptions): DockView {
       },
     })),
     intersectionLayer: { class: 'dock-intersections-layer' },
-    intersections: visual.intersections.map((handle) => ({
+    // The handles sit above the docked area; an open slide-out covers the dividers they would move (#494 S1).
+    intersections: (visual.autoHideOpen === null ? visual.intersections : []).map((handle) => ({
       key: handle.key,
       style: { '--dock-left': px(handle.x), '--dock-top': px(handle.y) },
       bag: {

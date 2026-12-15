@@ -8,6 +8,19 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ## [Unreleased]
 
+### Added
+
+- **Dock: auto-hide tool windows (issue #494).** A tool stack docked beside the documents has a pin button in its
+  caption that sends it to a strip of tabs along its side, as in Visual Studio. A tab slides its pane out over the
+  documents; the focus leaving it, a press outside it or <kbd>Escape</kbd> slides it back, and its own pin button
+  docks it where it stood. The layout keeps the hidden panes in a new optional `autoHidden`; panes take
+  `canAutoHide: false` to stay pinned; the dock takes `autoHideOutsidePress` (`'through'`, the default, lets the
+  press that closes the slide-out reach the page; `'consume'` stops it). New pure functions `autoHideDockPane`,
+  `pinDockPane`, `autoHideAllDockPanes` and `isDockPaneAutoHidden`; `showDockPane` slides an auto-hidden pane out.
+  Strips, tabs, the slide-out and its resizer are keyboard-operable. A stored layout stays valid; the one visible
+  change for an existing app is the pin button in the caption of a tool stack beside the documents
+  (`canAutoHide: false` leaves it out).
+
 ### Changed
 
 - **Style and tuning constants are declared `string` / `number` (issue #467).** The generated

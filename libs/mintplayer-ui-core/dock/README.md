@@ -8,7 +8,7 @@ below, so an app imports them from its own front.
 ## Layout and pane options
 
 `layout` is two-way and holds only what the user arranges: the docked tree, the floating windows, the
-toolbar trays and the anchors of closed panes. It round-trips as JSON. Everything a pane *is* comes from
+toolbar trays, the auto-hidden panes and the anchors of closed panes. It round-trips as JSON. Everything a pane *is* comes from
 code through the `panes` input and is never stored:
 
 ```ts
@@ -36,6 +36,7 @@ const layout: DockLayoutInput = {
 | `chrome` | — | `'none'`: a lone pane renders with no caption, tabs or × |
 | `size` | a share | where the pane starts along the split it joins: `'auto'` (its content's extent) or pixels |
 | `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | `minPaneSize`, none | bounds in pixels, wherever the pane is docked |
+| `canAutoHide` | `true` for a tool | `false` keeps a tool pinned: its caption has no pin button (below) |
 
 The dock's `minPaneSize` input (default 48) is the floor every pane keeps.
 
@@ -70,6 +71,52 @@ its pane (a canvas) never overflows the host and shows no second scrollbar. A to
 
 A consumer element marked `data-dock-drag-handle` inside a pane drags that pane (pointer) or arms move
 mode (M).
+
+## Auto-hide
+
+A tool stack docked beside the documents can be auto-hidden, as in Visual Studio (#494). The pin button in
+its caption sends the whole stack to a strip along its side of the docked area, a tab per pane. A tab slides
+its pane out over the documents; it slides back when the focus leaves it, on a press outside it, or on
+<kbd>Escape</kbd>. The slide-out's pin button, or <kbd>Shift</kbd> and a click on the tab, puts the stack back
+where it stood.
+
+- **Only a stack in an outer zone hides.** The side is decided from the layout, never measured: find the
+  lowest split above the stack that holds a document. The stack's branch of it must hold no document and be
+  its first or last child, and the side is that split's direction and the branch's place. A layout without
+  documents uses the root split. A pane with no `kind` is a document, so give your palettes `kind: 'tool'`.
+- **The layout keeps it** in `autoHidden`: a group per hidden stack, with its `side`, its `panes`, the
+  `activePane`, the anchors it stood at (`at`), and its `share` of the docked area across that side. Start a
+  pane hidden by writing a group yourself; `at: []` pins it back along its side.
+
+  ```ts
+  autoHidden: [{ side: 'right', panes: ['properties'], at: [], share: 0.22 }],
+  ```
+
+- **Pure functions**, like opening and closing:
+
+  ```ts
+  autoHideDockPane(layout, 'draw', panes);   // the stack holding Draw goes to its strip
+  pinDockPane(layout, 'draw', panes);        // and back where it stood, or along its side
+  autoHideAllDockPanes(layout, panes);       // every stack that may hide
+  isDockPaneAutoHidden(layout, 'draw');
+  ```
+
+  `showDockPane` on an auto-hidden pane slides it out and leaves it hidden; `openDockPane` and
+  `dockOpenPanes` count it as open. A pane closed from a slide-out reopens on its strip.
+- **`autoHideOutsidePress`** (`'through'` by default): a press outside an open slide-out slides it back and
+  still reaches what it landed on, so the first click in a drawing both closes the palette and starts the
+  line. `'consume'` stops that press, its mouse events and its click.
+- **The slide-out** takes the group's `share` of the docked area (a quarter by default), within the panes'
+  bounds. Its inner edge resizes it by pointer and by the arrow keys, and writes `share` back. It shows the
+  active pane only; the strip's tabs switch panes. Its title is a label, not a move handle: pin a pane to move
+  it. Overlays that a pane opens into a body host (a dropdown, a tooltip) count as inside it.
+- **Accessibility.** A strip is a `toolbar` named "Auto-hidden panes, left" with one Tab stop; the arrows
+  move along it. A tab is a disclosure button: `aria-expanded`, and `aria-controls` naming the slide-out while
+  it is open. Opening moves the focus into the slide-out, a `region` named by its pane's title; it is not a
+  dialog and traps nothing. Escape returns the focus to the tab. Its resizer is a `separator` ("Resize
+  Properties") whose value is the share in percent, from 5 to 95. The pin buttons are named for what a press
+  does ("Auto-hide Draw", "Pin Draw"), with no pressed state. Before the dock is live, the strips render with
+  their tabs disabled and no role.
 
 ## The pane slot
 
@@ -130,8 +177,11 @@ layout = showDockPane(layout, 'properties', panes);
 
 `openDockPane` leaves an open pane alone. `showDockPane` (#483) also opens a closed pane the same
 way, but when the pane is already open it makes it the active tab of its stack, and if it floats it
-raises its window above the others. A toolbar in a tray stays where it is. Focus is yours to move: the
-helper is pure, and only the app knows which control inside the pane should get it.
+raises its window above the others. An auto-hidden pane slides out and stays hidden: the result carries a
+one-time `reveal`, which the dock reads and leaves out of the layout it writes back. A toolbar in a tray
+stays where it is. Focus is yours to move: the
+helper is pure, and only the app knows which control inside the pane should get it. The one exception is the
+slide-out: the dock moves the focus into it, as it would slide back at the next focus change otherwise.
 
 Each raise writes `max + 2` into the window's `zIndex`, and a saved layout keeps that number. Once one
 passes 500 the layout renumbers every window `10 + 2 × rank`, keeping their order, so after a long
@@ -178,6 +228,10 @@ still true while the content is wider than the toolbar.
   arrows move it along its row or to the next row, F floats it, Enter finishes, Escape puts it back.
 - Splitter dividers, intersection handles and floating-window resizers take the arrow keys (Shift for
   the fine step).
+- **On a strip of auto-hidden panes:** the arrows along it (up and down on a side strip), Home and End move
+  between its tabs; Enter or Space slides the pane out and moves the focus in, and again slides it back.
+  In the slide-out, Escape slides it back to its tab, and its resizer takes the arrows (Shift for bigger
+  steps), Home and End.
 
 ## Dragging something else onto a tab
 

@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BsDockManager,
+  autoHideAllDockPanes,
   closeDockPane,
   dockGoBack,
   dockGoForward,
@@ -54,11 +55,13 @@ const CAD_PANES: DockPanesOptions = {
   drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
   draw: { title: 'Draw', kind: 'tool', size: 'auto' },
   modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+  properties: { title: 'Properties', kind: 'tool' },
   standard: { title: 'Standard', kind: 'toolbar' },
   status: { title: 'Status bar', kind: 'toolbar', closable: false },
 };
 
 // No `sizes`: the dock fits Draw to its content once, then it resizes like any other (#493).
+// Properties starts auto-hidden on the right (#494): a tab on the strip slides it out.
 const CAD_LAYOUT: DockLayoutInput = {
   root: {
     kind: 'split',
@@ -69,8 +72,16 @@ const CAD_LAYOUT: DockLayoutInput = {
     ],
   },
   floating: [{ bounds: { left: 420, top: 64 }, root: { kind: 'stack', panes: ['modify'] } }],
+  autoHidden: [{ side: 'right', panes: ['properties'], at: [], share: 0.22 }],
   toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
 };
+
+const CAD_PROPERTIES = [
+  { name: 'Layer', value: '0' },
+  { name: 'Colour', value: 'ByLayer' },
+  { name: 'Line type', value: 'Continuous' },
+  { name: 'Line weight', value: '0.25 mm' },
+];
 
 const DRAW_TOOLS = [
   { name: 'Line', glyph: '╱' },
@@ -119,7 +130,7 @@ const STALE_CAD_LAYOUT = {
   toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
 };
 
-const WINDOWS = ['draw', 'modify', 'standard'];
+const WINDOWS = ['draw', 'modify', 'properties', 'standard'];
 
 function Palette({ label, tools, vertical }: { label: string; tools: typeof DRAW_TOOLS; vertical: boolean }) {
   return (
@@ -139,6 +150,17 @@ function cadContent(pane: string, orientation: 'horizontal' | 'vertical', standa
       return <Palette label="Draw tools" tools={DRAW_TOOLS} vertical={orientation === 'vertical'} />;
     case 'modify':
       return <Palette label="Modify tools" tools={MODIFY_TOOLS} vertical={orientation === 'vertical'} />;
+    case 'properties':
+      return (
+        <dl className="cad-properties">
+          {CAD_PROPERTIES.map((property) => (
+            <Fragment key={property.name}>
+              <dt>{property.name}</dt>
+              <dd>{property.value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      );
     case 'standard':
       return standard(orientation);
     case 'status':
@@ -170,8 +192,16 @@ const TOOLS_SOURCE = `const PANES: DockPanesOptions = {
   drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
   // starts as wide (or tall) as its content; the user resizes it, and its content scrolls when it is too small
   draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+  // a tool beside the documents can auto-hide: its caption has a pin button; canAutoHide: false keeps it pinned
+  properties: { title: 'Properties', kind: 'tool' },
   standard: { title: 'Standard', kind: 'toolbar' },
 };
+
+// a tab on the right strip; its slide-out takes 22% of the docked area
+const layout = { …, autoHidden: [{ side: 'right', panes: ['properties'], at: [], share: 0.22 }] };
+
+// every palette beside the documents to its strip; pinDockPane puts one back
+const autoHideAll = () => setLayout((layout) => autoHideAllDockPanes(layout, PANES));
 
 <BsDockManager
   layout={layout}
@@ -217,13 +247,16 @@ export function DockPage() {
   const toggleWindow = (pane: string) =>
     setCadLayout((current) => (isDockPaneOpen(current, pane) ? closeDockPane(current, pane, CAD_PANES) : openDockPane(current, pane, CAD_PANES)));
   const showWindow = (pane: string) => setCadLayout((current) => showDockPane(current, pane, CAD_PANES));
+  /** Every palette beside the drawing goes to its strip (#494). */
+  const autoHideAll = () => setCadLayout((current) => autoHideAllDockPanes(current, CAD_PANES));
   const onStandardChange = (change: ButtonBarChange) =>
     setStandardGroups((groups) => (change.type === 'reset' ? STANDARD_GROUPS : applyButtonBarChange(groups, change)));
   const restoreStaleLayout = () => {
     const result = reconcileDockLayout(STALE_CAD_LAYOUT, {
       panes: Object.keys(CAD_PANES),
       paneOptions: CAD_PANES,
-      place: (pane) => (pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : 'closed'),
+      place: (pane) =>
+        pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : pane === 'properties' ? { kind: 'autoHidden', side: 'right' } : 'closed',
     });
     setCadLayout(result.layout);
     setReport({ dropped: result.dropped, added: result.added });
@@ -325,6 +358,9 @@ export function DockPage() {
             <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a palette's caption title — arm pane move mode, with the keys above.</li>
             <li>Double-click a floating toolbar's caption to put it back in its tray.</li>
             <li>The Standard toolbar is a button bar: <kbd>←</kbd> / <kbd>→</kbd> between its buttons (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray), <kbd>Home</kbd> / <kbd>End</kbd> to either end, <kbd>Enter</kbd> on More opens it.</li>
+            <li>Auto-hide: the pin button in a palette's caption sends the palette to the strip on its side. Only a palette beside the drawing has one.</li>
+            <li>On a strip: <kbd>Tab</kbd> reaches it once, <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> on a top or bottom strip) and <kbd>Home</kbd> / <kbd>End</kbd> move along its tabs, <kbd>Enter</kbd> / <kbd>Space</kbd> slides the pane out and moves the focus into it, and the same keys on that tab slide it back. <kbd>Shift</kbd> + click pins the pane.</li>
+            <li>In the slide-out: <kbd>Esc</kbd> slides it back and returns to its tab, and so does moving the focus or pressing outside it. Its pin button puts the palette back where it stood. On its inner edge, the arrow keys resize it (<kbd>Shift</kbd>: bigger steps), and <kbd>Home</kbd> / <kbd>End</kbd> go to its limits.</li>
           </ul>
         </details>
         <div className="dock-demo__windows" role="group" aria-label="Windows">
@@ -349,6 +385,7 @@ export function DockPage() {
             Customize the Standard toolbar
           </button>
           <button type="button" className="btn btn-secondary" onClick={restoreStaleLayout}>Restore a stale layout</button>
+          <button type="button" className="btn btn-secondary" onClick={autoHideAll}>Auto-hide palettes</button>
         </div>
         {report && (
           <p className="small" data-testid="reconcile-report">
@@ -370,7 +407,8 @@ export function DockPage() {
       <section>
         <h2>Show a pane, restore a stale layout</h2>
         <p>
-          <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front.
+          <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front. An auto-hidden
+          one slides out, and stays auto-hidden.
           <code> reconcileDockLayout</code> takes a layout an older version of the app saved: panes the app no longer has
           are dropped, and new ones are placed (or recorded as closed).
         </p>

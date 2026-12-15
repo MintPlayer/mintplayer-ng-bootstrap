@@ -99,11 +99,28 @@ export type DockPaneAnchor =
   /** A floating window at these bounds. */
   | { kind: 'floating'; bounds: DockFloatingPaneBounds }
   /** A toolbar's tray slot. */
-  | ({ kind: 'tray' } & DockTraySlot);
+  | ({ kind: 'tray' } & DockTraySlot)
+  /** Auto-hidden on this side (#494 D5): with the group holding `with` if it is still there, else a group of its own. */
+  | { kind: 'autoHidden'; side: DockTraySide; with?: string };
 
 export interface DockClosedPane {
   pane: string;
   at: DockPaneAnchor[];
+}
+
+/**
+ * A tool stack auto-hidden along one side of the docked area (#494 D1, D2): a tab per pane on that side's strip,
+ * and a slide-out over the docked area while one is opened. The whole stack hides and pins together.
+ */
+export interface DockAutoHiddenGroup {
+  side: DockTraySide;
+  /** The stack's panes, in tab order. */
+  panes: string[];
+  activePane?: string;
+  /** Where the stack stood, best first. Pinning puts it back at the first that holds, else along `side`. */
+  at: DockPaneAnchor[];
+  /** The slide-out's extent across its side, as a share of the docked area (0 to 1). */
+  share?: number;
 }
 
 export interface DockLayout {
@@ -111,6 +128,13 @@ export interface DockLayout {
   floating?: DockFloatingStackLayout[];
   toolbars?: DockToolbarTrays;
   closed?: DockClosedPane[];
+  /** Tool stacks auto-hidden along the docked area's sides (#494), in the order they were hidden. */
+  autoHidden?: DockAutoHiddenGroup[];
+  /**
+   * An auto-hidden pane to slide out once (#494 D14): `showDockPane` writes it. The dock consumes it and never
+   * writes it back, so a layout that is stored and read again opens nothing.
+   */
+  reveal?: string;
 }
 
 export interface DockLayoutSnapshot {
@@ -120,6 +144,10 @@ export interface DockLayoutSnapshot {
   toolbars?: DockToolbarTrays;
   /** Where each closed pane stood. Absent when nothing is remembered. */
   closed?: DockClosedPane[];
+  /** The auto-hidden tool stacks. Absent when none is hidden. */
+  autoHidden?: DockAutoHiddenGroup[];
+  /** An auto-hidden pane to slide out once; see `DockLayout.reveal`. Normalizing drops it. */
+  reveal?: string;
 }
 
 /** How a pane looks and behaves (#474 D6). */
@@ -156,6 +184,11 @@ export interface DockPaneOptions {
   minHeight?: number;
   /** The tallest it may be made, in px. */
   maxHeight?: number;
+  /**
+   * `false`: the pane is always pinned, and a stack holding it has no auto-hide button (#494 D15). Only a tool pane
+   * auto-hides, so it defaults to `true` for `kind: 'tool'` and means nothing for the other kinds.
+   */
+  canAutoHide?: boolean;
 }
 
 /** The `panes` input. */

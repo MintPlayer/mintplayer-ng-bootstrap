@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { html } from 'lit';
-import { dockGoBack, dockGoForward } from './index';
+import { dockGoBack, dockGoForward, showDockPane } from './index';
 import type { MpDockManager } from './generated';
 import type {
   DockLayout,
@@ -685,5 +685,204 @@ describe('a drag held over a tab (#485)', () => {
     hold('search');
     await settle();
     expect(activated).toEqual([]);
+  });
+});
+
+describe('auto-hide (#494)', () => {
+  /** Draw and Modify in a column left of the editor: an outer zone, so the column hides to the left. */
+  const PINNED: DockLayout = {
+    root: {
+      kind: 'split',
+      direction: 'horizontal',
+      sizes: [1, 3],
+      children: [
+        { kind: 'stack', panes: ['draw', 'modify'], activePane: 'draw' },
+        { kind: 'stack', panes: ['editor'] },
+      ],
+    },
+  };
+  const HIDDEN: DockLayout = {
+    root: { kind: 'stack', panes: ['editor'] },
+    autoHidden: [{ side: 'left', panes: ['draw', 'modify'], activePane: 'draw', at: [] }],
+  };
+  const stripTab = (pane: string) => dock.querySelector<HTMLButtonElement>(`.dock-strip__tab[data-pane="${pane}"]`)!;
+  const slideOut = () => dock.querySelector<HTMLElement>('.dock-slideout');
+  const announced = () => dock.querySelector('[role="status"]')!.textContent ?? '';
+  const layout = () => dock.layout as DockLayoutSnapshot;
+  const press = (el: Element, init: PointerEventInit = {}) =>
+    el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true, cancelable: true, composed: true, ...init }));
+  async function open(pane: string): Promise<void> {
+    stripTab(pane).click();
+    await settle();
+  }
+
+  it('hides the whole stack to its side from the caption, announces it, and writes the layout back', async () => {
+    await mount(structuredClone(PINNED));
+    const pin = dock.querySelector<HTMLButtonElement>('.dock-caption__pin[data-pane="draw"]')!;
+    expect(pin.getAttribute('aria-label')).toBe('Auto-hide Draw');
+    pin.focus();
+    pin.click();
+    await settle();
+    expect(layout().autoHidden).toEqual([expect.objectContaining({ side: 'left', panes: ['draw', 'modify'] })]);
+    expect(dock.querySelector('.dock-stack[data-path] .dock-caption__title[data-pane="draw"]')).toBeNull();
+    expect(dock.querySelector('.dock-strip--left')!.getAttribute('role')).toBe('toolbar');
+    expect([...dock.querySelectorAll('.dock-strip__tab')].map((el) => el.textContent?.trim())).toEqual(['Draw', 'Modify']);
+    expect(announced()).toMatch(/Draw auto-hidden, left/);
+    // Focus followed the stack to its strip.
+    expect(document.activeElement).toBe(stripTab('draw'));
+  });
+
+  it('slides a pane out with its content, moves focus in, and slides it back on the same tab', async () => {
+    await mount(structuredClone(HIDDEN));
+    const activated = record<DockPaneActivatedEventDetail>('paneactivated');
+    await open('modify');
+    expect(slideOut()).not.toBeNull();
+    expect(slideOut()!.contains(content('modify'))).toBe(true);
+    expect(document.activeElement).toBe(slideOut());
+    expect(stripTab('modify').getAttribute('aria-expanded')).toBe('true');
+    expect(stripTab('modify').getAttribute('aria-controls')).toBe(slideOut()!.id);
+    expect(layout().autoHidden![0].activePane).toBe('modify');
+    expect(activated.map((d) => d.pane)).toEqual(['modify']);
+    await open('modify');
+    expect(slideOut()).toBeNull();
+    expect(stripTab('modify').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('slides back on Escape and puts focus on its strip tab, after the content had its chance', async () => {
+    await mount(structuredClone(HIDDEN));
+    await open('draw');
+    content('draw').focus();
+    const handled = (event: Event) => event.preventDefault();
+    content('draw').addEventListener('keydown', handled, { once: true });
+    key(content('draw'), 'Escape');
+    await settle();
+    expect(slideOut()).not.toBeNull();
+    key(content('draw'), 'Escape');
+    await settle();
+    expect(slideOut()).toBeNull();
+    expect(document.activeElement).toBe(stripTab('draw'));
+  });
+
+  it('slides back when focus leaves for the page, and stays for an overlay its content opened', async () => {
+    await mount(structuredClone(HIDDEN));
+    const overlay = document.body.appendChild(document.createElement('div'));
+    overlay.setAttribute('data-mp-overlay', 'x');
+    const inOverlay = overlay.appendChild(document.createElement('input'));
+    const outside = document.body.appendChild(document.createElement('input'));
+    await open('draw');
+    content('draw').focus();
+    inOverlay.focus();
+    await settle();
+    expect(slideOut()).not.toBeNull();
+    // From the overlay straight to the page: the focus is outside the dock already, and still it slides back.
+    outside.focus();
+    await settle();
+    expect(slideOut()).toBeNull();
+    expect(document.activeElement).toBe(outside);
+    // And from the slide-out itself.
+    await open('draw');
+    content('draw').focus();
+    outside.focus();
+    await settle();
+    expect(slideOut()).toBeNull();
+    overlay.remove();
+    outside.remove();
+  });
+
+  it('slides back on a press outside, which reaches its target; with consume it is stopped there', async () => {
+    await mount(structuredClone(HIDDEN));
+    const outside = document.body.appendChild(document.createElement('button'));
+    const reached: string[] = [];
+    outside.addEventListener('pointerdown', () => reached.push('pointerdown'));
+    outside.addEventListener('click', () => reached.push('click'));
+    await open('draw');
+    press(content('draw'));
+    await settle();
+    expect(slideOut()).not.toBeNull();
+    press(outside);
+    outside.click();
+    await settle();
+    expect(slideOut()).toBeNull();
+    expect(reached).toEqual(['pointerdown', 'click']);
+
+    reached.length = 0;
+    dock.autoHideOutsidePress = 'consume';
+    await open('draw');
+    press(outside);
+    outside.click();
+    await settle();
+    expect(slideOut()).toBeNull();
+    expect(reached).toEqual([]);
+    // Only that one press: the next one goes through.
+    press(outside);
+    outside.click();
+    expect(reached).toEqual(['pointerdown', 'click']);
+  });
+
+  it('pins from the slide-out, back where the stack stood, with focus on its caption', async () => {
+    await mount(structuredClone(PINNED));
+    dock.querySelector<HTMLButtonElement>('.dock-caption__pin[data-pane="draw"]')!.click();
+    await settle();
+    await open('draw');
+    dock.querySelector<HTMLButtonElement>('.dock-slideout__pin')!.click();
+    await settle();
+    expect(layout().autoHidden).toBeUndefined();
+    const root = layout().root as DockSplitNode;
+    expect(root.children.map((child) => (child.kind === 'stack' ? child.panes : []))).toEqual([['draw', 'modify'], ['editor']]);
+    expect(slideOut()).toBeNull();
+    expect(document.activeElement).toBe(dock.querySelector('.dock-caption__title[data-pane="draw"]'));
+    expect(announced()).toMatch(/Draw pinned/);
+  });
+
+  it('pins with Shift and a click on the strip tab', async () => {
+    await mount(structuredClone(HIDDEN));
+    stripTab('draw').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    await settle();
+    expect(layout().autoHidden).toBeUndefined();
+    expect(dock.querySelector('.dock-caption__title[data-pane="draw"]')).not.toBeNull();
+  });
+
+  it('closes the pane from the slide-out; the rest of the group stays on its strip', async () => {
+    await mount(structuredClone(HIDDEN));
+    const closed = record<DockPanesClosedEventDetail>('panesclosed');
+    await open('draw');
+    dock.querySelector<HTMLButtonElement>('.dock-slideout__close')!.click();
+    await settle();
+    expect(closed).toEqual([{ panes: ['draw'] }]);
+    expect(slideOut()).toBeNull();
+    expect(layout().autoHidden).toEqual([expect.objectContaining({ panes: ['modify'] })]);
+    expect(document.activeElement).toBe(stripTab('modify'));
+  });
+
+  it('moves along the strip with the arrow keys; the focused tab is its Tab stop', async () => {
+    await mount(structuredClone(HIDDEN));
+    stripTab('draw').focus();
+    key(stripTab('draw'), 'ArrowDown');
+    await settle();
+    expect(document.activeElement).toBe(stripTab('modify'));
+    expect([stripTab('draw'), stripTab('modify')].map((el) => el.tabIndex)).toEqual([-1, 0]);
+  });
+
+  it('resizes from the keyboard, and keeps the share in the layout', async () => {
+    await mount(structuredClone(HIDDEN));
+    await open('draw');
+    const resizer = dock.querySelector<HTMLElement>('.dock-slideout__resizer')!;
+    expect(resizer.getAttribute('aria-valuenow')).toBe('25');
+    key(resizer, 'ArrowRight');
+    await settle();
+    expect(layout().autoHidden![0].share).toBeCloseTo(0.27);
+    expect(dock.querySelector('.dock-slideout__resizer')!.getAttribute('aria-valuenow')).toBe('27');
+    key(dock.querySelector('.dock-slideout__resizer')!, 'ArrowLeft');
+    await settle();
+    expect(layout().autoHidden![0].share).toBeCloseTo(0.25);
+  });
+
+  it('slides a pane out when the app shows it, and leaves it hidden; the model gets no reveal back', async () => {
+    await mount(structuredClone(HIDDEN));
+    dock.layout = showDockPane(dock.layout as DockLayoutSnapshot, 'modify', PANES);
+    await settle();
+    expect(slideOut()?.dataset['pane']).toBe('modify');
+    expect(layout().reveal).toBeUndefined();
+    expect(layout().autoHidden![0].panes).toEqual(['draw', 'modify']);
   });
 });

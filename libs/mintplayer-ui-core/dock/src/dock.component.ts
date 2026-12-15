@@ -14,7 +14,8 @@ export default {
       core: 'dockCore',
       doc: [
         'A docking layout (#437, #474): panes in tabbed stacks, split side by side, torn off into floating',
-        'windows and docked along the outer edges; toolbars in trays along the four edges. By pointer, touch',
+        'windows and docked along the outer edges; toolbars in trays along the four edges; tool stacks auto-hidden',
+        'on strips around the docked area (#494). By pointer, touch',
         'long-press or the keyboard (M on a tab, a caption or a toolbar thumb). `layout` is two-way; `panes`',
         'gives each pane its title, kind and options; the `pane` slot renders each pane by name. Strings come',
         'from `labels`.',
@@ -27,6 +28,11 @@ export default {
           minPaneSize: { default: '48', kind: 'number' },
           debugLayoutIntegrity: { default: 'false', kind: 'boolean' },
           labels: { default: 'null', kind: false },
+          autoHideOutsidePress: {
+            default: "'through'",
+            kind: 'string',
+            doc: 'A press outside an open slide-out closes it (#494 D11): `through` lets the press reach what it landed on, `consume` stops it there.',
+          },
         },
       },
       outputs: {

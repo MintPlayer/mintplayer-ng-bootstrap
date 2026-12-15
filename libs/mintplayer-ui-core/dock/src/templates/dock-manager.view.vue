@@ -1,10 +1,12 @@
 <script setup lang="ts">
 // The dock manager's markup, compiled into the Angular, React, Vue and Lit
 // fronts (PRD #437 D10). `view` comes from connectDock(). The root is a grid:
-// the four toolbar trays around the docked area (#474 D10). The docked tree
-// and every floating window render through the DockNode partial; each pane's
-// content is teleported into the host element the core made for it, and the
-// core seats that host in the panel (or toolbar) showing the pane.
+// the four toolbar trays around the docked area (#474 D10). The docked area is
+// a grid too: the tree, the strips of auto-hidden panes around it, and the
+// open slide-out over it (#494 D6, D7). The docked tree and every floating
+// window render through the DockNode partial; each pane's content is
+// teleported into the host element the core made for it, and the core seats
+// that host in the panel (or toolbar, or slide-out) showing the pane.
 import type { DockView } from '@mintplayer/ui-core/dock';
 import DockNode from './dock-node.view.vue';
 import DockTray from './dock-tray.view.vue';
@@ -31,7 +33,26 @@ defineSlots<{
   <div mp-host ref="root" v-bind="view.root">
     <DockTray v-for="t in view.traysBefore" :key="t.key" :tray="t" />
     <div v-bind="view.docked">
+      <div v-for="s in view.stripsBefore" :key="s.key" v-bind="s.bag">
+        <div v-for="g in s.groups" :key="g.key" v-bind="g.bag">
+          <button v-for="t in g.tabs" :key="t.key" v-bind="t.bag">{{ t.title }}</button>
+        </div>
+      </div>
       <DockNode v-if="view.dockedNode" :node="view.dockedNode" />
+      <div v-for="s in view.stripsAfter" :key="s.key" v-bind="s.bag">
+        <div v-for="g in s.groups" :key="g.key" v-bind="g.bag">
+          <button v-for="t in g.tabs" :key="t.key" v-bind="t.bag">{{ t.title }}</button>
+        </div>
+      </div>
+      <div v-if="view.slideOut" v-bind="view.slideOut.bag" :style="view.slideOut.style">
+        <div v-bind="view.slideOut.caption">
+          <div v-bind="view.slideOut.title">{{ view.slideOut.titleText }}</div>
+          <button v-bind="view.slideOut.pin"></button>
+          <button v-if="view.slideOut.close" v-bind="view.slideOut.close">×</button>
+        </div>
+        <div v-bind="view.slideOut.body"></div>
+        <div v-bind="view.slideOut.resizer"></div>
+      </div>
     </div>
     <DockTray v-for="t in view.traysAfter" :key="t.key" :tray="t" />
     <div v-bind="view.floatingLayer">

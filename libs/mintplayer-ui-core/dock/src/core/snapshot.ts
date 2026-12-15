@@ -1,4 +1,5 @@
 import type {
+  DockAutoHiddenGroup,
   DockClosedPane,
   DockFloatingPaneBounds,
   DockFloatingStackLayout,
@@ -7,6 +8,7 @@ import type {
   DockLayoutSnapshot,
   DockPanesOptions,
   DockToolbarTrays,
+  DockTraySide,
 } from '../dock-layout';
 import { floatingZIndex } from './geometry';
 import { cloneLayoutNode, collectPaneNames, findFirstPaneName, forEachStack, normalizeFloatingLayout, normalizeLayoutNode } from './layout-tree';
@@ -50,6 +52,26 @@ function sanitizeClosed(closed: unknown): DockClosedPane[] | undefined {
   return entries.length > 0 ? json(entries) : undefined;
 }
 
+const isSide = (side: unknown): side is DockTraySide => (DOCK_TRAY_SIDES as readonly unknown[]).includes(side);
+
+/** Groups with a side and string panes only (#494 D1); `at` an array, `share` a fraction. */
+function sanitizeAutoHidden(groups: unknown): DockAutoHiddenGroup[] | undefined {
+  if (!Array.isArray(groups)) return undefined;
+  const result = groups
+    .filter((group): group is DockAutoHiddenGroup => !!group && isSide((group as DockAutoHiddenGroup).side) && Array.isArray((group as DockAutoHiddenGroup).panes))
+    .map((group) => {
+      const next: DockAutoHiddenGroup = {
+        side: group.side,
+        panes: group.panes.filter((pane): pane is string => typeof pane === 'string'),
+        at: Array.isArray(group.at) ? json(group.at) : [],
+      };
+      if (typeof group.activePane === 'string') next.activePane = group.activePane;
+      if (typeof group.share === 'number' && Number.isFinite(group.share) && group.share > 0 && group.share < 1) next.share = group.share;
+      return next;
+    });
+  return result.length > 0 ? result : undefined;
+}
+
 /** Any accepted layout shape as a snapshot (a bare node is the docked root). A legacy `titles` key is dropped (#474 D5). */
 export function toDockSnapshot(value: DockLayoutLike): DockLayoutSnapshot {
   if (!value) return { root: null, floating: [] };
@@ -63,6 +85,9 @@ export function toDockSnapshot(value: DockLayoutLike): DockLayoutSnapshot {
   if (toolbars) result.toolbars = toolbars;
   const closed = sanitizeClosed(layout.closed);
   if (closed) result.closed = closed;
+  const autoHidden = sanitizeAutoHidden(layout.autoHidden);
+  if (autoHidden) result.autoHidden = autoHidden;
+  if (typeof layout.reveal === 'string') result.reveal = layout.reveal;
   return result;
 }
 
@@ -74,6 +99,8 @@ export function cloneDockSnapshot(snapshot: DockLayoutSnapshot): DockLayoutSnaps
   };
   if (snapshot.toolbars) result.toolbars = json(snapshot.toolbars);
   if (snapshot.closed) result.closed = json(snapshot.closed);
+  if (snapshot.autoHidden) result.autoHidden = json(snapshot.autoHidden);
+  if (snapshot.reveal !== undefined) result.reveal = snapshot.reveal;
   return result;
 }
 
@@ -138,7 +165,9 @@ export function compactFloatingZIndex(windows: readonly DockFloatingStackLayout[
  *   toolbar window, known only with `panes`, has no floor and no height);
  * - trays without empty rows or duplicates, and without a pane the tree holds;
  * - `closed` keeping one entry per pane that is not open (#474 D15);
- * - the windows' `zIndex` compacted once one passes `FLOATING_Z_CEILING` (#483).
+ * - the windows' `zIndex` compacted once one passes `FLOATING_Z_CEILING` (#483);
+ * - auto-hidden groups without a pane open elsewhere, a duplicate or an empty group (#494 D1), and no `reveal`,
+ *   which the dock consumes from the layout it is given and never writes back.
  *
  * It mutates the snapshot's trees: hand it a copy.
  */
@@ -155,6 +184,10 @@ export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: Dock
       });
     strip(snapshot.root);
     floating.filter((window) => !isToolbarWindow(window, panes)).forEach((window) => strip(window.root));
+    (snapshot.autoHidden ?? []).forEach((group) => {
+      strays.push(...group.panes.filter(isToolbar));
+      group.panes = group.panes.filter((pane) => !isToolbar(pane));
+    });
     const misplaced = trayPanes(toolbars).filter((pane) => !isToolbar(pane));
     toolbars = misplaced.reduce<DockToolbarTrays | undefined>((trays, pane) => removeFromTrays(trays, pane), toolbars);
     toolbars = strays.reduce<DockToolbarTrays | undefined>(
@@ -186,7 +219,8 @@ export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: Dock
     if (rows) unplaced[side] = rows.map((row) => ({ panes: row.panes.filter((pane) => !placed.has(pane)) }));
   });
   const trays = cleanTrays(unplaced);
-  const open = new Set([...placed, ...trayPanes(trays)]);
+  const autoHidden = normalizeAutoHidden(snapshot.autoHidden, new Set([...placed, ...trayPanes(trays)]));
+  const open = new Set([...placed, ...trayPanes(trays), ...autoHidden.flatMap((group) => group.panes)]);
   const latest = new Map<string, DockClosedPane>();
   (snapshot.closed ?? []).filter((entry) => !open.has(entry.pane)).forEach((entry) => {
     latest.delete(entry.pane);
@@ -195,14 +229,35 @@ export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: Dock
   const result: DockLayoutSnapshot = { root, floating: compactFloatingZIndex(windows) };
   if (trays) result.toolbars = trays;
   if (latest.size > 0) result.closed = [...latest.values()];
+  if (autoHidden.length > 0) result.autoHidden = autoHidden;
   return result;
 }
 
-/** Every pane the layout places: docked, floating, then in the trays. */
+/**
+ * The auto-hidden groups in canonical form (#494 D1): a pane open anywhere else stays there and leaves its group,
+ * a pane in two groups keeps the first, an empty group is dropped, and `activePane` names a pane the group holds.
+ */
+function normalizeAutoHidden(groups: readonly DockAutoHiddenGroup[] | undefined, elsewhere: ReadonlySet<string>): DockAutoHiddenGroup[] {
+  const seen = new Set(elsewhere);
+  return (groups ?? [])
+    .map((group) => {
+      const panes = group.panes.filter((pane) => !seen.has(pane) && !!seen.add(pane));
+      const next: DockAutoHiddenGroup = { ...group, panes };
+      if (!next.activePane || !panes.includes(next.activePane)) {
+        if (panes.length > 0) next.activePane = panes[0];
+        else delete next.activePane;
+      }
+      return next;
+    })
+    .filter((group) => group.panes.length > 0);
+}
+
+/** Every pane the layout places: docked, floating, in the trays, then auto-hidden. */
 export function dockPaneNames(snapshot: DockLayoutSnapshot): string[] {
   return [
     ...collectPaneNames(snapshot.root),
     ...snapshot.floating.flatMap((window) => collectPaneNames(window.root)),
     ...trayPanes(snapshot.toolbars),
+    ...(snapshot.autoHidden ?? []).flatMap((group) => group.panes),
   ];
 }

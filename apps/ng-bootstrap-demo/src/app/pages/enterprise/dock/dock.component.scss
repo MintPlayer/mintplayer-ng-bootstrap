@@ -113,6 +113,26 @@
   outline-offset: 1px;
 }
 
+// The Properties palette: names and values in two columns.
+.cad-properties {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  // the pane is taller than the list: keep the rows at the top instead of spreading them
+  align-content: start;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.cad-properties dt {
+  font-weight: 500;
+}
+
+.cad-properties dd {
+  margin: 0;
+}
+
 .cad-status {
   padding: 0.125rem 0.5rem;
   font-size: 0.875rem;

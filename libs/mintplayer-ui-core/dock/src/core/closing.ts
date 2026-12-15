@@ -55,6 +55,12 @@ const mates = (stack: DockStackNode | null, pane: string): DockPaneAnchor[] =>
 export function dockPaneAnchors(snapshot: DockLayoutSnapshot, pane: string): DockPaneAnchor[] {
   const slot = findInTrays(snapshot.toolbars, pane);
   if (slot) return [{ kind: 'tray', ...slot }];
+  // Auto-hidden (#494 D5): back on its strip, in its group if that is still there.
+  const group = snapshot.autoHidden?.find((g) => g.panes.includes(pane));
+  if (group) {
+    const mate = group.panes.find((p) => p !== pane);
+    return [{ kind: 'autoHidden', side: group.side, ...(mate === undefined ? {} : { with: mate }) }];
+  }
   const window = snapshot.floating.find((w) => collectPaneNames(w.root).includes(pane));
   if (window) return [...mates(findStackContainingPane(window.root, pane), pane), { kind: 'floating', bounds: { ...window.bounds } }];
   const stack = findStackContainingPane(snapshot.root, pane);
@@ -84,6 +90,10 @@ function removePane(snapshot: DockLayoutSnapshot, pane: string): void {
     });
   strip(snapshot.root);
   snapshot.floating.forEach((window) => strip(window.root));
+  // An emptied group is dropped when the snapshot is normalized.
+  snapshot.autoHidden?.forEach((group) => {
+    group.panes = group.panes.filter((p) => p !== pane);
+  });
 }
 
 /**
@@ -139,6 +149,17 @@ function placeAt(snapshot: DockLayoutSnapshot, pane: string, anchor: DockPaneAnc
       if (!toolbar) return false;
       snapshot.toolbars = insertIntoTrays(snapshot.toolbars, pane, { side: anchor.side, row: anchor.row, index: anchor.index });
       return true;
+    case 'autoHidden': {
+      if (toolbar) return false;
+      const group = anchor.with === undefined ? undefined : snapshot.autoHidden?.find((g) => g.panes.includes(anchor.with as string));
+      if (group) {
+        group.panes.push(pane);
+        group.activePane = pane;
+      } else {
+        snapshot.autoHidden = [...(snapshot.autoHidden ?? []), { side: anchor.side, panes: [pane], activePane: pane, at: [] }];
+      }
+      return true;
+    }
   }
 }
 
@@ -175,8 +196,9 @@ function raise(snapshot: DockLayoutSnapshot, index: number): void {
 /**
  * Show `pane` (#483 D8): a closed pane opens as `openDockPane` opens it (at `where`, or where it last
  * stood). An open one becomes the active pane of its stack, and its floating window, if it has one,
- * comes to the top. A toolbar in a tray stays as it is. Pure, like the rest: nothing is focused; the
- * consumer writes the result back into `layout` and focuses its own content.
+ * comes to the top. An auto-hidden one stays auto-hidden and slides out (#494 D14): the result carries
+ * `reveal`, which the dock consumes once. A toolbar in a tray stays as it is. Pure, like the rest:
+ * nothing is focused; the consumer writes the result back into `layout` and focuses its own content.
  */
 export function showDockPane(
   layout: DockLayoutLike,
@@ -186,6 +208,11 @@ export function showDockPane(
 ): DockLayoutSnapshot {
   const snapshot = intake(layout, panes);
   if (!dockPaneNames(snapshot).includes(pane)) return openDockPane(snapshot, pane, panes, where);
+  const group = snapshot.autoHidden?.find((g) => g.panes.includes(pane));
+  if (group) {
+    group.activePane = pane;
+    return { ...normalizeDockSnapshot(snapshot, panes), reveal: pane };
+  }
   const index = snapshot.floating.findIndex((window) => collectPaneNames(window.root).includes(pane));
   const window = index >= 0 ? snapshot.floating[index] : null;
   const stack = findStackContainingPane(window ? window.root : snapshot.root, pane);
