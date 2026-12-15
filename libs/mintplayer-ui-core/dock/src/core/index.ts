@@ -1,3 +1,4 @@
+export * from './auto-hide';
 export * from './closing';
 export * from './constraints';
 export * from './geometry';
