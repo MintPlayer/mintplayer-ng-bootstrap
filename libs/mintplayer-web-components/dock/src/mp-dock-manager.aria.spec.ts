@@ -256,3 +256,78 @@ describe('toolbars in trays (#474 D10, D11)', () => {
     expect(announcement()).toBe('Pane Modify docked along the left edge.');
   });
 });
+
+describe('auto-hide (#494 §5.4)', () => {
+  const pinOf = (pane: string) => dock.querySelector<HTMLButtonElement>(`.dock-caption__pin[data-pane="${pane}"]`);
+  const stripTab = (pane: string) => dock.querySelector<HTMLButtonElement>(`.dock-strip__tab[data-pane="${pane}"]`)!;
+
+  it('names each pin button for what a press does, with no pressed state; a document has none', async () => {
+    await mount();
+    expect(pinOf('draw')!.getAttribute('aria-label')).toBe('Auto-hide Draw');
+    expect(pinOf('modify')!.getAttribute('aria-label')).toBe('Auto-hide Modify');
+    expect(pinOf('draw')!.hasAttribute('aria-pressed')).toBe(false);
+    expect(stackOf('drawing').querySelector('.dock-caption__pin')).toBeNull();
+  });
+
+  it('renders a strip as a named toolbar of disclosure buttons, in reading order around the tree', async () => {
+    await mount();
+    pinOf('draw')!.click();
+    await settle();
+    pinOf('modify')!.click();
+    await settle();
+    expect(announcement()).toBe('Modify auto-hidden, right.');
+    const strips = [...dock.querySelectorAll<HTMLElement>('.dock-strip')];
+    expect(strips.map((strip) => [strip.getAttribute('role'), strip.getAttribute('aria-label'), strip.getAttribute('aria-orientation')])).toEqual([
+      ['toolbar', 'Auto-hidden panes, left', 'vertical'],
+      ['toolbar', 'Auto-hidden panes, right', 'vertical'],
+    ]);
+    // The left strip comes before the tree in the tab order, the right one after it.
+    const order = [...dock.querySelectorAll('.dock-strip, .dock-stack[data-active-pane="drawing"]')].map((el) => el.className.split(' ')[0]);
+    expect(order).toEqual(['dock-strip', 'dock-stack', 'dock-strip']);
+    const tabs = [...dock.querySelectorAll<HTMLButtonElement>('.dock-strip__tab')];
+    expect(tabs.map((tab) => [tab.tagName, tab.textContent!.trim(), tab.getAttribute('aria-expanded'), tab.hasAttribute('aria-controls')])).toEqual([
+      ['BUTTON', 'Draw', 'false', false],
+      ['BUTTON', 'Modify', 'false', false],
+      ['BUTTON', 'Organise', 'false', false],
+    ]);
+    // One Tab stop per strip.
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, 0, -1]);
+  });
+
+  it('opens a slide-out that is a region named by its title, controlled by the expanded tab', async () => {
+    await mount();
+    pinOf('modify')!.click();
+    await settle();
+    stripTab('organise').click();
+    await settle();
+    const slideOut = dock.querySelector<HTMLElement>('.dock-slideout')!;
+    expect(slideOut.getAttribute('role')).toBe('region');
+    expect(document.getElementById(slideOut.getAttribute('aria-labelledby')!)!.textContent!.trim()).toBe('Organise');
+    expect(stripTab('organise').getAttribute('aria-expanded')).toBe('true');
+    expect(stripTab('organise').getAttribute('aria-controls')).toBe(slideOut.id);
+    expect(stripTab('modify').getAttribute('aria-expanded')).toBe('false');
+    expect([stripTab('modify').tabIndex, stripTab('organise').tabIndex]).toEqual([-1, 0]);
+    expect(slideOut.querySelector('.dock-slideout__pin')!.getAttribute('aria-label')).toBe('Pin Organise');
+    expect(slideOut.querySelector('.dock-slideout__close')!.getAttribute('aria-label')).toBe('Close Organise');
+    const resizer = slideOut.querySelector<HTMLElement>('.dock-slideout__resizer')!;
+    expect([resizer.getAttribute('role'), resizer.getAttribute('aria-label'), resizer.getAttribute('aria-orientation'), resizer.tabIndex]).toEqual([
+      'separator',
+      'Resize Organise',
+      'vertical',
+      0,
+    ]);
+    // Not a dialog: nothing is modal, and the page around it stays in the tree.
+    expect(slideOut.hasAttribute('aria-modal')).toBe(false);
+  });
+
+  it('announces a pin', async () => {
+    await mount();
+    pinOf('draw')!.click();
+    await settle();
+    stripTab('draw').click();
+    await settle();
+    dock.querySelector<HTMLButtonElement>('.dock-slideout__pin')!.click();
+    await settle();
+    expect(announcement()).toBe('Draw pinned.');
+  });
+});

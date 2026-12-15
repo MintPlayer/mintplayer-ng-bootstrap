@@ -26,7 +26,6 @@ import {
   collectCornerSnapTargets,
   collectPaneNames,
   countPanesInTree,
-  dockAutoHiddenGroup,
   dockFitPanes,
   dockFrontPanes,
   dockNodeAtEdge,
@@ -645,6 +644,8 @@ function attachDock(api: Api): () => void {
   /* ----- auto-hide (#494): the strips and the slide-out ----- */
 
   const openPane = () => api.state().visual.autoHideOpen;
+  /** The working layout's own group holding `pane`, to change in place (`dockAutoHiddenGroup` reads a sanitized copy). */
+  const groupOf = (pane: string) => work.autoHidden?.find((group) => group.panes.includes(pane)) ?? null;
   const slideOutEl = () => ownAll('.dock-slideout')[0] ?? null;
   const stripTabOf = (pane: string) => ownAll('.dock-strip__tab[data-pane]').find((tab) => tab.dataset['pane'] === pane) ?? null;
   /** The next render's slide-out takes the focus (#494 D10). */
@@ -652,7 +653,7 @@ function attachDock(api: Api): () => void {
 
   /** Slide `pane` out, in front of its group (D9: the one open before slides back). */
   const openSlideOut = (pane: string, focusIn = true) => {
-    const group = dockAutoHiddenGroup(work, pane);
+    const group = groupOf(pane);
     if (!group) return;
     if (group.activePane !== pane) {
       group.activePane = pane;
@@ -706,7 +707,7 @@ function attachDock(api: Api): () => void {
     const before = JSON.stringify(work);
     work = autoHideDockPane(work, pane, paneOptions());
     if (JSON.stringify(work) === before) return;
-    const group = dockAutoHiddenGroup(work, pane);
+    const group = groupOf(pane);
     if (group && doc.activeElement && root.contains(doc.activeElement)) focusKey = { cls: 'dock-strip__tab', pane: group.panes[0] };
     commit();
     if (group) announce(dockLabel(labels().autoHidden, { title: title(pane), side: dockSideLabel(labels(), group.side) }));
@@ -714,7 +715,7 @@ function attachDock(api: Api): () => void {
 
   /** Pin the group holding `pane` back (D4). Focus inside the slide-out follows the pane to its caption. */
   const pinPane = (pane: string) => {
-    const group = dockAutoHiddenGroup(work, pane);
+    const group = groupOf(pane);
     if (!group) return;
     const front = group.activePane ?? group.panes[0];
     const slideOut = slideOutEl();
@@ -798,7 +799,7 @@ function attachDock(api: Api): () => void {
     return clampShare(along[side]);
   };
   const commitShare = (pane: string, share: number) => {
-    const group = dockAutoHiddenGroup(work, pane);
+    const group = groupOf(pane);
     if (!group) return;
     group.share = share;
     commit();
@@ -865,7 +866,7 @@ function attachDock(api: Api): () => void {
   const onSlideOutResizeKey = (event: KeyboardEvent, resizer: HTMLElement) => {
     const pane = openPane();
     const side = resizer.dataset['side'] as DockTraySide | undefined;
-    const group = pane === null ? null : dockAutoHiddenGroup(work, pane);
+    const group = pane === null ? null : groupOf(pane);
     if (pane === null || !side || !group) return;
     const grow: Record<DockTraySide, string> = { left: 'ArrowRight', right: 'ArrowLeft', top: 'ArrowDown', bottom: 'ArrowUp' };
     const shrink: Record<DockTraySide, string> = { left: 'ArrowLeft', right: 'ArrowRight', top: 'ArrowUp', bottom: 'ArrowDown' };
@@ -1543,7 +1544,7 @@ function attachDock(api: Api): () => void {
     const open = new Set(dockPaneNames(work));
     const front = new Set(dockFrontPanes(work, paneOptions()));
     const mates = stackNodeOf(names[0])?.panes ?? [];
-    const hiddenMates = dockAutoHiddenGroup(work, names[0])?.panes ?? [];
+    const hiddenMates = groupOf(names[0])?.panes ?? [];
     work = closeDockPanes(work, names, paneOptions());
     const still = new Set(dockPaneNames(work));
     const closed = [...new Set(names)].filter((pane) => open.has(pane) && !still.has(pane));
