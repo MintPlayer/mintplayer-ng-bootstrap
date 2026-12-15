@@ -3,7 +3,8 @@
 Issue: [#498](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/498) · Plan:
 [dock-late-layout-fit-498-plan.md](./dock-late-layout-fit-498-plan.md) · Spikes: `docs/prd/spikes/issue-498/` ·
 Status: **Draft, 2026-12-15.** Investigated by three read-only investigators (core timing, front render timing,
-tests and repro). D1–D3 and D5 are proposed from what they found; D4 waits for S4. Spikes S1–S5 settle the rest.
+tests and repro). D1–D3 and D5 are proposed from what they found; D4 waits for S4. Spikes S1–S5 settle the rest,
+the two open questions included (§9: the owner left them to the spikes).
 
 ## 1. The problem
 
@@ -169,9 +170,17 @@ Tests first, as in #492 and #493: written before the fix and recorded red by one
 - `CHANGELOG.md` [Unreleased]: a "Fixed" entry; D4 under "Changed" if it is in.
 - After the release, Mercator reruns its phone e2e on MintPlayer.Spark#862: a step in that repository.
 
-## 9. Open questions for the owner
+## 9. Questions the spikes answer
 
-- **Q1. D4** changes what `layoutChange` carries during a fit (a split without `sizes` for a frame or two).
-  Recommended if S4 shows an app can lose a fit through the echo; otherwise dropped.
-- **Q2. The late-layout scene in the demos.** Recommended: in all three demos, beside the CAD section, so each
-  front is checked by hand. The e2e runs in the ng demo, and in React and Vue where S2 shows the front at risk.
+The owner left both to the spikes (2026-12-15). Each has a rule, so the spike's result decides it; the answer and
+its evidence are recorded here and in the spike's notes.
+
+- **Q1. D4: does the dock report a split it is still fitting without `sizes`?** That changes what `layoutChange`
+  carries for a frame or two. **S4 answers it.** D4 is in when S4 shows an app can lose a fit through the echo
+  (Mercator's round trip or keep, or a demo's save and restore), and nothing that reads the reported layout breaks
+  on a split without `sizes`. It is out when the echo cannot lose a fit once D1–D3 are in, or when a consumer
+  depends on the provisional weights; then the README says what the provisional weights are.
+- **Q2. Which demos get the late-layout scene and an e2e?** **S2 answers it.** The ng demo always gets both: it is
+  Mercator's front, and the zoneless requirement (§3) is checked there. React and Vue get the scene and an e2e
+  when S2 shows that front can drop a fit on master; a front S2 shows cannot is covered by the Lit spec (the core
+  path) alone.

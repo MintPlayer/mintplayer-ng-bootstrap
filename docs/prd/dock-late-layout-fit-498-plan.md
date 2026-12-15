@@ -19,14 +19,14 @@ run. The sweep runs once, at the end. Push once.
 | Milestone | Scope |
 |---|---|
 | S1 | Mercator's trigger: the late layout in the zoneless ng demo and in Mercator against local libraries; a trace of every `adopt`, `fit`, frame and render; three engines |
-| S2 | Each front's render timing against the dock's next frame (zoneless Angular, React, Vue, Lit), inside and outside input delivery, with a frame pending or not |
+| S2 | Each front's render timing against the dock's next frame (zoneless Angular, React, Vue, Lit), inside and outside input delivery, with a frame pending or not; answers Q2 (which demos get the scene and an e2e) |
 | S3 | The rendered gate: the split's signature (D2), SSR and hydration in four fronts, the observer waking on a same-shape render, the stale path and `pushed` cases |
-| S4 | The echo: what `layoutChange` carries during a fit, what Mercator and the demos do with it; D4 in or out (PRD Q1) |
+| S4 | The echo: what `layoutChange` carries during a fit, what Mercator and the demos do with it; answers Q1 (D4 in or out) |
 | S5 | Zoneless audit of every library: no zone.js or `NgZone`; every frame, timer or microtask after a state change that reads the DOM, with file:line |
 | M1 | Specs (red): Lit late layout with the frame before the render, the stale split (D2), the echo (D4, if in); the zoneless conformance spec; specs for what S5 found |
 | M2 | D1–D3 in `dock.core.ts` and the split's bag in `dock.ts`; D4 if in |
 | M3 | D5: the fixes S5 lists, in their cores and fronts |
-| M4 | The late-layout scene in the demos (PRD Q2); the ng e2e, and the React and Vue e2e where S2 shows the risk |
+| M4 | The late-layout scene and its e2e: the ng demo, and React and Vue as S2 decides (PRD Q2) |
 | M5 | Docs: the dock README, `CLAUDE.md` (zoneless), `CHANGELOG.md` |
 | M6 | Sweep: compile-components-check, codegen, the dock unit specs (ui-core, Lit), the S5 components' specs, the dock e2e in the demos that got one (Chromium, Firefox); the pull request |
 
