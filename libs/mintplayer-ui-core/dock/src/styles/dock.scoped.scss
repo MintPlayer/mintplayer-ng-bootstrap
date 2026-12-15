@@ -387,6 +387,15 @@ button.dock-floating__title:focus-visible {
   min-height: 0;
 }
 
+// The window's root stretches to the row's height, not 100% of it (#492 D1). A window sized by its content has no
+// height to take a percentage of, so the root was as tall as its content, the window cut it off at the dock's height,
+// and the pane had nothing to scroll. In a window with a height, stretching gives the same size. The base rules keep
+// 100% for stacks and splits inside a splitter's panes, which are blocks.
+.dock-floating__stack > .dock-stack,
+.dock-floating__stack > .dock-split {
+  height: auto;
+}
+
 .dock-floating__resizer {
   position: absolute;
   pointer-events: auto;

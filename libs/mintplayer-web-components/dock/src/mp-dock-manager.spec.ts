@@ -37,6 +37,7 @@ const PANES: Record<string, DockPaneOptions> = {
   draw: { title: 'Draw', kind: 'tool' },
   modify: { title: 'Modify', kind: 'tool' },
   organise: { title: 'Organise', kind: 'tool' },
+  bar: { title: 'Bar', kind: 'toolbar' },
 };
 
 let dock: MpDockManager;
@@ -320,6 +321,86 @@ describe('a floating window holding a split (#474 gap 4)', () => {
     expect(floating()).toHaveLength(0);
     expect(closed.map((d) => d.panes)).toEqual([['explorer', 'search']]);
     expect(dock.querySelector('[role="status"]')!.textContent).toContain('Explorer and Search');
+  });
+
+  // #492 D2, D4: a splitter shares out the space it measures; a window sized by its content gives it none, and would
+  // collapse to its chrome. jsdom measures nothing, so the window gets the floor of one window per stack.
+  it('gives a window sized by its content a size when a move splits it (#492)', async () => {
+    await mount({ root: { kind: 'stack', panes: ['editor'] }, floating: [{ bounds: { left: 10, top: 10 }, root: { kind: 'stack', panes: ['explorer', 'search'] } }] });
+    const changes = record<DockLayoutSnapshot>('layoutchange');
+    tab('search').focus();
+    key(tab('search'), 'm');
+    key(tab('search'), 'b');
+    await settle();
+    const window = changes.at(-1)!.floating[0];
+    expect(window.root).toMatchObject({ kind: 'split', direction: 'vertical', children: [{ panes: ['explorer'] }, { panes: ['search'] }] });
+    expect(window.bounds).toEqual({ left: 10, top: 10, width: 160, height: 240 });
+    expect(floating()[0].hasAttribute('data-auto-width')).toBe(false);
+    expect(floating()[0].hasAttribute('data-auto-height')).toBe(false);
+  });
+});
+
+/** #492 D6: the arrows of move mode reach every target a pointer drop has. */
+describe('move mode reaches every drop target (#492)', () => {
+  const status = () => dock.querySelector('[role="status"]')!.textContent!.trim();
+  /** Press an arrow `times` times on a pane's tab, then let the dock render. */
+  const arrow = async (pane: string, name: string, times = 1) => {
+    Array.from({ length: times }).map(() => key(tab(pane), name));
+    await settle();
+  };
+
+  it('joins another stack as a tab with the arrows: its middle comes first', async () => {
+    await mount();
+    const changes = record<DockLayoutSnapshot>('layoutchange');
+    tab('search').focus();
+    key(tab('search'), 'm');
+    await arrow('search', 'ArrowRight');
+    // The editor's middle and four sides, and Float: its own stack is no target.
+    expect(status()).toBe('Center of Editor, option 1 of 6.');
+    key(tab('search'), 'Enter');
+    await settle();
+    expect(changes.at(-1)!.root).toMatchObject({
+      kind: 'split',
+      children: [{ panes: ['explorer'] }, { panes: ['editor', 'search'], activePane: 'search' }],
+    });
+  });
+
+  it("names the zones in the dock's own words, as it names the sides", async () => {
+    await mount();
+    dock.labels = { zoneCenter: 'middle', sideTop: 'upper side', candidateZone: '{zone} – {titles}', docked: '{title} to the {zone}.' };
+    await settle();
+    tab('search').focus();
+    key(tab('search'), 'm');
+    await arrow('search', 'ArrowRight');
+    expect(status()).toBe('Middle – Editor, option 1 of 6.');
+    await arrow('search', 'ArrowRight');
+    expect(status()).toBe('Upper side – Editor, option 2 of 6.');
+    key(tab('search'), 'ArrowLeft');
+    key(tab('search'), 'Enter');
+    await settle();
+    expect(status()).toBe('Search to the middle.');
+  });
+
+  it('reaches the stacks of a floating window, never a toolbar window', async () => {
+    await mount({
+      ...structuredClone(LAYOUT),
+      floating: [
+        { bounds: { left: 10, top: 10, width: 200, height: 150 }, root: { kind: 'stack', panes: ['draw'] } },
+        { bounds: { left: 300, top: 10 }, root: { kind: 'stack', panes: ['bar'] } },
+      ],
+    });
+    const changes = record<DockLayoutSnapshot>('layoutchange');
+    tab('search').focus();
+    key(tab('search'), 'm');
+    // Eleven: five of the editor, five of Draw's window, Float. The toolbar window offers none.
+    await arrow('search', 'ArrowLeft');
+    expect(status()).toBe('Float, option 11 of 11.');
+    await arrow('search', 'ArrowRight', 6);
+    expect(status()).toBe('Center of Draw, option 6 of 11.');
+    key(tab('search'), 'Enter');
+    await settle();
+    expect(changes.at(-1)!.floating[0].root).toMatchObject({ kind: 'stack', panes: ['draw', 'search'], activePane: 'search' });
+    expect(changes.at(-1)!.root).toMatchObject({ kind: 'split', children: [{ panes: ['explorer'] }, { panes: ['editor'] }] });
   });
 });
 
