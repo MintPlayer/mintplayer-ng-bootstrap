@@ -8,6 +8,7 @@ import type {
   DockPaneActivatedEventDetail,
   DockPaneOptions,
   DockPanesClosedEventDetail,
+  DockSplitNode,
 } from '@mintplayer/ui-core/dock';
 
 /**
@@ -217,6 +218,55 @@ describe('a layout that changes only its weights (#474 gap 8)', () => {
     dock.layout = { root: { ...(structuredClone(LAYOUT).root as object), sizes: [2, 1] } as DockLayout['root'] };
     await settle();
     expect(paneWidths()).toEqual([600, 300]);
+  });
+});
+
+describe('every docked pane resizes (#493)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const SIZED: Record<string, DockPaneOptions> = { ...PANES, draw: { title: 'Draw', kind: 'tool', size: 'auto' } };
+  const beside = (sizes?: number[]): DockLayout => ({
+    root: {
+      kind: 'split',
+      direction: 'horizontal',
+      ...(sizes ? { sizes } : {}),
+      children: [
+        { kind: 'stack', panes: ['draw'] },
+        { kind: 'stack', panes: ['editor'] },
+      ],
+    },
+  });
+
+  async function mountSized(layout: DockLayout): Promise<void> {
+    dock = document.createElement('mp-dock-manager') as MpDockManager;
+    dock.layout = layout;
+    dock.panes = SIZED;
+    dock.paneRenderer = ({ pane }) => html`<input class="content" data-content=${pane} />`;
+    document.body.appendChild(dock);
+    await settle();
+  }
+
+  it('locks nothing in a layout with weights: no panel keeps a size, no divider is inert', async () => {
+    await mountSized(beside([1, 3]));
+    expect(dock.querySelectorAll('.splitter-pane[data-size]')).toHaveLength(0);
+    expect(dock.querySelectorAll('.splitter-divider[data-inert]')).toHaveLength(0);
+    expect(dock.querySelector('.splitter-divider[tabindex="0"]')).not.toBeNull();
+  });
+
+  it('fits a sized pane once in a split with no weights, then keeps it as a weight', async () => {
+    // jsdom lays nothing out: a 900px splitter whose content-sized panel measures 120px.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('splitter')) return new DOMRect(0, 0, 900, 400);
+      if (this.classList.contains('splitter-pane') && this.hasAttribute('data-size')) return new DOMRect(0, 0, 120, 400);
+      return new DOMRect(0, 0, 0, 0);
+    });
+    await mountSized(beside());
+    await settle();
+    const sizes = ((dock.layout as DockLayoutSnapshot).root as DockSplitNode).sizes;
+    expect(sizes).toHaveLength(2);
+    expect(sizes![0] / (sizes![0] + sizes![1])).toBeCloseTo(120 / 900, 3);
+    expect(dock.querySelectorAll('.splitter-pane[data-size]')).toHaveLength(0);
+    expect(dock.querySelectorAll('.splitter-divider[data-inert]')).toHaveLength(0);
   });
 });
 

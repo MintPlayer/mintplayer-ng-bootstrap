@@ -203,6 +203,7 @@
   flex: 0 1 auto;
   min-width: 0;
   min-height: 0;
+  overflow: visible;
 }
 
 .dock-floating-layer {
@@ -828,12 +829,18 @@ button.dock-floating__title:focus-visible {
 }
 
 // The pane host the core seats in the panel, and the consumer's content in it.
+// It scrolls (#493 D7): a palette taller than its panel overflows its own box
+// and the host scrolls it; content that scrolls itself or fills the panel never
+// overflows the host. Chromium and Firefox make a scrolling host without
+// focusable content keyboard-focusable on their own (#493 S2). A toolbar's body
+// keeps clipping (#483 Q15).
 .dock-pane-content {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: auto;
 
   // Its pane went to the background while something was being dragged out of it.
   &[hidden] {

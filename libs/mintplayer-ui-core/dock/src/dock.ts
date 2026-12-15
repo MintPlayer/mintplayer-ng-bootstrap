@@ -334,6 +334,11 @@ export interface DockVisualState {
   readonly edgeSide: DockTraySide | null;
   /** The toolbar in keyboard move mode. */
   readonly toolbarMoving: string | null;
+  /**
+   * Panes whose stack has just entered a split and starts at its `size` (#493 D2): the splitter sizes it
+   * for one frame, the dock reads that back as a weight, and the pane leaves the list.
+   */
+  readonly fitting: readonly string[];
 }
 
 export const DOCK_VISUAL_IDLE: DockVisualState = {
@@ -352,6 +357,7 @@ export const DOCK_VISUAL_IDLE: DockVisualState = {
   edgeGuides: false,
   edgeSide: null,
   toolbarMoving: null,
+  fitting: [],
 };
 
 /* ----- the rendered tree ----- */
@@ -699,7 +705,7 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
 function nodeView(node: DockLayoutNode, path: DockPath, o: DockViewOptions): DockNodeView {
   if (node.kind === 'stack') return stackView(node, path, o);
   const pathStr = formatPath(path);
-  const constraints = dockSplitConstraints(node, o.panes, o.minPaneSize);
+  const constraints = dockSplitConstraints(node, o.panes, o.minPaneSize, o.visual.fitting);
   return {
     bag: { class: 'dock-split', 'data-path': pathStr, 'data-direction': node.direction },
     stack: null,

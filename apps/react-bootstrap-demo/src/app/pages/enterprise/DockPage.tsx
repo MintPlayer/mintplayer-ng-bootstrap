@@ -58,11 +58,11 @@ const CAD_PANES: DockPanesOptions = {
   status: { title: 'Status bar', kind: 'toolbar', closable: false },
 };
 
+// No `sizes`: the dock fits Draw to its content once, then it resizes like any other (#493).
 const CAD_LAYOUT: DockLayoutInput = {
   root: {
     kind: 'split',
     direction: 'horizontal',
-    sizes: [1, 5],
     children: [
       { kind: 'stack', panes: ['draw'] },
       { kind: 'stack', panes: ['drawing'] },
@@ -168,6 +168,7 @@ const [history, setHistory] = useState({ back: false, forward: false });
 
 const TOOLS_SOURCE = `const PANES: DockPanesOptions = {
   drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+  // starts as wide (or tall) as its content; the user resizes it, and its content scrolls when it is too small
   draw: { title: 'Draw', kind: 'tool', size: 'auto' },
   standard: { title: 'Standard', kind: 'toolbar' },
 };

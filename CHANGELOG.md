@@ -20,6 +20,19 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Breaking
 
+- **Dock: every docked pane resizes, and a pane's content scrolls (issue #493).**
+  - **`size` is where a pane starts, not a lock.** `'auto'` or pixels fit the pane once, when it docks into a split
+    or when a split in the app's layout has no `sizes`; then it is a weight like any other, and its divider moves.
+    A lone tool window along an edge can be resized, and no divider is inert any more (`data-size` and
+    `data-inert` no longer appear in the dock).
+  - **`minSize` and `maxSize` are gone.** Use `minWidth`, `maxWidth`, `minHeight` and `maxHeight`: they hold
+    wherever the pane is docked, and carry up the tree, so a column is as narrow as its widest pane allows. To pin
+    an extent, give the same minimum and maximum.
+  - **A stored layout is not refitted.** A split with `sizes` keeps them. An app that saved layouts in which a
+    pane was locked gets that pane at its stored weight; drop the split's `sizes` (or the saved layout) to have it
+    fitted again.
+  - **The pane host scrolls** (`overflow: auto` on `.dock-pane-content`): panes stacked in a column fit it and their
+    content scrolls instead of being cut off. A toolbar's content still clips.
 - **Dock: document tabs close, and captions report a press (issues #486 and #487).**
   - **Every closable document tab has a ×.** An app that does not want it sets `closable: false` on the pane; that
     tab then has no ×, and <kbd>Delete</kbd> and a middle click, which close any other tab, do nothing on it.

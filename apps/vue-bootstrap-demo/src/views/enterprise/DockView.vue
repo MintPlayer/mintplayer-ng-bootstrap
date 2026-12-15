@@ -54,11 +54,11 @@ const cadPanes: DockPanesOptions = {
   status: { title: 'Status bar', kind: 'toolbar', closable: false },
 };
 
+// No `sizes`: the dock fits Draw to its content once, then it resizes like any other (#493).
 const cadLayout = ref<DockLayoutInput>({
   root: {
     kind: 'split',
     direction: 'horizontal',
-    sizes: [1, 5],
     children: [
       { kind: 'stack', panes: ['draw'] },
       { kind: 'stack', panes: ['drawing'] },
@@ -178,7 +178,7 @@ const SOURCE = `<!-- dock: a template ref; history: ref({ back: false, forward: 
   </template>
 </BsDockManager>`;
 
-const TOOLS_SOURCE = `<!-- panes: { draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+const TOOLS_SOURCE = `<!-- panes: { draw: { title: 'Draw', kind: 'tool', size: 'auto' }, (starts at its content's size; resizable)
             standard: { title: 'Standard', kind: 'toolbar' }, … } -->
 <BsDockManager v-model:layout="layout" :panes="panes">
   <!-- 'vertical' beside the drawing, 'horizontal' above or below it, or floating -->

@@ -1,0 +1,66 @@
+<!doctype html>
+<!-- Spike S2 (#493): a dock pane host that scrolls (overflow: auto) with four kinds of content. Measured by window.measure(). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S2 scrolling pane host</title>
+<style>
+  body { margin: 0; font: 14px system-ui; display: flex; gap: 12px; padding: 12px; }
+  /* A column of the splitter: panes with a fixed height, as the engine writes them. */
+  .column { display: flex; flex-direction: column; width: 220px; height: 600px; border: 1px solid #999; }
+  .pane { box-sizing: border-box; flex: 0 1 auto; min-height: 0; overflow: hidden; position: relative; height: 140px; border-bottom: 4px solid #ccc; }
+  /* The dock's own rules (dock.scoped.scss): stack, caption, pane body, pane host, its child. */
+  .dock-stack { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; border: 1px solid #bbb; }
+  .dock-caption { flex: 0 0 auto; height: 24px; background: #eee; }
+  .dock-stack__pane { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; }
+  .dock-pane-content { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .dock-pane-content > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
+  /* The candidate (D7). */
+  .candidate .dock-pane-content { overflow: auto; }
+  /* 1: a palette, as tall as its content. */
+  .palette { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; align-content: flex-start; }
+  .palette span { width: 32px; height: 32px; background: #9cf; }
+  /* 2: a list that scrolls itself. */
+  .list { overflow: auto; height: 100%; }
+  .list div { height: 24px; border-bottom: 1px solid #ddd; }
+  /* 3: a canvas that fills. */
+  .canvas-host { position: relative; }
+  .canvas-host canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #efe; }
+  /* 4: content that sizes itself from its container. */
+  .cq { container-type: inline-size; }
+  .cq div { width: 100%; height: 300px; background: #fdc; }
+  /* 5: 100% height plus a border: the stray-scrollbar case. */
+  .bordered { height: 100%; border: 2px solid #c66; }
+</style>
+</head>
+<body>
+<div class="column" id="today"></div>
+<div class="column candidate" id="candidate"></div>
+<template id="kinds">
+  <div class="pane"><div class="dock-stack"><div class="dock-caption"></div><div class="dock-stack__pane"><div class="dock-pane-content" data-kind="palette"><div class="palette"></div></div></div></div></div>
+  <div class="pane"><div class="dock-stack"><div class="dock-caption"></div><div class="dock-stack__pane"><div class="dock-pane-content" data-kind="list"><div class="list"></div></div></div></div></div>
+  <div class="pane"><div class="dock-stack"><div class="dock-caption"></div><div class="dock-stack__pane"><div class="dock-pane-content" data-kind="canvas"><div class="canvas-host"><canvas></canvas></div></div></div></div></div>
+  <div class="pane"><div class="dock-stack"><div class="dock-caption"></div><div class="dock-stack__pane"><div class="dock-pane-content" data-kind="cq"><div class="cq"><div></div></div></div></div></div></div>
+  <div class="pane"><div class="dock-stack"><div class="dock-caption"></div><div class="dock-stack__pane"><div class="dock-pane-content" data-kind="bordered"><div class="bordered"></div></div></div></div></div>
+</template>
+<script>
+  const kinds = document.getElementById('kinds');
+  for (const id of ['today', 'candidate']) document.getElementById(id).append(kinds.content.cloneNode(true));
+  document.querySelectorAll('.palette').forEach((p) => { for (let i = 0; i < 24; i++) p.append(document.createElement('span')); });
+  document.querySelectorAll('.list').forEach((l) => { for (let i = 0; i < 30; i++) { const d = document.createElement('div'); d.textContent = 'Row ' + i; l.append(d); } });
+  window.measure = () => ['today', 'candidate'].map((id) => ({
+    id,
+    rows: Array.from(document.querySelectorAll('#' + id + ' .dock-pane-content')).map((host) => {
+      const child = host.firstElementChild;
+      return {
+        kind: host.dataset.kind,
+        host: [host.clientWidth, host.clientHeight, host.scrollHeight],
+        hostScrolls: host.scrollHeight > host.clientHeight + 0.5,
+        child: [Math.round(child.getBoundingClientRect().width), Math.round(child.getBoundingClientRect().height), child.scrollHeight],
+        childScrolls: getComputedStyle(child).overflowY !== 'visible' && child.scrollHeight > child.clientHeight + 0.5,
+      };
+    }),
+  }));
+</script>
+</body>
+</html>

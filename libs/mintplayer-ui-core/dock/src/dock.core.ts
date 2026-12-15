@@ -24,6 +24,7 @@ import {
   collectCornerSnapTargets,
   collectPaneNames,
   countPanesInTree,
+  dockFitPanes,
   dockFrontPanes,
   dockNodeAtEdge,
   dockNodeBeside,
@@ -32,6 +33,7 @@ import {
   dockPaneNames,
   dockPaneTitle,
   dockSplitConstraints,
+  dockStackStartSize,
   dropIntoTrays,
   EMPTY_DOCK_TRAIL,
   findFirstPaneName,
@@ -53,6 +55,7 @@ import {
   moveToolbarByKey,
   moveToolbarToSide,
   normalizeDockSnapshot,
+  normalizeSizesArray,
   parseIntersectionPairs,
   parsePath,
   pathsEqual,
@@ -739,6 +742,7 @@ function attachDock(api: Api): () => void {
   /** Dock `node` along an outer edge of the whole layout, with the share its size gives it. */
   const dockAtEdge = (node: DockLayoutNode, side: DockTraySide, size: DockSize | null) => {
     work.root = dockNodeAtEdge(work.root, node, side, edgeShare(side, size));
+    fit(collectPaneNames(node));
   };
 
   const overlayZ = (path: DockPath | null) =>
@@ -808,6 +812,77 @@ function attachDock(api: Api): () => void {
     });
     // A splitter attaches after its first render; try again next frame.
     if (retry && attempt < 10) frame(() => pushSplitSizes(attempt + 1));
+  };
+
+  /** Fit the stacks of `panes` when they next render (#493 D2): their `size` for one frame, then a weight. */
+  const fit = (panes: readonly string[]) => {
+    const fitting = api.state().visual.fitting;
+    const next = [...new Set([...fitting, ...panes])];
+    if (next.length !== fitting.length) visual({ fitting: next });
+  };
+
+  /**
+   * The fitting step (#493 D2). A stack being fitted renders at its `size`
+   * (the splitter's content-sized or fixed panel), so it is measured where it
+   * now stands, in the orientation it now has. Its split's panels are read
+   * back as weights, and the stack leaves `fitting`: from then on it is
+   * weighted like the rest, and the user resizes it. A split that has no size
+   * yet (hidden, not laid out) waits for a later frame.
+   */
+  let fitAttempts = 0;
+  const fitPending = () => {
+    const fitting = api.state().visual.fitting;
+    if (fitting.length === 0) {
+      fitAttempts = 0;
+      return;
+    }
+    const done = new Set<string>();
+    let weighed = false;
+    let waiting = false;
+    ownAll('.dock-split').forEach((split) => {
+      const path = parsePath(split.dataset['path']);
+      const node = path ? resolveSplitNode(path, work.root, work.floating) : null;
+      const splitter = splitterOf(split);
+      if (!node || !splitter) return;
+      const fresh = node.children.flatMap((child) => (child.kind === 'stack' ? child.panes.filter((pane) => fitting.includes(pane)) : []));
+      if (fresh.length === 0) return;
+      const axis = node.direction === 'horizontal' ? 'width' : 'height';
+      const paneEls = panelsOf(splitter).map((panel) => panel.querySelector<HTMLElement>(':scope > .splitter-pane'));
+      const sized = node.children.map(
+        (child) => child.kind === 'stack' && child.panes.some((pane) => fitting.includes(pane)) && dockStackStartSize(child, paneOptions()) !== null,
+      );
+      // The framework has not rendered the stack at its size yet: measuring now would read the weight back.
+      const unrendered = sized.some((s, i) => s && !paneEls[i]?.hasAttribute('data-size'));
+      const extent = splitter.getBoundingClientRect()[axis] - dividersOf(splitter).reduce((sum, el) => sum + el.getBoundingClientRect()[axis], 0);
+      const fitted = paneEls.map((el, i) => (sized[i] ? el?.getBoundingClientRect()[axis] ?? 0 : 0));
+      if (unrendered || paneEls.length !== node.children.length || !(extent > 0) || sized.some((s, i) => s && !(fitted[i] > 0))) {
+        waiting = true;
+        return;
+      }
+      // The fitted panels keep what they measured; the others share the rest by the weights they had.
+      // (Their own pixels are not final in this frame: the splitter refits them on its next one.)
+      const weights = normalizeSizesArray(node.sizes, node.children.length);
+      const othersWeight = weights.reduce((sum, w, i) => (sized[i] ? sum : sum + w), 0);
+      const rest = Math.max(0, extent - fitted.reduce((sum, px) => sum + px, 0));
+      const pixels = weights.map((w, i) => (sized[i] ? fitted[i] : othersWeight > 0 ? (rest * w) / othersWeight : 0));
+      const total = pixels.reduce((sum, px) => sum + px, 0);
+      if (!(total > 0)) return;
+      node.sizes = pixels.map((px) => px / total);
+      weighed = true;
+      fresh.forEach((pane) => done.add(pane));
+    });
+    // A fitted pane that is no longer in any split (it was floated, closed, or its split went) is done too.
+    const inSplits = new Set(ownAll('.dock-split').flatMap((split) => {
+      const path = parsePath(split.dataset['path']);
+      const node = path ? resolveSplitNode(path, work.root, work.floating) : null;
+      return node ? node.children.flatMap((child) => (child.kind === 'stack' ? child.panes : [])) : [];
+    }));
+    fitting.filter((pane) => !inSplits.has(pane)).forEach((pane) => done.add(pane));
+    if (done.size > 0) visual({ fitting: fitting.filter((pane) => !done.has(pane)) });
+    if (weighed) commit();
+    // Try a few more frames for a stack still waiting; a dock without a size retries when it gets one.
+    fitAttempts = waiting ? fitAttempts + 1 : 0;
+    if (done.size > 0 || (waiting && fitAttempts < 10)) scheduleLayoutFrame();
   };
 
   let intersectionTimer: ReturnType<typeof setTimeout> | null = null;
@@ -892,13 +967,13 @@ function attachDock(api: Api): () => void {
   const percentOf = (value: number, total: number) => (total > 0 ? Math.min(100, Math.max(0, Math.round((value / total) * 100))) : 0);
 
   /**
-   * A split's pixel sizes as weights (#474 D13): a fixed or auto panel keeps
-   * the weight it had, and the flexible ones share theirs by their pixels, so
-   * a stored weight never drifts under a panel the user cannot resize.
+   * A split's pixel sizes as weights (#474 D13): a panel being fitted (#493
+   * D2), which no divider moves for its one frame, keeps the weight it had, and
+   * the others share theirs by their pixels.
    */
   const weightsFromPixels = (node: DockSplitNode, pixels: readonly number[]): number[] | null => {
     if (pixels.length !== node.children.length) return null;
-    const locked = dockSplitConstraints(node, paneOptions(), minPane()).map((c) => c.size !== null);
+    const locked = dockSplitConstraints(node, paneOptions(), minPane(), api.state().visual.fitting).map((c) => c.size !== null);
     const old = node.sizes?.length === node.children.length ? node.sizes : node.children.map(() => 1);
     const flexWeight = old.reduce((sum, w, i) => (locked[i] ? sum : sum + Math.max(w, 0)), 0);
     const flexPixels = pixels.reduce((sum, px, i) => (locked[i] ? sum : sum + Math.max(px, 0)), 0);
@@ -2064,6 +2139,7 @@ function attachDock(api: Api): () => void {
     const stack: DockStackNode = { kind: 'stack', panes: [pane], activePane: pane };
     if (target.context === 'docked') {
       work.root = dockNodeBeside(work.root, target.node, stack, zone);
+      fit([pane]);
     } else {
       const floating = work.floating[target.index];
       if (!floating) {
@@ -2132,6 +2208,7 @@ function attachDock(api: Api): () => void {
       return finish();
     }
     work.root = dockNodeBeside(work.root, target.node, sourceRoot, zone);
+    fit(collectPaneNames(sourceRoot));
     return finish();
   };
 
@@ -2684,6 +2761,7 @@ function attachDock(api: Api): () => void {
     rendered = frame(() => {
       rendered = null;
       pushSplitSizes();
+      fitPending();
       measureSizes();
       scheduleIntersections();
     }) as number;
@@ -2716,6 +2794,8 @@ function attachDock(api: Api): () => void {
     if (!current || current.width !== size.width || current.height !== size.height) visual({ hostSize: size });
     measureSizes();
     scheduleIntersections();
+    // A dock that was hidden when a pane was to be fitted gets its size now.
+    if (api.state().visual.fitting.length > 0) scheduleLayoutFrame();
   });
   resizeObserver?.observe(root);
 
@@ -2746,7 +2826,10 @@ function attachDock(api: Api): () => void {
     // A consumer layout is adopted unless a gesture owns the layout right now.
     adopt: (input) => {
       const before = dockFrontPanes(work, paneOptions());
-      if (!replaceLayout(toDockSnapshot(input))) return;
+      const snapshot = toDockSnapshot(input);
+      if (!replaceLayout(snapshot)) return;
+      // A split the app gave no weights fits its sized panes (#493 D2).
+      fit(dockFitPanes(snapshot, paneOptions()));
       // One pane brought forward is a switch the app made for the user; several are another layout (#487 D10).
       const after = dockFrontPanes(work, paneOptions());
       const came = after.filter((pane) => !before.includes(pane));
@@ -2815,7 +2898,8 @@ function attachDock(api: Api): () => void {
 export const dockCore = defineCore<DockInputs, DockState, { view: DockView }, DockEvents, undefined, undefined, DockMethods>({
   state: (inputs) => ({
     layout: normalizeDockSnapshot(cloneDockSnapshot(toDockSnapshot(inputs.layout)), inputs.panes),
-    visual: DOCK_VISUAL_IDLE,
+    // A split the app gave no weights fits its sized panes on the first render, the server's too (#493 D2).
+    visual: { ...DOCK_VISUAL_IDLE, fitting: dockFitPanes(toDockSnapshot(inputs.layout), inputs.panes) },
     paneHosts: [],
     announcement: '',
     lang: '',
