@@ -1,6 +1,7 @@
 import { Announcer } from '@mintplayer/ui-core/announce';
 import { defineCore, type CoreApi } from '@mintplayer/ui-core/component';
 import { DRAG_HOLD_EVENT, DRAGGING_ATTR } from '@mintplayer/ui-core/drag';
+import { BODY_HOST_ATTRIBUTE } from '@mintplayer/ui-core/overlay';
 import { rovingTarget } from '@mintplayer/ui-core/roving';
 import { splitterControl, type SplitterResizeEventDetail, type SplitterResizeKey } from '@mintplayer/ui-core/splitter';
 import type {
@@ -15,6 +16,7 @@ import type {
 import {
   activateStackPane,
   addTrailStep,
+  autoHideDockPane,
   clampBoundsToHost,
   cleanTrays,
   closeDockPanes,
@@ -24,6 +26,7 @@ import {
   collectCornerSnapTargets,
   collectPaneNames,
   countPanesInTree,
+  dockAutoHiddenGroup,
   dockFitPanes,
   dockFrontPanes,
   dockNodeAtEdge,
@@ -49,6 +52,7 @@ import {
   growFloatingForMerge,
   headerInsertIndex,
   insertIntoTrays,
+  isDockPaneAutoHidden,
   isOrIsAncestorOf,
   isPointWithinBounds,
   isToolbarWindow,
@@ -59,6 +63,7 @@ import {
   parseIntersectionPairs,
   parsePath,
   pathsEqual,
+  pinDockPane,
   planIntersectionResize,
   removeFromTrays,
   removePaneFromStack,
@@ -83,6 +88,7 @@ import {
 } from './core';
 import {
   DOCK_LABELS,
+  DOCK_SLIDE_OUT_SHARE,
   DOCK_VISUAL_IDLE,
   connectDock,
   dockLabel,
@@ -129,6 +135,11 @@ export interface DockInputs {
   /** Throws when a pane in the layout is not rendered: a layout the dock cannot display. */
   debugLayoutIntegrity: boolean;
   labels: Partial<DockLabels> | null;
+  /**
+   * What a press outside an open slide-out does besides closing it (#494 D11): `through` (the default) lets it reach
+   * what it landed on, as in Visual Studio; `consume` stops it there, for tools that act on a single press.
+   */
+  autoHideOutsidePress: 'through' | 'consume';
 }
 
 export interface DockState {
@@ -297,7 +308,7 @@ interface FocusKey {
   pane: string;
 }
 
-const FOCUS_CLASSES = ['dock-tab', 'dock-caption__title', 'dock-floating__title', 'dock-toolbar__thumb'];
+const FOCUS_CLASSES = ['dock-tab', 'dock-caption__title', 'dock-floating__title', 'dock-toolbar__thumb', 'dock-strip__tab'];
 
 interface CornerTrack {
   path: DockPath;
@@ -380,6 +391,7 @@ function attachDock(api: Api): () => void {
   const commit = () => {
     syncPaneHosts();
     api.setState({ layout: cloneDockSnapshot(work) });
+    dropStaleSlideOut();
   };
 
   const visual = (patch: Partial<DockVisualState>) => api.setState({ visual: { ...api.state().visual, ...patch } });
@@ -624,9 +636,247 @@ function attachDock(api: Api): () => void {
     trail = { ...trail, at };
     walking = false;
     const pane = trail.steps[at];
-    bringForward(pane);
+    if (isDockPaneAutoHidden(work, pane)) openSlideOut(pane);
+    else bringForward(pane);
     api.emit('paneActivated', { pane });
     tellWays();
+  };
+
+  /* ----- auto-hide (#494): the strips and the slide-out ----- */
+
+  const openPane = () => api.state().visual.autoHideOpen;
+  const slideOutEl = () => ownAll('.dock-slideout')[0] ?? null;
+  const stripTabOf = (pane: string) => ownAll('.dock-strip__tab[data-pane]').find((tab) => tab.dataset['pane'] === pane) ?? null;
+  /** The next render's slide-out takes the focus (#494 D10). */
+  let focusSlideOut = false;
+
+  /** Slide `pane` out, in front of its group (D9: the one open before slides back). */
+  const openSlideOut = (pane: string, focusIn = true) => {
+    const group = dockAutoHiddenGroup(work, pane);
+    if (!group) return;
+    if (group.activePane !== pane) {
+      group.activePane = pane;
+      commit();
+    }
+    focusSlideOut = focusIn;
+    if (openPane() !== pane) visual({ autoHideOpen: pane, autoHideShare: null });
+    watchOutside(true);
+  };
+
+  /** Slide it back. Focus inside it goes to its strip tab when asked (Escape), else where the user put it. */
+  const closeSlideOut = (returnFocus = false) => {
+    const pane = openPane();
+    if (pane === null) return;
+    endSlideOutResize();
+    watchOutside(false);
+    focusSlideOut = false;
+    if (returnFocus) stripTabOf(pane)?.focus();
+    visual({ autoHideOpen: null, autoHideShare: null });
+  };
+
+  /** A layout's `reveal` (#494 S4): slide that pane out, if it is auto-hidden and nothing owns the layout. Whether it did. */
+  const revealSlideOut = (pane: string | undefined, focusIn: boolean): boolean => {
+    if (!pane || interacting() || !isDockPaneAutoHidden(work, pane)) return false;
+    openSlideOut(pane, focusIn);
+    return true;
+  };
+
+  /** A layout change took the open pane off its strip: pinned, closed or replaced. */
+  const dropStaleSlideOut = () => {
+    const pane = openPane();
+    if (pane !== null && !isDockPaneAutoHidden(work, pane)) closeSlideOut();
+  };
+
+  /** A strip tab (D10): opens its pane, or slides back the one already open; Shift pins the group (D12). */
+  const pressStripTab = (pane: string, shift: boolean) => {
+    if (shift) {
+      pinPane(pane);
+      return;
+    }
+    if (openPane() === pane) {
+      closeSlideOut();
+      return;
+    }
+    openSlideOut(pane);
+    reportActivated(pane, null);
+  };
+
+  /** The caption's pin button (D13): the stack goes to its strip. Focus follows to the first tab. */
+  const autoHidePane = (pane: string) => {
+    const before = JSON.stringify(work);
+    work = autoHideDockPane(work, pane, paneOptions());
+    if (JSON.stringify(work) === before) return;
+    const group = dockAutoHiddenGroup(work, pane);
+    if (group && doc.activeElement && root.contains(doc.activeElement)) focusKey = { cls: 'dock-strip__tab', pane: group.panes[0] };
+    commit();
+    if (group) announce(dockLabel(labels().autoHidden, { title: title(pane), side: dockSideLabel(labels(), group.side) }));
+  };
+
+  /** Pin the group holding `pane` back (D4). Focus inside the slide-out follows the pane to its caption. */
+  const pinPane = (pane: string) => {
+    const group = dockAutoHiddenGroup(work, pane);
+    if (!group) return;
+    const front = group.activePane ?? group.panes[0];
+    const slideOut = slideOutEl();
+    const focused = !!doc.activeElement && (slideOut?.contains(doc.activeElement) || stripTabOf(pane) === doc.activeElement);
+    work = pinDockPane(work, pane, paneOptions());
+    closeSlideOut();
+    if (focused) focusKey = { cls: 'dock-caption__title', pane: front };
+    commit();
+    announce(dockLabel(labels().pinned, { title: title(front) }));
+  };
+
+  /** Focus left the slide-out and its strip (D11): for a place outside the dock's overlays, it slides back. */
+  const insideSlideOut = (node: Node | null): boolean => {
+    if (!node) return false;
+    const el = node instanceof Element ? node : node.parentElement;
+    return !!el && (!!slideOutEl()?.contains(el) || !!closestOwn(el, '.dock-strip') || !!el.closest(`[${BODY_HOST_ATTRIBUTE}]`));
+  };
+
+  /**
+   * A press outside the slide-out and the strips slides it back (D11), in the
+   * capture phase on the document, before anything under it sees the press. By
+   * default the press goes on to what it landed on; `consume` stops it there,
+   * with its mouse events and its click.
+   */
+  let swallow: number | null = null;
+  const onSwallowedClick = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    endSwallow();
+  };
+  const onSwallowedUp = (event: PointerEvent) => {
+    if (event.pointerId !== swallow) return;
+    event.stopPropagation();
+    // The click follows this pointerup in the same task; a press that makes none ends the swallow here.
+    setTimeout(endSwallow);
+  };
+  const endSwallow = () => {
+    swallow = null;
+    doc.removeEventListener('click', onSwallowedClick, true);
+    doc.removeEventListener('pointerup', onSwallowedUp, true);
+  };
+  const onOutsidePress = (event: PointerEvent) => {
+    if (openPane() === null || interacting() || paneMove || toolbarMove) return;
+    const target = event.composedPath()[0];
+    if (target instanceof Node && insideSlideOut(target)) return;
+    closeSlideOut();
+    if (api.inputs().autoHideOutsidePress !== 'consume') return;
+    event.preventDefault();
+    event.stopPropagation();
+    endSwallow();
+    swallow = event.pointerId;
+    doc.addEventListener('click', onSwallowedClick, true);
+    doc.addEventListener('pointerup', onSwallowedUp, true);
+  };
+  let watching = false;
+  const watchOutside = (on: boolean) => {
+    if (on === watching) return;
+    watching = on;
+    if (on) doc.addEventListener('pointerdown', onOutsidePress, true);
+    else doc.removeEventListener('pointerdown', onOutsidePress, true);
+  };
+
+  /* the slide-out's resizer (D8): its share across the docked area, by pointer and by the arrow keys */
+
+  /** The tree's cell of the docked area: the docked area less its strips. */
+  const treeCell = () => {
+    const docked = dockedEl()?.getBoundingClientRect();
+    if (!docked) return null;
+    const strip = (side: DockTraySide) => ownAll(`.dock-strip--${side}`)[0]?.getBoundingClientRect();
+    const left = docked.left + (strip('left')?.width ?? 0);
+    const right = docked.right - (strip('right')?.width ?? 0);
+    const top = docked.top + (strip('top')?.height ?? 0);
+    const bottom = docked.bottom - (strip('bottom')?.height ?? 0);
+    return { left, right, top, bottom, width: right - left, height: bottom - top };
+  };
+  const clampShare = (share: number) => Math.min(0.95, Math.max(0.05, share));
+  const sharedAt = (side: DockTraySide, x: number, y: number): number | null => {
+    const cell = treeCell();
+    if (!cell || cell.width <= 0 || cell.height <= 0) return null;
+    const along = { left: (x - cell.left) / cell.width, right: (cell.right - x) / cell.width, top: (y - cell.top) / cell.height, bottom: (cell.bottom - y) / cell.height };
+    return clampShare(along[side]);
+  };
+  const commitShare = (pane: string, share: number) => {
+    const group = dockAutoHiddenGroup(work, pane);
+    if (!group) return;
+    group.share = share;
+    commit();
+  };
+
+  let slideOutResize: { pointerId: number; pane: string; side: DockTraySide } | null = null;
+  const onSlideOutResizeMove = (event: PointerEvent) => {
+    if (!slideOutResize || event.pointerId !== slideOutResize.pointerId) return;
+    const share = sharedAt(slideOutResize.side, event.clientX, event.clientY);
+    if (share !== null) visual({ autoHideShare: share });
+  };
+  const onSlideOutResizeUp = (event: PointerEvent) => {
+    if (!slideOutResize || event.pointerId !== slideOutResize.pointerId) return;
+    const { pane } = slideOutResize;
+    const share = api.state().visual.autoHideShare;
+    endSlideOutResize();
+    if (share !== null) commitShare(pane, share);
+    visual({ autoHideShare: null });
+  };
+  function endSlideOutResize() {
+    if (!slideOutResize) return;
+    slideOutResize = null;
+    win?.removeEventListener('pointermove', onSlideOutResizeMove);
+    win?.removeEventListener('pointerup', onSlideOutResizeUp);
+    win?.removeEventListener('pointercancel', onSlideOutResizeUp);
+  }
+  const beginSlideOutResize = (event: PointerEvent, resizer: HTMLElement) => {
+    const pane = openPane();
+    const side = resizer.dataset['side'] as DockTraySide | undefined;
+    if (pane === null || !side || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    endSlideOutResize();
+    slideOutResize = { pointerId: event.pointerId, pane, side };
+    win?.addEventListener('pointermove', onSlideOutResizeMove);
+    win?.addEventListener('pointerup', onSlideOutResizeUp);
+    win?.addEventListener('pointercancel', onSlideOutResizeUp);
+  };
+  /** A strip is a toolbar (§5.4): the arrows along it, Home and End move focus over its tabs; the focused one is its Tab stop. */
+  const onStripTabKey = (event: KeyboardEvent, tab: HTMLElement) => {
+    const strip = tab.closest<HTMLElement>('.dock-strip');
+    const tabs = Array.from(strip?.querySelectorAll<HTMLElement>('.dock-strip__tab[data-pane]') ?? []);
+    const side = strip?.dataset['side'];
+    const index = rovingTarget(
+      event.key,
+      { count: tabs.length, from: tabs.indexOf(tab), orientation: side === 'left' || side === 'right' ? 'vertical' : 'horizontal' },
+      event,
+    );
+    if (index === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    tabs[index]?.focus();
+  };
+
+  /** Escape inside the slide-out slides it back, after its content had the key (D11). Focus goes to its strip tab. */
+  const onSlideOutEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || openPane() === null || paneMove || toolbarMove) return;
+    if (!(event.target instanceof Node) || !slideOutEl()?.contains(event.target)) return;
+    event.preventDefault();
+    closeSlideOut(true);
+  };
+
+  /** The arrows grow the slide-out away from its side and shrink it back; Home and End go to the limits. */
+  const onSlideOutResizeKey = (event: KeyboardEvent, resizer: HTMLElement) => {
+    const pane = openPane();
+    const side = resizer.dataset['side'] as DockTraySide | undefined;
+    const group = pane === null ? null : dockAutoHiddenGroup(work, pane);
+    if (pane === null || !side || !group) return;
+    const grow: Record<DockTraySide, string> = { left: 'ArrowRight', right: 'ArrowLeft', top: 'ArrowDown', bottom: 'ArrowUp' };
+    const shrink: Record<DockTraySide, string> = { left: 'ArrowLeft', right: 'ArrowRight', top: 'ArrowUp', bottom: 'ArrowDown' };
+    const current = group.share ?? DOCK_SLIDE_OUT_SHARE;
+    const step = event.shiftKey ? 0.1 : 0.02;
+    const next =
+      event.key === grow[side] ? current + step : event.key === shrink[side] ? current - step : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : null;
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    commitShare(pane, clampShare(next));
   };
 
   /* ----- hit-testing ----- */
@@ -1293,6 +1543,7 @@ function attachDock(api: Api): () => void {
     const open = new Set(dockPaneNames(work));
     const front = new Set(dockFrontPanes(work, paneOptions()));
     const mates = stackNodeOf(names[0])?.panes ?? [];
+    const hiddenMates = dockAutoHiddenGroup(work, names[0])?.panes ?? [];
     work = closeDockPanes(work, names, paneOptions());
     const still = new Set(dockPaneNames(work));
     const closed = [...new Set(names)].filter((pane) => open.has(pane) && !still.has(pane));
@@ -1300,7 +1551,10 @@ function attachDock(api: Api): () => void {
     focusFallback = !!doc.activeElement && root.contains(doc.activeElement);
     const mate = mates.find((pane) => still.has(pane));
     const heir = mate === undefined ? undefined : stackNodeOf(mate)?.activePane;
+    // Closed from a slide-out: focus goes to a strip tab of the group, which stays hidden (#494 D12).
+    const hiddenHeir = hiddenMates.find((pane) => still.has(pane));
     if (focusFallback && heir) focusKey = { cls: 'dock-tab', pane: heir };
+    else if (focusFallback && hiddenHeir) focusKey = { cls: 'dock-strip__tab', pane: hiddenHeir };
     const forward = dockFrontPanes(work, paneOptions()).filter((pane) => !front.has(pane));
     commit();
     announce(dockLabel(labels().closed, { titles: titles(closed) }));
@@ -2458,11 +2712,18 @@ function attachDock(api: Api): () => void {
     const target = event.target;
     captionPress = null;
     windowMoved = false;
-    if (closestOwn(target, '.dock-floating__close, .dock-caption__close, .dock-tab__close')) {
+    if (closestOwn(target, '.dock-floating__close, .dock-caption__close, .dock-caption__pin, .dock-tab__close')) {
       // The chrome or caption would otherwise start a drag on the close button.
       event.stopPropagation();
       return;
     }
+    const slideOutResizer = closestOwn(target, '.dock-slideout__resizer');
+    if (slideOutResizer) {
+      beginSlideOutResize(event, slideOutResizer);
+      return;
+    }
+    // Nothing in the slide-out starts a drag: its pane moves once pinned (#494 As built).
+    if (closestOwn(target, '.dock-slideout__caption')) return;
     const resizer = closestOwn(target, '.dock-floating__resizer');
     if (resizer) {
       const index = floatingIndexOf(resizer);
@@ -2525,10 +2786,26 @@ function attachDock(api: Api): () => void {
       if (index >= 0) closeFloatingWindow(index);
       return;
     }
-    const paneClose = closestOwn(event.target, '.dock-caption__close[data-pane], .dock-tab__close[data-pane]');
+    const paneClose = closestOwn(event.target, '.dock-caption__close[data-pane], .dock-tab__close[data-pane], .dock-slideout__close[data-pane]');
     if (paneClose) {
       event.stopPropagation();
       closePanes([paneClose.dataset['pane'] ?? '']);
+      return;
+    }
+    // Auto-hide (#494): the strip tabs and the two pin buttons.
+    const stripTab = closestOwn(event.target, '.dock-strip__tab[data-pane]');
+    if (stripTab) {
+      pressStripTab(stripTab.dataset['pane'] ?? '', event.shiftKey);
+      return;
+    }
+    const hide = closestOwn(event.target, '.dock-caption__pin[data-pane]');
+    if (hide) {
+      autoHidePane(hide.dataset['pane'] ?? '');
+      return;
+    }
+    const pin = closestOwn(event.target, '.dock-slideout__pin[data-pane]');
+    if (pin) {
+      pinPane(pin.dataset['pane'] ?? '');
       return;
     }
     const tab = closestOwn(event.target, '.dock-tab[data-pane]');
@@ -2628,6 +2905,16 @@ function attachDock(api: Api): () => void {
       if (index >= 0) onFloatingResizeKeydown(event, index, resizer);
       return;
     }
+    const slideOutResizer = closestOwn(target, '.dock-slideout__resizer');
+    if (slideOutResizer && slideOutResizer === target) {
+      onSlideOutResizeKey(event, slideOutResizer);
+      return;
+    }
+    const stripTab = closestOwn(target, '.dock-strip__tab[data-pane]');
+    if (stripTab && stripTab === target) {
+      onStripTabKey(event, stripTab);
+      return;
+    }
     const tab = closestOwn(target, '.dock-tab[data-pane]');
     if (tab && tab === target) onTabKeyDown(event, tab);
   };
@@ -2638,10 +2925,15 @@ function attachDock(api: Api): () => void {
   const onFocusIn = (event: FocusEvent) => {
     focusKey = focusKeyOf(event.target);
     if (focusKey?.cls !== 'dock-tab') walking = false;
+    // A strip's Tab stop follows its focus (§5.4).
+    if (focusKey?.cls === 'dock-strip__tab' && api.state().visual.autoHideStop !== focusKey.pane) visual({ autoHideStop: focusKey.pane });
   };
   const onFocusOut = (event: FocusEvent) => {
     const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
     if (next && !root.contains(next)) walking = false;
+    // Focus that leaves the slide-out and the strips, and goes to no overlay, slides it back (#494 D11).
+    // With no next target, focus went nowhere (a press on a bare spot, a re-render): the press rule decides.
+    if (next && openPane() !== null && !interacting() && !paneMove && !toolbarMove && !insideSlideOut(next)) closeSlideOut();
     // Focus leaving the dock entirely cancels an armed move.
     if (paneMove && next && !root.contains(next)) {
       clearPaneMove();
@@ -2682,6 +2974,13 @@ function attachDock(api: Api): () => void {
    * After a close took the focused control, the first pane control left.
    */
   const restoreFocus = () => {
+    // A slide-out the user opened takes the focus once it is there (#494 D10).
+    const slideOut = focusSlideOut ? slideOutEl() : null;
+    if (slideOut) {
+      focusSlideOut = false;
+      slideOut.focus();
+      return;
+    }
     const active = doc.activeElement;
     // Focus in a host that was just hidden is about to be lost: the browser takes it away a frame later.
     if (active && active !== doc.body && ![...hosts.values()].some((host) => host.hidden && host.contains(active))) return;
@@ -2691,16 +2990,19 @@ function attachDock(api: Api): () => void {
           .map((cls) => ownAll(`.${cls}[data-pane]`).find((el) => el.dataset['pane'] === key.pane && enabled(el)))
           .find((el): el is HTMLElement => !!el)
       : undefined;
-    const fallback = !found && focusFallback ? ownAll('.dock-tab[tabindex="0"], .dock-caption__title, .dock-floating__title[data-pane], .dock-toolbar__thumb').find(enabled) : undefined;
+    const fallback =
+      !found && focusFallback
+        ? ownAll('.dock-tab[tabindex="0"], .dock-caption__title, .dock-floating__title[data-pane], .dock-toolbar__thumb, .dock-strip__tab[tabindex="0"]').find(enabled)
+        : undefined;
     focusFallback = false;
     (found ?? fallback)?.focus();
   };
 
-  /** Every pane in the layout is on screen: as a tab, a shown panel or a toolbar. */
+  /** Every pane in the layout is on screen: as a tab, a shown panel, a toolbar or a strip tab. */
   const verifyIntegrity = () => {
     if (!api.inputs().debugLayoutIntegrity || drag) return;
     const rendered = new Set([
-      ...ownAll('.dock-tab[data-pane], .dock-toolbar[data-pane]').map((el) => el.dataset['pane']),
+      ...ownAll('.dock-tab[data-pane], .dock-toolbar[data-pane], .dock-strip__tab[data-pane]').map((el) => el.dataset['pane']),
       ...ownAll('[data-dock-pane-body]').map((el) => el.dataset['dockPaneBody']),
     ]);
     const missing = dockPaneNames(work).find((pane) => !rendered.has(pane));
@@ -2806,6 +3108,7 @@ function attachDock(api: Api): () => void {
   root.addEventListener('dblclick', onDblClick);
   root.addEventListener(DRAG_HOLD_EVENT, onDragHold);
   root.addEventListener('keydown', onKeyDown, { capture: true });
+  root.addEventListener('keydown', onSlideOutEscape);
   root.addEventListener('focusin', onFocusIn);
   root.addEventListener('focusout', onFocusOut);
 
@@ -2827,7 +3130,10 @@ function attachDock(api: Api): () => void {
     adopt: (input) => {
       const before = dockFrontPanes(work, paneOptions());
       const snapshot = toDockSnapshot(input);
-      if (!replaceLayout(snapshot)) return;
+      const changed = replaceLayout(snapshot);
+      // `showDockPane` on an auto-hidden pane asks for its slide-out (#494 S4); the model gets the layout back without it.
+      if (revealSlideOut(snapshot.reveal, true) && !changed) commit();
+      if (!changed) return;
       // A split the app gave no weights fits its sized panes (#493 D2).
       fit(dockFitPanes(snapshot, paneOptions()));
       // One pane brought forward is a switch the app made for the user; several are another layout (#487 D10).
@@ -2862,6 +3168,7 @@ function attachDock(api: Api): () => void {
     work = next;
     syncPaneHosts();
     api.setState({ layout: cloneDockSnapshot(work) });
+    dropStaleSlideOut();
     scheduleLayoutFrame();
     return true;
   }
@@ -2869,6 +3176,8 @@ function attachDock(api: Api): () => void {
   syncPaneHosts();
   visual({ hostSize: hostSize() });
   api.setState({ lang: root.closest('[lang]')?.getAttribute('lang') ?? '' });
+  // A first layout that asks for a slide-out opens it once live (the server renders it closed), without taking the focus.
+  if (revealSlideOut(toDockSnapshot(api.inputs().layout).reveal, false)) commit();
   afterRender();
 
   return () => {
@@ -2883,8 +3192,12 @@ function attachDock(api: Api): () => void {
     root.removeEventListener('dblclick', onDblClick);
     root.removeEventListener(DRAG_HOLD_EVENT, onDragHold);
     root.removeEventListener('keydown', onKeyDown, { capture: true });
+    root.removeEventListener('keydown', onSlideOutEscape);
     root.removeEventListener('focusin', onFocusIn);
     root.removeEventListener('focusout', onFocusOut);
+    watchOutside(false);
+    endSwallow();
+    endSlideOutResize();
     [...cleanups].forEach((cleanup) => cleanup());
     stopDragTracking();
     stopPointerTrackingIfIdle(true);

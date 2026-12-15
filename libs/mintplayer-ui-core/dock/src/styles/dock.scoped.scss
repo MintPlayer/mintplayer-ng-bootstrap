@@ -41,11 +41,26 @@
   min-height: 0;
 }
 
+// The docked area is a grid too (#494 D6): a strip of auto-hidden panes on
+// each side and the tree in the middle. A side without auto-hidden panes
+// renders no strip, so its auto track is zero. The open slide-out shares the
+// tree's cell, above it.
 .dock-docked {
   grid-area: docked;
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-areas:
+    '. top .'
+    'left tree right'
+    '. bottom .';
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   z-index: 0;
+}
+
+.dock-docked > .dock-split,
+.dock-docked > .dock-stack {
+  grid-area: tree;
 }
 
 /* ----- toolbar trays (#474 D10) ----- */
@@ -943,7 +958,303 @@ button.dock-floating__title:focus-visible {
   pointer-events: none;
 }
 
+/* ----- auto-hide (#494): the strips, the slide-out and the pin buttons ----- */
+
+.dock-strip {
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px;
+  background: var(--bs-tertiary-bg);
+}
+
+.dock-strip--top {
+  grid-area: top;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.dock-strip--bottom {
+  grid-area: bottom;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.dock-strip--left {
+  grid-area: left;
+  flex-direction: column;
+  border-right: 1px solid var(--bs-border-color);
+}
+
+.dock-strip--right {
+  grid-area: right;
+  flex-direction: column;
+  border-left: 1px solid var(--bs-border-color);
+}
+
+// A stack's panes sit together; the gap between groups tells the stacks apart.
+.dock-strip__group {
+  display: flex;
+  flex-direction: inherit;
+  gap: 2px;
+}
+
+// A bar on the edge that faces the tree marks each tab, as in Visual Studio; the open one's is the accent.
+.dock-strip__tab {
+  --dock-strip-bar: var(--bs-border-color);
+  appearance: none;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--bs-body-color);
+  font: inherit;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dock-strip--top .dock-strip__tab {
+  box-shadow: inset 0 -3px 0 var(--dock-strip-bar);
+}
+
+.dock-strip--bottom .dock-strip__tab {
+  box-shadow: inset 0 3px 0 var(--dock-strip-bar);
+}
+
+// The side strips run their tabs vertically: the left one reads upwards, the right one downwards.
+// Where sideways writing modes are missing, the left one is a vertical tab turned over.
+.dock-strip--left .dock-strip__tab,
+.dock-strip--right .dock-strip__tab {
+  writing-mode: vertical-rl;
+  padding: 0.5rem 0.25rem;
+}
+
+.dock-strip--left .dock-strip__tab {
+  transform: rotate(180deg);
+  box-shadow: inset 3px 0 0 var(--dock-strip-bar);
+}
+
+.dock-strip--right .dock-strip__tab {
+  box-shadow: inset 3px 0 0 var(--dock-strip-bar);
+}
+
+@supports (writing-mode: sideways-lr) {
+  .dock-strip--left .dock-strip__tab {
+    writing-mode: sideways-lr;
+    transform: none;
+    box-shadow: inset -3px 0 0 var(--dock-strip-bar);
+  }
+
+  .dock-strip--right .dock-strip__tab {
+    writing-mode: sideways-rl;
+  }
+}
+
+.dock-strip__tab:hover,
+.dock-strip__tab.active {
+  background: rgba(var(--bs-primary-rgb), 0.12);
+}
+
+.dock-strip__tab.active {
+  --dock-strip-bar: var(--bs-primary);
+}
+
+.dock-strip__tab:disabled {
+  cursor: default;
+}
+
+.dock-strip__tab:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
+// The slide-out shares the tree's cell, against its side, above the tree and below the floating windows
+// (the docked area is its own stacking context, under the floating layer).
+.dock-slideout {
+  grid-area: tree;
+  position: relative;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  box-shadow: var(--bs-box-shadow);
+}
+
+.dock-slideout:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
+// Its extent across its side: a share of the docked area, within the panes' bounds and the area itself.
+.dock-slideout--left,
+.dock-slideout--right {
+  width: clamp(var(--dock-slideout-min, 0px), calc(var(--dock-slideout-share, 0.25) * 100%), min(var(--dock-slideout-max, 100%), 100%));
+}
+
+.dock-slideout--top,
+.dock-slideout--bottom {
+  height: clamp(var(--dock-slideout-min, 0px), calc(var(--dock-slideout-share, 0.25) * 100%), min(var(--dock-slideout-max, 100%), 100%));
+}
+
+.dock-slideout--left {
+  justify-self: start;
+}
+
+.dock-slideout--right {
+  justify-self: end;
+}
+
+.dock-slideout--top {
+  align-self: start;
+}
+
+.dock-slideout--bottom {
+  align-self: end;
+}
+
+.dock-slideout__caption {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+  background: var(--bs-tertiary-bg);
+  border-bottom: 1px solid var(--bs-border-color);
+  font-size: 0.8125rem;
+}
+
+.dock-slideout__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.125rem 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-slideout__body {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dock-slideout__close {
+  flex: 0 0 auto;
+  appearance: none;
+  border: 0;
+  border-radius: 3px;
+  padding: 0 0.3rem;
+  background: transparent;
+  color: var(--bs-body-color);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+// The inner edge resizes the slide-out, by pointer and by the arrow keys.
+.dock-slideout__resizer {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+}
+
+.dock-slideout--left > .dock-slideout__resizer,
+.dock-slideout--right > .dock-slideout__resizer {
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.dock-slideout--left > .dock-slideout__resizer {
+  right: -4px;
+}
+
+.dock-slideout--right > .dock-slideout__resizer {
+  left: -4px;
+}
+
+.dock-slideout--top > .dock-slideout__resizer,
+.dock-slideout--bottom > .dock-slideout__resizer {
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.dock-slideout--top > .dock-slideout__resizer {
+  bottom: -4px;
+}
+
+.dock-slideout--bottom > .dock-slideout__resizer {
+  top: -4px;
+}
+
+.dock-slideout__resizer:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -1px;
+}
+
+// The pin buttons: a pin standing up while the stack is pinned (the button auto-hides it), lying down in
+// the slide-out (the button pins it), as in Visual Studio. The name says what the press does.
+.dock-caption__pin,
+.dock-slideout__pin {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--bs-body-color);
+  cursor: pointer;
+}
+
+.dock-caption__pin::before,
+.dock-slideout__pin::before {
+  content: '';
+  width: 0.875rem;
+  height: 0.875rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 1h6v1.5l-1 1V7l2 2v1.5H8.75V15L8 16l-.75-1v-4.5H4V9l2-2V3.5l-1-1z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.dock-slideout__pin::before {
+  transform: rotate(90deg);
+}
+
+.dock-caption__pin:hover,
+.dock-slideout__pin:hover,
+.dock-slideout__close:hover {
+  background: rgba(var(--bs-primary-rgb), 0.15);
+}
+
+.dock-caption__pin:focus-visible,
+.dock-slideout__pin:focus-visible,
+.dock-slideout__close:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .dock-strip__tab,
+  .dock-caption__pin,
+  .dock-slideout__pin,
+  .dock-slideout__close,
   .dock-floating__resizer,
   .dock-floating__close,
   .dock-intersection-handle,
