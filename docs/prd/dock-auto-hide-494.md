@@ -3,7 +3,7 @@
 Issue: [#494](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/494) · Plan:
 [dock-auto-hide-494-plan.md](./dock-auto-hide-494-plan.md) · Spikes: `docs/prd/spikes/issue-494/` · Status:
 **Accepted, 2026-12-15.** The owner answered Q1–Q10 in a grill the same day (§8). The answers changed D3, D11,
-D14 and D15. The spikes S1–S5 come next.
+D14 and D15. Implemented on the same branch; §9 records where the build differs from the design.
 
 Builds on [#493](./dock-tool-window-sizing-493.md): the slide-out uses its per-axis bounds and its scrolling pane
 host.
@@ -264,3 +264,34 @@ Answered by the owner in a grill. Where the owner left the choice to Claude, the
 | Q10 | Does a press outside the slide-out also reach its target? | **Yes by default; the consumer can choose** (`autoHideOutsidePress`, D11) | Pick a tool, click in the drawing: one click, as in Visual Studio. A consumer whose tools act on a single press can consume it |
 | Q5 | "Auto Hide All": a dock button, or a pure function? | **A pure function** (D14) | The dock has no window menu. The consumer's menu calls it. No "pin all", as in Visual Studio |
 | Q7 | A new output (`panesAutoHidden`)? | **No** | `layoutChange` carries it, and nothing in Mercator needs a separate event. An output can be added later; removing one breaks consumers |
+
+## 9. As built (2026-12-15)
+
+The spikes' notes are in `docs/prd/spikes/issue-494/`. Where the build differs from §5:
+
+- **The slide-out shows the active pane only** (D7 had tabs at its bottom for a group of two or more). The strip
+  already holds a tab per pane, and switching there is one press; a second row of tabs for the same panes, inside the
+  window they open, would be a second way to do the same thing.
+- **No move mode from the slide-out** (D12). Its title is a label, not a button: the pane is moved by pinning it, then
+  moving it as any docked palette. A drop from a slide-out would have to pin, move and restore focus in one step, and
+  the drag source would sit in a window that closes when the pointer leaves for the drop target. The pin button and
+  the × are there as designed.
+- **Opening focuses the slide-out itself** (`tabindex="-1"`, a `region` named by its title), not the caption's title
+  button (D10): with no move mode, the title is no control. Tab goes on to the pin button.
+- **Focus leaving is judged on the document** (`focusin`, capture), not on the dock's `focusout`: focus that went into
+  a body-host overlay had left the dock already (S2).
+- **`showDockPane` moves the focus into the slide-out it reveals.** The README says focus is the app's to move; a
+  slide-out without the focus would slide back at the next focus change, so this is the one exception.
+- **The strips render in reading order:** the views split them into `stripsBefore` (top, left) and `stripsAfter`
+  (right, bottom) around the tree, so Tab meets them where they stand.
+- **The intersection handles are not rendered while a slide-out is open.** Their layer sits above the docked area
+  (S1), so they would float over the slide-out.
+- **No slide animation** in any mode; the slide-out appears in place. §5.4's reduced-motion rule has nothing to turn
+  off for it (the tabs' transitions are in the reduced-motion list).
+- **The core edits groups through `groupOf`,** on its own working layout: `dockAutoHiddenGroup` returns a sanitized
+  copy, so writing `activePane` or `share` into it changed nothing (the Lit spec caught it).
+- **The demo** hides Properties on the right (plan M6 said the left): the existing e2e measure the docked palettes
+  from the docked area's left edge, and Draw keeps that edge.
+
+Open for the owner: which way the left strip reads (S1), and an NVDA pass over the strips and the slide-out (S5).
+
