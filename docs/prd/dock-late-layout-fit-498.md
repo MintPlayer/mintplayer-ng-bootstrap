@@ -2,9 +2,9 @@
 
 Issue: [#498](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/498) · Plan:
 [dock-late-layout-fit-498-plan.md](./dock-late-layout-fit-498-plan.md) · Spikes: `docs/prd/spikes/issue-498/` ·
-Status: **Draft, 2026-12-15.** Investigated by three read-only investigators (core timing, front render timing,
-tests and repro). D1–D3 and D5 are proposed from what they found; D4 waits for S4. Spikes S1–S5 settle the rest,
-the two open questions included (§9: the owner left them to the spikes).
+Status: **Accepted and implemented, 2026-12-15.** Investigated by three read-only investigators (core timing,
+front render timing, tests and repro); spikes S1–S5 measured the rest and answered both questions (§9). D1–D5 are
+in, D4 generalized by S1 and S4: normalization never invents weights. §2 is the code before the fix.
 
 ## 1. The problem
 
@@ -69,9 +69,14 @@ Every front hands inputs to the core through `coreRuntime.inputs()` → `inputsC
 | Vue | `watch`, pre flush (`libs/mintplayer-vue-bootstrap/machine/src/core.ts:108`) | the same scheduler flush (microtask) | low |
 | Lit | `hostUpdated()` (`libs/mintplayer-web-components/machine/src/core-controller.ts:148`) | `requestUpdate`, a microtask | low |
 
-The investigators disagree on Mercator's trigger: the core-timing read is "a frame already pending fires on the old
-DOM"; the front-timing read is "Angular renders before that frame, so another cause, such as the echo". S1
-settles it. The fix below does not depend on the answer.
+The investigators disagreed on Mercator's trigger: the core-timing read was "a frame already pending fires on the
+old DOM"; the front-timing read was "Angular renders before that frame, so another cause, such as the echo".
+
+**Measured (S1, S2).** Mercator's trigger is neither: the split reaches the dock *with* `sizes`, so no fit is ever
+asked for. Mercator's `foldSketches` rebuilds it with `[1, 1]`, and the dock's own `showDockPane`, which
+`unfoldDrawing` calls next, normalizes it to `[0.5, 0.5]` (`S1-mercators-trigger.md`). The DOM-based drop is real
+too, in React: a late split was fitted 7 of 12 times (WebKit 0 of 4) against 12 of 12 for Lit and Vue
+(`S2-fronts.md`).
 
 ## 3. Requirement: every library is zoneless (owner, 2026-12-15)
 
@@ -86,36 +91,49 @@ framework has rendered by a given frame, timer or microtask. A core that reads t
 check that the DOM shows that state, or be woken by the render. React's concurrent scheduling, Vue's flush and
 Lit's update cycle give the same lesson; zoneless Angular is the case this workspace and Mercator run.
 
-## 4. Decisions (proposed)
+## 4. Decisions
 
 - **D1. A fit waits for its split; "gone" is read from the layout.** `fitPending` marks a pane done only when
-  it is in no split of the current layout (`work`: the docked tree and every floating window). A pane whose split
-  is in the layout but not on screen yet keeps fitting. Then a layout that arrives late, before or after the
-  dock attaches, is fitted once it has rendered, in every front, however late the framework renders it.
-- **D2. A frame acts only on a split that shows its node.** Each `.dock-split` carries a signature of the node
-  it renders (proposed: `data-children`, its children's panes, written by the split's bag at `dock.ts:784`, so the
-  server renders it too and hydration matches). `fitPending` and `pushSplitSizes` compare it with the node they
-  resolve at that path, and wait on a mismatch. That removes the stale split at the same path (wrong weights) and
-  the `pushed` key recorded against an old element. S3 picks the format.
-- **D3. The render wakes the wait; nothing counts down.** A split that is not rendered yet does not spend
-  frames: the MutationObserver wakes the frame when it renders (its `attributeFilter` gains the signature, so a
-  re-render of the same elements wakes it too). The two silent stalls (:1115, :1138) wait like the rest. A dock
-  without a size still waits for its ResizeObserver, as today. A frame budget stays only where nothing in the DOM
-  changes (a splitter that has rendered but not attached, if S3 finds one), reset by every `fit`.
-- **D4. (Pending S4.) The dock does not report a weight it has not decided.** While a split is being fitted,
-  the layout written through `layoutChange` (and `captureLayout`) carries that split without `sizes`; its
-  weights are reported once the fit has measured them. Then an app that stores or round-trips the layout cannot
-  turn the provisional even weights into "the app's choice". `DockSplitNode.sizes` is optional already
-  (`dockFitPanes` checks it). Only if S4 shows the echo loses a fit, or no consumer depends on the provisional
-  weights; otherwise D1–D3 suffice and D4 is dropped.
-- **D5. Zoneless, everywhere (§3).** No library imports zone.js or the `NgZone` API; a conformance spec keeps it
-  so. Every core and front that schedules a frame, timer or microtask after a state change and then reads the DOM
-  is listed by S5. Each one that assumes the render has happened is fixed in this pull request, the dock's way
-  (check that the DOM shows the state, or be woken by the render).
+  it is in no split of the current layout: `dockSplitPanes(work)` (`core/constraints.ts`), the panes of every stack
+  that stands in a split, docked or floating. A pane whose split is in the layout but not on screen yet keeps
+  fitting. Then a layout that arrives late, before or after the dock attaches, is fitted once it has rendered, in
+  every front, however late the framework renders it.
+- **D2. A frame acts only on a split that shows its node.** Each `.dock-split` carries `data-children`,
+  `dockSplitSignature(node)`: JSON of the split's direction and, per child, a stack's front tab and panes or a
+  nested split's direction (one level: a nested split has its own). The split's bag writes it (`dock.ts`
+  `nodeView`), so the server renders it too and hydration matches. `fitPending` skips a split whose attribute does
+  not match the node it resolves at that path, and `pushSplitSizes` retries it like an unattached splitter; the
+  `pushed` key carries the signature (`pushKey`), so a re-used element is pushed again (`S3-signature.md`).
+- **D3. The render wakes the wait.** The MutationObserver's `attributeFilter` gains `data-children` and
+  `data-size`, so a front that renders the new split into the old elements, or makes a stack content-sized, wakes
+  the layout frame. The two silent stalls (:1115, :1138) now wait like the rest: whatever fitting pane is still in
+  a split and not done is waiting. The 10-frame budget stays as the fallback for a dock that renders nothing new
+  (no size yet: its ResizeObserver restarts it), and every `fit` that adds a pane resets it.
+- **D4. The dock never invents weights (S4: in, and generalized by S1).** `normalizeLayoutNode` keeps a split
+  without valid `sizes` without them, and drops an array of the wrong length; it writes weights only for a split
+  that had them, or one that flattens a same-direction child (the product keeps every panel in place). So the
+  state, `captureLayout()`, every model write and every helper (`showDockPane`, `openDockPane`, `closeDockPane`,
+  `reconcileDockLayout`, the auto-hide functions) hand such a split back without `sizes` until a fit or a resize
+  writes real ones. `pushSplitSizes` pushes `normalizeSizesArray(node.sizes)` (even weights for none), as it pushed
+  the normalized even weights before. The helpers' own placements with a known share (`dockNodeBeside`,
+  `dockNodeAtEdge`, `insertWeight`) are unchanged: those are weights the dock decided.
+- **D5. Zoneless, everywhere (§3).** No library uses zone.js or the zone API: `ui-core/_conformance/zoneless.spec.ts`
+  keeps it so (every library's sources, specs and test setups; the workspace `package.json`). S5 listed every
+  deferred DOM read (`S5-zoneless-audit.md`); two assumed the render: the dock's frame (D1–D3) and the phone and
+  OTP inputs' `focus()` before the first render, retried in a microtask. Those now wait with `afterNextRender`.
+  `CLAUDE.md` carries the rule.
 
 ## 5. Spikes
 
-Notes go to `docs/prd/spikes/issue-498/`, as for #492–#494.
+Notes go to `docs/prd/spikes/issue-498/`, as for #492–#494. Results:
+
+| spike | note | result |
+|-------|------|--------|
+| S1 | `S1-mercators-trigger.md` | a fit never asked for: Mercator's `foldSketches` writes `[1, 1]`, the dock's `showDockPane` writes `[0.5, 0.5]` (`mercator-fold.mjs` runs Mercator's real code) |
+| S2 | `S2-fronts.md` | the harness (`harness.ts`, `probe.mjs`): Lit and Vue 12/12, React 7/12 for a late split (WebKit 0/4); a split with `sizes` 0/12 everywhere |
+| S3 | `S3-signature.md` | `data-children` (JSON, one level); same HTML on server and client; the MutationObserver wakes on it and on `data-size` |
+| S4 | `S4-provisional-weights.md` | three doors hand out invented weights (helpers, `captureLayout()`, a model write): D4 in, in normalization |
+| S5 | `S5-zoneless-audit.md` | no zone use anywhere; two deferred reads assumed the render: the dock, and the phone and OTP `focus()` |
 
 - **S1. Mercator's trigger.** Reproduce the issue's sequence in the zoneless ng demo (a lone stack, then the
   split once the dock has a size), and Mercator's own (`whenStill`, `arrange`, `layoutChanged`'s round trip)
@@ -145,35 +163,53 @@ Notes go to `docs/prd/spikes/issue-498/`, as for #492–#494.
 - Fitting a split *with* `sizes`: they are the user's or the app's choice and are never refitted (#493).
 - Mercator's layouts already kept with even weights in a browser's `localStorage`: a split with `sizes` is not
   refitted. Mercator can drop the `sizes` of its tool split once, after the release; a step in MintPlayer.Spark.
+- **Mercator's `splitOf` (`sketch-panes.ts:50-53`) writes `sizes` into every split it rebuilds**, `[1, 1]` for one
+  that had none (S1). That is the app's own choice of weights, which the dock keeps (#493): `splitOf` should keep
+  `sizes` absent when the split it folds had none. A change in MintPlayer.Spark, reported on #498.
 
 ## 7. Tests
 
-Tests first, as in #492 and #493: written before the fix and recorded red by one targeted run.
+Tests first, as in #492 and #493: written before the fix and recorded red by one targeted run (2026-12-15).
 
-- **Lit (`mp-dock-manager.spec.ts`, jsdom)**: a lone stack, then a split without `sizes` holding a `size: 'auto'`
-  stack, with the dock's frame forced to run before Lit renders (a stubbed `requestAnimationFrame` that runs at
-  once). Red on master: the panes leave `fitting` unmeasured. Green: the stack renders with `data-size` and its
-  stubbed size becomes its weight. Also a split of the previous layout at the same path (D2) and, if D4 is in, a
-  layout echoed back during the fit.
-- **e2e, ng demo (zoneless; `dock-tools.spec.ts`)**: a layout that arrives late, as Mercator gives it; the tool
-  stack is as tall as its content. Chromium and Firefox. The same in the React and Vue e2e where S2 shows that front
-  can drop a fit.
-- **Conformance**: no library imports zone.js or the `NgZone` API (D5).
-- What S5 fixes gets a spec of its own, in its component's existing suite.
+- **Lit (`mp-dock-manager.spec.ts`, jsdom)**, `a split the app gives late is fitted once it is on screen (#498)`.
+  The front's render is held back (`holdRender`: the update that delivers the input passes, the one the state
+  change asks for waits) and the frames with it (`holdFrames`), so the dock's frame runs before Lit renders the new
+  layout, as in React. A synchronous `requestAnimationFrame` stub would not do it: the frame would run inside
+  `replaceLayout`, before `fit`. Red on master, each for its own reason:
+  - D1: a lone stack, then a split without `sizes`: `0.5` (the fit dropped) for `120 / 900`;
+  - D2: a split being fitted, then another at the same path: `120 / 900` (the old split's stack measured) for
+    `200 / 900`;
+  - D4: `captureLayout()` before the fit: `[0.5, 0.5]` for none; a split through `showDockPane`: `0.5`.
+- **ui-core**: `constraints.spec.ts` (`dockSplitPanes`, `dockSplitSignature`), `layout-tree.spec.ts` (a split
+  without weights keeps none, also when a child goes; wrong-length weights are dropped; flattening still writes
+  them, a guard green before), `showing.spec.ts` (`showDockPane` and `closeDockPane` hand back a fittable split).
+- **e2e (`dock-late-layout.spec.ts`)**, ng demo (zoneless) and React demo (S2: React drops the fit), the
+  "A layout that arrives late" section: the palettes' stack is as tall as its content, its divider moves, and
+  "Arrange again" fits it again. Chromium and Firefox.
+- **Conformance**: `ui-core/_conformance/zoneless.spec.ts` (D5), a guard green before.
+- **S5's fix**: `phone-input-value-accessor.spec.ts` (red on master: the focus fell to `<body>`) and
+  `otp-input-value-accessor.spec.ts` (green before: the OTP input exists in the creation pass).
 
 ## 8. Docs
 
-- The dock README: a split without `sizes` is fitted once it has rendered, however late the app's layout arrives
-  (and D4's reporting rule, if it is in).
-- `CLAUDE.md`, beside the headless-core rules: every library is zoneless, and no core or front assumes the
-  framework has rendered by a given frame or timer (§3).
-- `CHANGELOG.md` [Unreleased]: a "Fixed" entry; D4 under "Changed" if it is in.
-- After the release, Mercator reruns its phone e2e on MintPlayer.Spark#862: a step in that repository.
+- The dock README: a layout may arrive late; a split without `sizes` is fitted once it has rendered, and the dock
+  never invents weights for it (D4).
+- `CLAUDE.md`, "Zoneless (every library)", after the Bootstrap layering rules: no zone API, and no core or front
+  assumes the framework has rendered by a given frame, timer or microtask (§3).
+- `CHANGELOG.md` [Unreleased]: "Fixed" (the dock, the phone and OTP focus); "Changed" (D4, the zoneless spec).
+- After the release, Mercator drops `sizes` from `splitOf` for a split that had none and reruns its phone e2e on
+  MintPlayer.Spark#862: steps in that repository.
 
 ## 9. Questions the spikes answer
 
 The owner left both to the spikes (2026-12-15). Each has a rule, so the spike's result decides it; the answer and
 its evidence are recorded here and in the spike's notes.
+
+**Answers.** **Q1: D4 is in** (S4): an app loses a fit through weights the dock handed out (the helpers, which is
+Mercator's case, `captureLayout()`, a model write), and nothing reads `sizes` without `normalizeSizesArray` but
+`pushSplitSizes` and the intersection planner, which already took a missing array (`intersection-sizing.ts:161`).
+**Q2: the ng and React demos** get the scene and the e2e (S2: React fits a late split 7 of 12 times on master);
+Vue fits it 12 of 12 times, so it is covered by the Lit spec.
 
 - **Q1. D4: does the dock report a split it is still fitting without `sizes`?** That changes what `layoutChange`
   carries for a frame or two. **S4 answers it.** D4 is in when S4 shows an app can lose a fit through the echo
