@@ -172,6 +172,68 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     expect(await fits()).toBe(true);
   });
 
+  test('an auto-sized palette window taller than the dock stays inside it, and its content scrolls (#492)', async ({ page }) => {
+    const dock = cad(page);
+    const window = dock.getByRole('dialog', { name: 'Modify' });
+    await expect(window).toHaveAttribute('data-auto-height', 'true');
+    // A dock shorter than the palette (the demo's surface has a min-height): the window stops at the dock's height.
+    await dock.evaluate((host) => {
+      host.style.height = '3rem';
+      host.style.minHeight = '3rem';
+    });
+    const content = window.locator('.dock-pane-content');
+    await expect
+      .poll(async () => {
+        const outer = (await dock.boundingBox())!;
+        const box = (await window.boundingBox())!;
+        const inner = (await content.boundingBox())!;
+        return box.y + box.height <= outer.y + outer.height + 1 && inner.y + inner.height <= box.y + box.height + 1;
+      })
+      .toBe(true);
+    // The pane holds what does not fit, and scrolls to it: the last tool can be reached.
+    expect(await content.evaluate((el) => getComputedStyle(el).overflowY === 'auto' && el.scrollHeight > el.clientHeight + 1)).toBe(true);
+    await content.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    const last = (await dock.getByRole('group', { name: 'Modify tools' }).getByRole('button').last().boundingBox())!;
+    const shown = (await content.boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(shown.y + shown.height + 1);
+    expect(last.y).toBeGreaterThanOrEqual(shown.y - 1);
+  });
+
+  test('a palette moved below another inside a window sized by its content keeps the window whole (#492)', async ({ page }) => {
+    const dock = cad(page);
+    // Draw, by keyboard, into Modify's window as a tab: a window sized by its content that holds two palettes.
+    await dock.getByRole('button', { name: 'Move pane: Draw', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => announcement(dock)).toMatch(/Move mode for pane Draw/);
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('ArrowRight');
+      const last = (await announcement(dock)).split('\n').filter(Boolean).pop() ?? '';
+      if (/Center of/.test(last) && /Modify/.test(last)) break;
+    }
+    await page.keyboard.press('Enter');
+    const tabbed = dock.locator('.dock-floating').filter({ has: page.getByRole('tab', { name: 'Modify', exact: true }) });
+    await expect(tabbed.getByRole('tab', { name: 'Draw', exact: true })).toBeVisible();
+    await expect(tabbed).toHaveAttribute('data-auto-height', 'true');
+    const before = (await tabbed.boundingBox())!;
+    // Then M, B on Draw's tab: below Modify, in the same window. Its splitter shares out the window's space.
+    await tabbed.getByRole('tab', { name: 'Draw', exact: true }).focus();
+    await page.keyboard.press('m');
+    await page.keyboard.press('b');
+    const window = dock.locator('.dock-floating').filter({ has: page.getByRole('region', { name: 'Draw', exact: true }) });
+    const regions = [window.getByRole('region', { name: 'Modify', exact: true }), window.getByRole('region', { name: 'Draw', exact: true })];
+    await expect(regions[1]).toBeVisible();
+    // The window keeps the size it had, now its own, instead of collapsing to its chrome.
+    expect(await window.evaluate((el) => el.hasAttribute('data-auto-width') || el.hasAttribute('data-auto-height'))).toBe(false);
+    const after = (await window.boundingBox())!;
+    expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(2);
+    expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(2);
+    for (const region of regions) {
+      const box = (await region.boundingBox())!;
+      expect(box.height).toBeGreaterThan(30);
+      expect(box.y + box.height).toBeLessThanOrEqual(after.y + after.height + 1);
+    }
+  });
+
   test('keyboard: a toolbar moves tray by tray, Escape puts it back', async ({ page }) => {
     const dock = cad(page);
     await thumb(page, 'Standard').focus();

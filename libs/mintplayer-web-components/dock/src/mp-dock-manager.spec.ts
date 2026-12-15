@@ -321,6 +321,22 @@ describe('a floating window holding a split (#474 gap 4)', () => {
     expect(closed.map((d) => d.panes)).toEqual([['explorer', 'search']]);
     expect(dock.querySelector('[role="status"]')!.textContent).toContain('Explorer and Search');
   });
+
+  // #492 D2, D4: a splitter shares out the space it measures; a window sized by its content gives it none, and would
+  // collapse to its chrome. jsdom measures nothing, so the window gets the floor of one window per stack.
+  it('gives a window sized by its content a size when a move splits it (#492)', async () => {
+    await mount({ root: { kind: 'stack', panes: ['editor'] }, floating: [{ bounds: { left: 10, top: 10 }, root: { kind: 'stack', panes: ['explorer', 'search'] } }] });
+    const changes = record<DockLayoutSnapshot>('layoutchange');
+    tab('search').focus();
+    key(tab('search'), 'm');
+    key(tab('search'), 'b');
+    await settle();
+    const window = changes.at(-1)!.floating[0];
+    expect(window.root).toMatchObject({ kind: 'split', direction: 'vertical', children: [{ panes: ['explorer'] }, { panes: ['search'] }] });
+    expect(window.bounds).toEqual({ left: 10, top: 10, width: 160, height: 240 });
+    expect(floating()[0].hasAttribute('data-auto-width')).toBe(false);
+    expect(floating()[0].hasAttribute('data-auto-height')).toBe(false);
+  });
 });
 
 describe('closing a document from its tab (#487)', () => {

@@ -56,6 +56,12 @@ const SCENES: Record<string, Scene> = {
     panes: { doc: { title: 'Doc' }, a: { title: 'Alpha' }, b: { title: 'Beta' } },
     content: (pane) => (pane === 'doc' ? 'the document' : block('160px', '120px')),
   },
+  // The same with two tool windows as tabs, as Draw and Modify in the demo's palette window.
+  'two-tools': {
+    layout: { root: docRoot, floating: [{ bounds: { left: 40, top: 20 }, root: { kind: 'stack', panes: ['a', 'b'] } }] },
+    panes: { doc: { title: 'Doc' }, a: tool('Alpha'), b: tool('Beta') },
+    content: (pane) => (pane === 'doc' ? 'the document' : block('160px', '120px')),
+  },
   // The same split in a window with its own size: what the fix must leave alone.
   'fixed-split': {
     layout: {

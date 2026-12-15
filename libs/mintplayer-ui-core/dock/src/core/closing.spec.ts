@@ -107,3 +107,38 @@ describe('intake of toolbars (#474 D9)', () => {
     expect(toDockSnapshot({ root: stack('doc'), titles: { doc: 'Doc' } } as DockLayout)).not.toHaveProperty('titles');
   });
 });
+
+/** #492 D4, D5: a splitter shares out the space it measures, and a window sized by its content gives it none. */
+describe('intake of a floating window that holds a split (#492)', () => {
+  const windowBounds = (root: DockLayoutNode, bounds: { left: number; top: number; width?: number; height?: number }, panes?: DockPanesOptions) =>
+    normalizeDockSnapshot(toDockSnapshot({ root: stack('doc'), floating: [{ bounds, root }] }), panes).floating[0].bounds;
+
+  it('gives each missing axis the floor of one window per stack along it', () => {
+    expect(windowBounds(v([0.5, 0.5], stack('a'), stack('b')), { left: 5, top: 6 })).toEqual({ left: 5, top: 6, width: 160, height: 240 });
+    expect(windowBounds(h([0.5, 0.5], stack('a'), stack('b')), { left: 5, top: 6 })).toEqual({ left: 5, top: 6, width: 320, height: 120 });
+  });
+
+  it('counts the stacks of nested splits along each axis', () => {
+    // Two columns, the second split in three rows: 2 × 160 wide, 3 × 120 tall.
+    const root = h([0.5, 0.5], stack('a'), v([1, 1, 1], stack('b'), stack('c'), stack('d')));
+    expect(windowBounds(root, { left: 0, top: 0 })).toEqual({ left: 0, top: 0, width: 320, height: 360 });
+  });
+
+  it('keeps an axis the window has, and sizes only the missing one', () => {
+    expect(windowBounds(v([0.5, 0.5], stack('a'), stack('b')), { left: 0, top: 0, width: 500 })).toEqual({ left: 0, top: 0, width: 500, height: 240 });
+    expect(windowBounds(v([0.5, 0.5], stack('a'), stack('b')), { left: 0, top: 0, width: 500, height: 600 })).toEqual({ left: 0, top: 0, width: 500, height: 600 });
+  });
+
+  it('leaves a window whose root is one stack sized by its content (D5)', () => {
+    expect(windowBounds(stack('a', 'b'), { left: 5, top: 6 })).toEqual({ left: 5, top: 6 });
+  });
+
+  it('sizes a split that is flattened to one stack by what is left (D5)', () => {
+    // A split with one child is that child: one stack, sized by its content.
+    expect(windowBounds(v([1], stack('a')), { left: 5, top: 6 })).toEqual({ left: 5, top: 6 });
+  });
+
+  it('leaves a toolbar window alone', () => {
+    expect(windowBounds(stack('bar'), { left: 5, top: 6 }, { bar: { kind: 'toolbar' }, doc: {} })).toEqual({ left: 5, top: 6 });
+  });
+});
