@@ -202,17 +202,17 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
 
   test('a palette moved below another inside a window sized by its content keeps the window whole (#492)', async ({ page }) => {
     const dock = cad(page);
-    // Draw, by pointer, onto the middle of Modify's window as a tab: a window sized by its content that holds two
-    // palettes. (Move mode offers docked stacks only, so the keyboard cannot put a pane into a floating window.)
-    await dock.getByRole('button', { name: 'Move pane: Draw', exact: true }).hover();
-    await page.mouse.down();
-    const modify = (await dock.getByRole('region', { name: 'Modify', exact: true }).boundingBox())!;
-    await page.mouse.move(modify.x + modify.width / 2, modify.y + modify.height / 2, { steps: 10 });
-    const center = dock.getByRole('button', { name: 'Dock to center', exact: true });
-    await expect(center).toBeVisible();
-    const target = (await center.boundingBox())!;
-    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 4 });
-    await page.mouse.up();
+    // Draw, by keyboard, into the middle of Modify's window as a tab: a window sized by its content that holds two
+    // palettes. Move mode's arrows reach a floating window's stacks and a stack's middle (#492 D6).
+    await dock.getByRole('button', { name: 'Move pane: Draw', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => announcement(dock)).toMatch(/Move mode for pane Draw/);
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('ArrowRight');
+      const last = (await announcement(dock)).split('\n').filter(Boolean).pop() ?? '';
+      if (/Center of Modify,/.test(last)) break;
+    }
+    await page.keyboard.press('Enter');
     const tabbed = dock.locator('.dock-floating').filter({ has: page.getByRole('tab', { name: 'Modify', exact: true }) });
     await expect(tabbed.getByRole('tab', { name: 'Draw', exact: true })).toBeVisible();
     await expect(tabbed).toHaveAttribute('data-auto-height', 'true');

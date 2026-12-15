@@ -75,6 +75,8 @@ export interface DockLabels {
   sideRight: string;
   sideBottom: string;
   sideLeft: string;
+  /** The middle of a stack, where a pane joins it as a tab, as move mode names it with the sides (#492 D6). */
+  zoneCenter: string;
   /** `{title}` */
   moveMode: string;
   moveCancelled: string;
@@ -143,6 +145,7 @@ export const DOCK_LABELS: DockLabels = {
   sideRight: 'right',
   sideBottom: 'bottom',
   sideLeft: 'left',
+  zoneCenter: 'center',
   moveMode:
     'Move mode for pane {title}. Press T, R, B, or L to dock to top, right, bottom, or left of the current stack, Shift with T, R, B or L to dock along that outer edge, F to float, arrow keys to cycle drop targets, Enter to commit, Escape to cancel.',
   moveCancelled: 'Move cancelled.',

@@ -223,7 +223,8 @@ still true while the content is wider than the toolbar.
   nothing. A listener in the bubble phase hears the key too late.
 - **M on a tab, or Enter / Space / M on a tool caption's title:** pane move mode. T / R / B / L dock
   beside the current stack, Shift+T / R / B / L along the dock's outer edge, F floats, the arrows cycle
-  every drop target, Enter commits, Escape cancels.
+  every drop target a pointer has (the middle, to join as a tab, and the four sides of every other stack, docked
+  ones first, then those of the floating windows; then Float), Enter commits, Escape cancels.
 - **Enter / Space / M on a toolbar's thumb:** toolbar move mode. T / B / L / R move it to that tray, the
   arrows move it along its row or to the next row, F floats it, Enter finishes, Escape puts it back.
 - Splitter dividers, intersection handles and floating-window resizers take the arrow keys (Shift for

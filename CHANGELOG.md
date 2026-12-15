@@ -29,6 +29,10 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
   stack it split, as a pane from elsewhere does, and a layout that gives a split window no `width` or `height` gets
   160 × 120 per stack along that axis. Before, such a window collapsed to its caption. Apps that copied the issue's
   CSS rule can drop it.
+- **Dock: move mode's arrows reach every drop target a pointer has (issue #492).** Besides the four sides of each
+  other docked stack, they now offer each stack's middle, to join it as a tab, and the stacks of the floating
+  windows (not a toolbar window's), before Float. The zones they announce come from the dock's labels: the `side*`
+  labels and a new `zoneCenter` ('center'); the English announcements are unchanged.
 
 ### Changed
 

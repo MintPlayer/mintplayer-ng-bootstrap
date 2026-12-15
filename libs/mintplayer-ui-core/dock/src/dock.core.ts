@@ -223,7 +223,8 @@ const KEYBOARD_FLOAT_ORIGIN = 100;
 const INTERSECTION_TOLERANCE_PX = 24;
 const FLOATING_BORDER = 1;
 /** Clockwise from the top, so cycling reads as a rotation around the stack. */
-const PANE_MOVE_ZONE_ORDER: readonly DropZone[] = ['top', 'right', 'bottom', 'left'];
+/** Every zone a pointer can drop a pane on, so move mode's arrows reach the same targets (#492 D6). */
+const PANE_MOVE_ZONE_ORDER: readonly DropZone[] = ['center', 'top', 'right', 'bottom', 'left'];
 
 type ResolvedLocation =
   | { context: 'docked'; path: number[]; node: DockStackNode }
@@ -2562,13 +2563,25 @@ function attachDock(api: Api): () => void {
     return pane && path ? { pane, path, tab: el.classList.contains('dock-tab') } : null;
   };
 
+  /**
+   * Move mode's targets, in the order the arrows cycle them: every stack but the pane's own, docked first, then those
+   * of the floating windows, each with its middle and its four sides; then Float. The same targets a pointer drop
+   * has (#492 D6): a floating window's stacks and joining a stack as a tab were missing. A toolbar window holds no
+   * stack a pane can join.
+   */
   const buildCandidates = (): PaneMoveCandidate[] => {
     const sourcePathStr = paneMove ? formatPath(paneMove.sourcePath) : null;
-    const stacks: { pathStr: string; targetTitles: string }[] = [];
-    forEachStack(work.root, (stack, segments) => {
-      const pathStr = formatPath({ type: 'docked', segments });
-      if (pathStr !== sourcePathStr) stacks.push({ pathStr, targetTitles: titles(stack.panes) });
-    });
+    const stacksOf = (node: DockLayoutNode | null, at: (segments: number[]) => DockPath) => {
+      const found: { pathStr: string; targetTitles: string }[] = [];
+      forEachStack(node, (stack, segments) => found.push({ pathStr: formatPath(at(segments)), targetTitles: titles(stack.panes) }));
+      return found;
+    };
+    const stacks = [
+      ...stacksOf(work.root, (segments) => ({ type: 'docked', segments })),
+      ...work.floating.flatMap((window, index) =>
+        isToolbarWindow(window, paneOptions()) ? [] : stacksOf(window.root, (segments) => ({ type: 'floating', index, segments })),
+      ),
+    ].filter(({ pathStr }) => pathStr !== sourcePathStr);
     const float: PaneMoveCandidate[] = paneMove && allows(paneMove.paneName, 'floatable') ? [{ pathStr: null, zone: 'float', targetTitles: '' }] : [];
     return [...stacks.flatMap(({ pathStr, targetTitles }) => PANE_MOVE_ZONE_ORDER.map((zone) => ({ pathStr, zone, targetTitles }))), ...float];
   };
@@ -2581,9 +2594,10 @@ function attachDock(api: Api): () => void {
     }
   };
 
-  const zoneLabel = (zone: DropZone) => {
+  /** A drop zone in the dock's language, as move mode announces it: a side, or the middle of a stack (#492 D6). */
+  const zoneName = (zone: DropZone) => {
     const l = labels();
-    return { top: l.dropTop, right: l.dropRight, bottom: l.dropBottom, left: l.dropLeft, center: l.dropCenter }[zone];
+    return zone === 'center' ? l.zoneCenter : dockSideLabel(l, zone);
   };
 
   const cycleCandidate = (delta: number) => {
@@ -2599,10 +2613,10 @@ function attachDock(api: Api): () => void {
     // A zero-size stack (not laid out) would draw at the origin; the announcement suffices.
     if (stack && rect && rect.width > 0 && rect.height > 0 && candidate.zone !== 'float') showDropIndicator(stack, candidate.zone);
     const l = labels();
-    const label =
-      candidate.zone === 'float'
-        ? l.float
-        : dockLabel(l.candidateZone, { zone: `${candidate.zone[0].toUpperCase()}${candidate.zone.slice(1)}`, titles: candidate.targetTitles });
+    const zone = candidate.zone === 'float' ? '' : zoneName(candidate.zone);
+    // The zone opens the sentence: "Center of Editor", "Top of Editor".
+    const opening = zone.charAt(0).toLocaleUpperCase(l.locale || undefined) + zone.slice(1);
+    const label = candidate.zone === 'float' ? l.float : dockLabel(l.candidateZone, { zone: opening, titles: candidate.targetTitles });
     announce(dockLabel(l.candidate, { label, position: next + 1, count: candidates.length }));
   };
 
@@ -2628,7 +2642,7 @@ function attachDock(api: Api): () => void {
     drag = null;
     clearPaneMove();
     focusOn(move.paneName);
-    announce(dockLabel(succeeded ? labels().docked : labels().moveFailed, { title: title(move.paneName), zone }));
+    announce(dockLabel(succeeded ? labels().docked : labels().moveFailed, { title: title(move.paneName), zone: zoneName(zone) }));
   };
 
   /** Shift with T, R, B or L in move mode (#474 D17): along that outer edge of the layout. */
