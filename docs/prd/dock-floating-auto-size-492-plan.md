@@ -2,8 +2,13 @@
 
 PRD: [dock-floating-auto-size-492.md](./dock-floating-auto-size-492.md)
 
-Status: **S1, S2 done; M1–M4 in progress, 2026-12-15.** Branch `fix/492-dock-floating-auto-height-scroll`, from
-`master` at `4dc29bd9a` (after #493 and #494).
+Status: **S1, S2 and M1–M4 done, 2026-12-15** (what was built is the PRD's §7). Branch
+`fix/492-dock-floating-auto-height-scroll`, from `master` at `4dc29bd9a` (after #493 and #494).
+
+Red in M1: the ui-core and Lit specs, by one targeted run (the D4 and D2 specs failed on the missing size; the D5
+specs passed, as they describe what stays). The e2e was not run red: S1 and S2 measured that failure in all three
+engines. Green in M4: compile-components-check; the dock unit specs of ui-core and the Lit front; the ng demo's dock
+e2e in Chromium, Firefox and WebKit; the spike probes rerun without a rule.
 
 Spike notes are in `docs/prd/spikes/issue-492/`: `harness.mjs` serves the real Lit dock from source on
 127.0.0.1:4792 (`?scene=…&rule=…`), `probe.mjs` measures every scene in Chromium, Firefox and WebKit,

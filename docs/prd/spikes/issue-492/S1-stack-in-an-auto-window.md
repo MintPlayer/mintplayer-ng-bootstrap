@@ -39,3 +39,9 @@ and nothing needs to scroll (a first run with a plain `height` did exactly that)
 - **Nothing the core measures moves.** The core measures the window (`offsetWidth` / `offsetHeight`), which keeps
   its size in every scene; only what is inside it changes.
 - **A window whose root is a split is not fixed by any rule here** — see S2.
+
+## After the fix (`probe.mjs none`, the rule in the dock's own sheet)
+
+Every row of the root-rule column above, in all three engines, with no rule added by the page: the tall tool and
+document windows scroll to 1200, the wide one sideways to 2000, the fixed-size and fitting ones are unchanged. The
+`tall-split` scene, a layout with a split and no size, is now 160 × 240 (S2's D4), both panes 68px and scrolling.

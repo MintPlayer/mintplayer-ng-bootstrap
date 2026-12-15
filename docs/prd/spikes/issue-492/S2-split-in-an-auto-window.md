@@ -40,3 +40,13 @@ Read in `dock.core.ts` at `4dc29bd9a`:
   is 160 × 240. It is a floor that works, not a guess at what the content wants; the user resizes it.
 - **A window that measured nothing keeps the axis auto** rather than write 0, so the normalization above gives it
   the floor instead of the 160 × 120 floor of one stack.
+
+## After the fix (`probe-move.mjs none`)
+
+- **First attempt: 160 × 240, not 182 × 199.** The size was kept in the `within` branch of `handleDrop`, after
+  `removePaneFromLocation` had taken the pane out of its stack. The dock keys a window's measurement by the panes it
+  holds (`measuredFloatingSize`: `size.panes === measuredPanes(window)`), so the measurement no longer matched, the
+  box came back 0 × 0, nothing was written, and only the D4 floor sized the window. Not wrong, but not "keeps its
+  size".
+- **Kept before the pane leaves its stack: 182 × 199**, `bounds: { left: 40, top: 20, width: 182, height: 199 }`,
+  two stacks of 78px.

@@ -87,3 +87,17 @@ Paths are under `libs/mintplayer-ui-core/dock/src/`.
 - `CHANGELOG.md` [Unreleased], a "Fixed" entry.
 - After the release, Mercator drops its copy of the rule (Spark#833's workaround): a step in MintPlayer.Spark, not
   in this pull request.
+
+## 7. As built
+
+- **D1** is one rule beside `.dock-floating__stack` in `dock.scoped.scss`, for both roots, in every window.
+- **D2** is `keepFloatingSize` in `dock.core.ts`. It runs in `handleDrop` **before** the pane leaves its stack: the
+  dock keys a window's measurement by the panes it holds, so after the removal the measurement no longer matched and
+  the box came back 0 × 0 (S2, "After the fix"). It writes only into a window that has an axis without pixels, so a
+  move inside a window with a size changes its bounds no more than before; and only the axes it has measured.
+- **D3**: `growForMerge` calls the same function when the incoming pane has no size.
+- **D4** is `sizeSplitFloatingBounds` (with `floatingTreeMinimum`) in `core/snapshot.ts`, applied by
+  `normalizeDockSnapshot` before the floor. Both are private: the public surface is `normalizeDockSnapshot`, which
+  every layout passes through.
+- The e2e was not recorded red against the unfixed code: S1 and S2 measured that failure in all three engines with
+  the same harness the probes rerun green.
