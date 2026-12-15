@@ -72,13 +72,79 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     await expect(dock.getByRole('button', { name: /Close Drawing/ })).toHaveCount(0);
   });
 
-  test('the divider beside an auto-sized palette is inert: no grip, no resize cursor', async ({ page }) => {
-    // The inert rule ties the orientation rules on specificity, so only its place in the sheet makes it win.
-    const divider = cad(page).locator('.dock-docked .splitter-divider[data-inert]');
-    await expect(divider).toHaveCount(1);
-    await expect(divider).not.toHaveAttribute('tabindex');
-    const look = await divider.evaluate((el) => ({ cursor: getComputedStyle(el).cursor, grip: getComputedStyle(el, '::before').backgroundImage }));
-    expect(look).toEqual({ cursor: 'default', grip: 'none' });
+  test('the divider beside an auto-sized palette is live: focusable, with a grip, moved by the arrow keys (#493)', async ({ page }) => {
+    const dock = cad(page);
+    await expect(dock.locator('.splitter-divider[data-inert]')).toHaveCount(0);
+    await expect(dock.locator('.splitter-pane[data-size]')).toHaveCount(0);
+    const divider = dock.locator('.dock-docked .splitter-divider[tabindex="0"]').first();
+    const look = await divider.evaluate((el) => getComputedStyle(el).cursor);
+    expect(look).not.toBe('default');
+    const draw = dock.getByRole('region', { name: 'Draw', exact: true });
+    const before = (await draw.boundingBox())!.width;
+    await divider.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await draw.boundingBox())!.width).toBeGreaterThan(before + 1);
+  });
+
+  test('a palette docked alone along the left edge starts at its content’s width and resizes (#493, bug 1)', async ({ page }) => {
+    const dock = cad(page);
+    await dock.getByRole('button', { name: 'Move pane: Modify', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => announcement(dock)).toMatch(/Move mode for pane Modify/);
+    await page.keyboard.press('Shift+L');
+    const modify = dock.getByRole('region', { name: 'Modify', exact: true });
+    await expect(modify).toBeVisible();
+    // Fitted for one frame, then a weight like any other: no panel keeps a size, no divider is inert.
+    await expect(dock.locator('.splitter-pane[data-size]')).toHaveCount(0);
+    await expect(dock.locator('.splitter-divider[data-inert]')).toHaveCount(0);
+    const docked = (await dock.locator('.dock-docked').boundingBox())!;
+    const start = (await modify.boundingBox())!;
+    expect(start.x - docked.x).toBeLessThan(4);
+    expect(start.width).toBeLessThan(docked.width / 3);
+    // The divider on its right moves it, by pointer.
+    const divider = dock.locator('.dock-docked > .dock-split > .splitter > .splitter-panel:nth-child(2) > .splitter-divider');
+    const box = (await divider.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => (await modify.boundingBox())!.width).toBeGreaterThan(start.width + 40);
+  });
+
+  test('palettes stacked in one column fit inside it, and one too small for its tools scrolls (#493, bug 2)', async ({ page }) => {
+    const dock = cad(page);
+    // Modify, by keyboard, to the bottom of Draw: a column of two palettes.
+    await dock.getByRole('button', { name: 'Move pane: Modify', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => announcement(dock)).toMatch(/Move mode for pane Modify/);
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('ArrowRight');
+      const last = (await announcement(dock)).split('\n').filter(Boolean).pop() ?? '';
+      if (/Bottom/.test(last) && /Draw/.test(last)) break;
+    }
+    await page.keyboard.press('Enter');
+    const modify = dock.getByRole('region', { name: 'Modify', exact: true });
+    await expect(modify).toBeVisible();
+    await expect(dock.locator('.splitter-pane[data-size]')).toHaveCount(0);
+    // A short dock: the column keeps both palettes inside it, and their content scrolls.
+    await dock.evaluate((host) => {
+      host.style.height = '15rem';
+    });
+    const draw = dock.getByRole('region', { name: 'Draw', exact: true });
+    await expect
+      .poll(async () => {
+        const docked = (await dock.locator('.dock-docked').boundingBox())!;
+        const boxes = [(await draw.boundingBox())!, (await modify.boundingBox())!];
+        return boxes.every((b) => b.y + b.height <= docked.y + docked.height + 1);
+      })
+      .toBe(true);
+    const scrolls = await dock.evaluate((host) =>
+      Array.from(host.querySelectorAll<HTMLElement>('.dock-docked .dock-pane-content')).some(
+        (el) => getComputedStyle(el).overflowY === 'auto' && el.scrollHeight > el.clientHeight + 1,
+      ),
+    );
+    expect(scrolls).toBe(true);
   });
 
   test('a palette beside the drawing lays out vertically, a floating one horizontally', async ({ page }) => {

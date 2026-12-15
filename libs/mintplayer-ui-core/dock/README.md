@@ -34,10 +34,24 @@ const layout: DockLayoutInput = {
 | `kind` | `'document'` | `'document'`, `'tool'` or `'toolbar'` (below) |
 | `closable`, `movable`, `floatable` | `true` | gate the ×, every drag source and move mode, and tear-off |
 | `chrome` | — | `'none'`: a lone pane renders with no caption, tabs or × |
-| `size` | flexible | `'auto'` (its content's extent) or pixels: locks the pane's extent across its split |
-| `minSize`, `maxSize` | `minPaneSize` | bounds on that extent |
+| `size` | a share | where the pane starts along the split it joins: `'auto'` (its content's extent) or pixels |
+| `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | `minPaneSize`, none | bounds in pixels, wherever the pane is docked |
 
-The dock's `minPaneSize` input (default 48) is the floor every flexible pane keeps.
+The dock's `minPaneSize` input (default 48) is the floor every pane keeps.
+
+**Every docked pane resizes** (#493). A `size` is where a pane starts: the dock fits it once, when the pane docks
+into a split (dragged, moved by keyboard, or along an edge) or when a split in a layout from the app has no
+`sizes`, and then keeps a weight like any other. The user drags its divider from there, and a change in the
+dock's size is shared in proportion. To pin an extent, give the pane the same minimum and maximum
+(`minWidth: 240, maxWidth: 240`). A stored layout holds weights only, so a split with `sizes` is never refitted.
+
+Bounds carry up the tree: a column of panes is as narrow as its widest pane's `minWidth` allows, and a row
+of them is at least as wide as their minimums together. Where a minimum and a maximum disagree, the minimum
+wins.
+
+**A pane's content scrolls** when its pane is smaller than the content: the pane host has `overflow: auto`, so
+a column of stacked palettes keeps every tool reachable. Content that scrolls itself (a list, a tree) or fills
+its pane (a canvas) never overflows the host and shows no second scrollbar. A toolbar's content still clips.
 
 ## Kinds
 
@@ -142,7 +156,7 @@ that holds winning. A pane with `closable: false` is opened even if the layout h
 `viewport`, floating windows are moved and shrunk to stay inside it. Anything that is not a layout
 reads as an empty one, so a corrupt value in storage still gives a working dock.
 
-**A window without a width or a height** (`size: 'auto'`) has no size until the dock has measured it, so its
+**A window without a width or a height** has no size until the dock has measured it, so its
 `left` and `top` say where it wants to stand. They may lie so far out that only an edge would show. The dock
 draws the window inside itself, and writes nothing back. Your app need not correct them.
 

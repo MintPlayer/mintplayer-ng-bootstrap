@@ -5,8 +5,7 @@ export interface DockSplitNode {
   direction: 'horizontal' | 'vertical';
   /**
    * Relative sizes for the split children. Values do not need to sum to 100; they are treated as flex weights.
-   * A child whose panes are fixed or content-sized (`DockPaneOptions.size`) keeps its weight untouched:
-   * the splitter sizes it, and the weights share out what is left.
+   * Leave them out and the dock fits each child whose panes have a `size` (#493), then writes the weights back.
    */
   sizes?: number[];
   children: DockLayoutNode[];
@@ -143,12 +142,20 @@ export interface DockPaneOptions {
   floatable?: boolean;
   /** `none`: alone in its stack, the pane shows no tab strip and no frame. */
   chrome?: 'default' | 'none';
-  /** Along the axis of the split holding its stack: `auto` is its content's size, a number fixed px. Either makes the divider beside it inert. */
+  /**
+   * Where the pane starts along the split it joins (#493): `auto` is its content's extent, a number px. The dock
+   * fits it once, when it docks there or when a layout's split has no `sizes`; after that the user resizes it like
+   * any other. To pin an extent, give it the same minimum and maximum.
+   */
   size?: 'auto' | number;
-  /** The smallest it may be made along that axis, in px. */
-  minSize?: number;
-  /** The largest it may be made along that axis, in px. */
-  maxSize?: number;
+  /** The narrowest it may be made, in px, wherever it is docked. A column is as narrow as its widest pane allows. */
+  minWidth?: number;
+  /** The widest it may be made, in px. */
+  maxWidth?: number;
+  /** The lowest it may be made, in px. */
+  minHeight?: number;
+  /** The tallest it may be made, in px. */
+  maxHeight?: number;
 }
 
 /** The `panes` input. */

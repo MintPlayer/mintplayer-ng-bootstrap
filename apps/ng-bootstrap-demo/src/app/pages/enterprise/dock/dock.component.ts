@@ -145,11 +145,11 @@ export class DockComponent {
     status: { title: 'Status bar', kind: 'toolbar', closable: false },
   };
 
+  // No `sizes`: the dock fits Draw to its content once, then it resizes like any other (#493).
   readonly cadLayout = signal<DockLayoutInput>({
     root: {
       kind: 'split',
       direction: 'horizontal',
-      sizes: [1, 5],
       children: [
         { kind: 'stack', panes: ['draw'] },
         { kind: 'stack', panes: ['drawing'] },
@@ -313,7 +313,9 @@ export class DockComponent {
     // at the bottom) and 'toolbar' (lives in a tray along an edge, or floats).
     readonly panes: DockPanesOptions = {
       drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
-      draw: { title: 'Draw', kind: 'tool', size: 'auto' }, // as wide (or tall) as its content
+      // Starts as wide (or tall) as its content; the user resizes it, and its content scrolls when it is too small.
+      // To pin a width, give it the same minWidth and maxWidth.
+      draw: { title: 'Draw', kind: 'tool', size: 'auto' },
       standard: { title: 'Standard', kind: 'toolbar' },
       status: { title: 'Status bar', kind: 'toolbar', closable: false },
     };

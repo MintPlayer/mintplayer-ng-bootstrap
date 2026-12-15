@@ -1,47 +1,114 @@
 import { describe, expect, it } from 'vitest';
-import type { DockPanesOptions, DockSplitNode, DockStackNode } from '../dock-layout';
-import { dockSplitConstraints, dockStackConstraint } from './constraints';
+import type { DockLayoutNode, DockPanesOptions, DockSplitNode, DockStackNode } from '../dock-layout';
+import { dockFitPanes, dockNodeBounds, dockSplitConstraints, dockStackStartSize } from './constraints';
 
 const stack = (...panes: string[]): DockStackNode => ({ kind: 'stack', panes });
+const split = (direction: 'horizontal' | 'vertical', children: DockLayoutNode[], sizes?: number[]): DockSplitNode => ({
+  kind: 'split',
+  direction,
+  children,
+  ...(sizes ? { sizes } : {}),
+});
 
-/** #474 D14 and S2: a stack's constraint along its parent split's axis, from its panes. */
-describe('dockStackConstraint', () => {
-  const panes: DockPanesOptions = {
-    strip: { size: 'auto' },
-    fixed: { size: 120 },
-    narrow: { minSize: 80 },
-    wide: { minSize: 200, maxSize: 500 },
-    capped: { maxSize: 300 },
-  };
+const panes: DockPanesOptions = {
+  strip: { size: 'auto' },
+  fixed: { size: 120 },
+  narrow: { minWidth: 80 },
+  wide: { minWidth: 200, maxWidth: 500 },
+  capped: { maxWidth: 300 },
+  tall: { minHeight: 150 },
+  odd: { minWidth: 300, maxWidth: 100 },
+};
 
-  it('is flexible with the dock minimum when no pane says otherwise', () => {
-    expect(dockStackConstraint(stack('a'), panes, 48)).toEqual({ size: null, minSize: 48, maxSize: null });
-  });
-
+/** #493 D2, D3: where a stack starts, when every pane agrees. */
+describe('dockStackStartSize', () => {
   it('takes a size every pane agrees on', () => {
-    expect(dockStackConstraint(stack('strip'), panes, 48).size).toBe('auto');
-    expect(dockStackConstraint(stack('fixed'), panes, 48).size).toBe(120);
-    expect(dockStackConstraint(stack('strip', 'fixed'), panes, 48).size).toBeNull();
-    expect(dockStackConstraint(stack('fixed', 'a'), panes, 48).size).toBeNull();
+    expect(dockStackStartSize(stack('strip'), panes)).toBe('auto');
+    expect(dockStackStartSize(stack('fixed'), panes)).toBe(120);
+    expect(dockStackStartSize(stack('strip', 'fixed'), panes)).toBeNull();
+    expect(dockStackStartSize(stack('fixed', 'a'), panes)).toBeNull();
+    expect(dockStackStartSize(stack('a'), panes)).toBeNull();
+  });
+});
+
+/** #493 D4, D5: bounds per axis, carried through nested splits. */
+describe('dockNodeBounds', () => {
+  it('gives a stack the dock minimum when no pane says otherwise', () => {
+    expect(dockNodeBounds(stack('a'), 'width', panes, 48)).toEqual({ min: 48, max: null });
   });
 
-  it('takes the largest minimum and the smallest maximum, so a tab switch never resizes it', () => {
-    expect(dockStackConstraint(stack('narrow', 'wide'), panes, 48)).toEqual({ size: null, minSize: 200, maxSize: 500 });
-    expect(dockStackConstraint(stack('wide', 'capped'), panes, 48).maxSize).toBe(300);
-    expect(dockStackConstraint(stack('narrow'), panes, 100).minSize).toBe(100);
+  it('takes a stack’s largest minimum and smallest maximum on that axis, so a tab switch never resizes it', () => {
+    expect(dockNodeBounds(stack('narrow', 'wide'), 'width', panes, 48)).toEqual({ min: 200, max: 500 });
+    expect(dockNodeBounds(stack('wide', 'capped'), 'width', panes, 48).max).toBe(300);
+    expect(dockNodeBounds(stack('narrow'), 'width', panes, 100).min).toBe(100);
+  });
+
+  it('reads only the bounds of its own axis', () => {
+    expect(dockNodeBounds(stack('wide'), 'height', panes, 48)).toEqual({ min: 48, max: null });
+    expect(dockNodeBounds(stack('tall'), 'height', panes, 48)).toEqual({ min: 150, max: null });
+    expect(dockNodeBounds(stack('tall'), 'width', panes, 48)).toEqual({ min: 48, max: null });
+  });
+
+  it('lets a minimum win over a smaller maximum', () => {
+    expect(dockNodeBounds(stack('odd'), 'width', panes, 48)).toEqual({ min: 300, max: 300 });
+  });
+
+  it('gives a column the largest of its panes’ minimums across it, wherever it stands', () => {
+    // A palette alone and the same palette in a column keep one minimum width (bug 1).
+    const column = split('vertical', [stack('wide'), stack('narrow')]);
+    expect(dockNodeBounds(column, 'width', panes, 48)).toEqual({ min: 200, max: 500 });
+    expect(dockNodeBounds(split('vertical', [stack('narrow'), stack('a')]), 'width', panes, 48)).toEqual({ min: 80, max: null });
+  });
+
+  it('sums its children along its own axis', () => {
+    const row = split('horizontal', [stack('wide'), stack('narrow'), stack('a')]);
+    expect(dockNodeBounds(row, 'width', panes, 48)).toEqual({ min: 328, max: null });
+    expect(dockNodeBounds(split('horizontal', [stack('wide'), stack('capped')]), 'width', panes, 48)).toEqual({ min: 248, max: 800 });
+  });
+
+  it('alternates sum and maximum through three levels', () => {
+    // A column holding a row of two palettes over a third.
+    const tree = split('vertical', [split('horizontal', [stack('wide'), stack('narrow')]), stack('a')]);
+    expect(dockNodeBounds(tree, 'width', panes, 48).min).toBe(280);
+    expect(dockNodeBounds(tree, 'height', panes, 48).min).toBe(96);
   });
 });
 
 describe('dockSplitConstraints', () => {
-  it('gives a nested split only the dock minimum along its parent axis', () => {
-    const split: DockSplitNode = {
-      kind: 'split',
-      direction: 'horizontal',
-      children: [stack('fixed'), { kind: 'split', direction: 'vertical', children: [stack('wide'), stack('a')] }],
-    };
-    expect(dockSplitConstraints(split, { fixed: { size: 120 }, wide: { minSize: 400 } }, 48)).toEqual([
-      { size: 120, minSize: 48, maxSize: null },
-      { size: null, minSize: 48, maxSize: null },
+  it('locks nothing: no stack has a size unless it is being fitted', () => {
+    const row = split('horizontal', [stack('strip'), stack('fixed'), stack('a')]);
+    expect(dockSplitConstraints(row, panes, 48).map((c) => c.size)).toEqual([null, null, null]);
+  });
+
+  it('gives a stack being fitted its starting size for one frame', () => {
+    const row = split('horizontal', [stack('strip'), stack('fixed'), stack('a')]);
+    expect(dockSplitConstraints(row, panes, 48, ['strip', 'fixed', 'a']).map((c) => c.size)).toEqual(['auto', 120, null]);
+  });
+
+  it('gives each child the bounds of the split’s own axis, a nested split its panes’ bounds', () => {
+    const row = split('horizontal', [stack('wide'), split('vertical', [stack('narrow'), stack('tall')])]);
+    expect(dockSplitConstraints(row, panes, 48)).toEqual([
+      { size: null, minSize: 200, maxSize: 500 },
+      { size: null, minSize: 80, maxSize: null },
     ]);
+  });
+});
+
+/** #493 D2: a layout whose split has no weights fits its sized stacks once. */
+describe('dockFitPanes', () => {
+  it('lists the sized stacks of a split without sizes', () => {
+    const root = split('horizontal', [stack('strip'), stack('a'), stack('fixed')]);
+    expect(dockFitPanes({ root, floating: [] }, panes)).toEqual(['strip', 'fixed']);
+  });
+
+  it('leaves a split with sizes alone: those are the user’s', () => {
+    const root = split('horizontal', [stack('strip'), stack('a')], [1, 3]);
+    expect(dockFitPanes({ root, floating: [] }, panes)).toEqual([]);
+  });
+
+  it('treats sizes of the wrong length as missing, and looks into nested splits and floating windows', () => {
+    const root = split('horizontal', [split('vertical', [stack('strip'), stack('a')]), stack('b')], [1]);
+    const floating = [{ bounds: { left: 0, top: 0 }, root: split('vertical', [stack('fixed'), stack('c')]) }];
+    expect(dockFitPanes({ root, floating }, panes)).toEqual(['strip', 'fixed']);
   });
 });
