@@ -2,8 +2,8 @@
 
 Issue: [#493](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/493) · Plan:
 [dock-tool-window-sizing-493-plan.md](./dock-tool-window-sizing-493-plan.md) · Spikes:
-`docs/prd/spikes/issue-493/` · Status: **Draft, 2026-12-15.** The open questions (§8) need the owner's answer
-before M1.
+`docs/prd/spikes/issue-493/` · Status: **Accepted, 2026-12-15.** The owner answered Q1–Q7 in a grill the same day
+(§8). The spikes S1–S3 come next.
 
 Follow-up PR: [#494 auto-hide](./dock-auto-hide-494.md) builds on this one. It ships separately (the owner left
 the split to Claude; see the auto-hide PRD §1).
@@ -130,6 +130,14 @@ and floating:
 - content that fills (a canvas) fills exactly and nothing scrolls.
 A toolbar's body keeps clipping (#483 Q15). S2 measures all four cases in three engines before this is final.
 
+**D8. A change in the dock's size is shared in proportion** (Q7). Every panel keeps its share when the dock grows
+or shrinks, as the splitter does today (`fitSizes`, `splitter/src/splitter.ts:181`).
+- **On a narrow screen** everything gives way together, and the drawing is not squeezed to its minimum first.
+- **The stored weights** always match the screen, so a layout saved on one screen restores sensibly on another.
+- **On a wide screen** the palettes grow with the window, and the user drags them back.
+- A per-panel "this one absorbs the change" flag in the splitter (Visual Studio gives it to the documents) can be
+  added later without breaking anything.
+
 ### 5.4 The API change
 
 ```ts
@@ -169,24 +177,29 @@ export interface DockPaneOptions {
 | D5 | Nested splits carry their panes' bounds | Only `minPaneSize` (#474 S2): a column could be made narrower than its palettes allow |
 | D6 | Weighted panels always fit | — |
 | D7 | The pane host scrolls | Each consumer adds `overflow: auto` to its own content: every palette must remember it, and Mercator's do not |
+| D8 | A change in the dock's size is shared in proportion | The documents absorb it, as in Visual Studio: on a narrow screen the drawing reaches its minimum before any palette gives way, and the stored weights drift from the screen. Literal flexbox (equal growth): neither Visual Studio nor today |
 
 ## 7. Risks
 
 - **Stale weights in stored layouts.** A panel that was locked kept its old weight (`weightsFromPixels`), often the
   0.5 of `dockNodeBeside`. Once D1 lands, a palette docked beside the drawing in a saved layout can open at half
-  the dock. Q4 decides what to do about it. Mercator is the only known consumer with saved layouts.
+  the dock. Mercator, the only known consumer with saved layouts, resets them once (Q4).
 - **Consumers that relied on the clip.** Content larger than its pane was cut off before. It now scrolls. That is
   the point, but a consumer with a deliberately oversized child sees a scrollbar. S2 lists what it finds.
 - **Nested overflow.** A pane host that scrolls inside a column that also scrolls would give two scrollbars. D6
   keeps the column from overflowing, so only the host scrolls. S2 checks it.
 
-## 8. Open questions (for the owner)
+## 8. Questions answered (2026-12-15)
 
-| # | Question | Recommendation | Why |
+Answered by the owner in a grill. Where the owner left the choice to Claude, the answer says so. The owner's guide
+throughout: "more or less how Visual Studio behaves", which is "kind of like a CSS flexbox".
+
+| # | Question | Answer | Why |
 |---|---|---|---|
-| Q1 | Does `size: 'auto'` stop locking (D1, D2), reversing #474 D13's "a fixed size is what not resizable means"? | **Yes** | The lock causes both bugs. What Mercator wanted from it, palettes at their content's size, D2 keeps for the start |
-| Q2 | Does a number stop locking too (D3)? | **Yes**: `min` = `max` pins an extent | No demo or known consumer uses a number. One meaning for `size` |
-| Q3 | Per-axis bounds that nested splits carry (D4, D5)? Breaking: `minSize`/`maxSize` go | **Yes** | It removes the "width here, height there" surprise behind bug 1 for every bound, not just `size` |
-| Q4 | Stale weights in saved layouts (§7)? | **Mercator resets its saved layouts once** (a new storage key) | The dock cannot tell a weight the user chose from one a lock left behind. A migration in the dock would need a version field in the layout for one consumer |
-| Q5 | Does the dock's pane host scroll by default (D7)? | **Yes**, toolbars excepted | Visual Studio does, and it is what makes D6 safe |
-| Q6 | "Fit to content" by double-clicking a divider (with a key for it)? | **Not now** | D2 gives the content's size at docking. Add it later without breaking anything |
+| Q1 | Does `size: 'auto'` stop locking (D1, D2), reversing #474 D13's "a fixed size is what not resizable means"? | **Yes: a starting size** | The lock causes both bugs. What Mercator wanted from it, palettes at their content's size, D2 keeps for the start. A shrinkable lock still left bug 1; a per-axis lock still needed shrinking; "auto until dragged" needed a per-child flag in the layout |
+| Q2 | Does a number stop locking too (D3)? | **Yes**: `min` = `max` pins an extent | No demo or known consumer uses a number. One meaning for `size`. A pinned extent still gives way on a screen too small for every minimum (#474 D14) |
+| Q7 | When the dock grows or shrinks, which panels take the change (D8)? | **Every panel, in proportion** (Claude's choice) | It works on narrow screens, and the stored weights match the screen. "The documents absorb it" (Visual Studio) crushes the drawing first on a narrow screen and makes the weights drift |
+| Q3 | Per-axis bounds that nested splits carry (D4, D5)? Breaking: `minSize`/`maxSize` go | **Yes** (Claude's choice) | Without the carrying, a bound stops working as soon as a second palette joins the column: bug 1 again. Nothing in this repo sets `minSize`/`maxSize` |
+| Q4 | Stale weights in saved layouts (§7)? | **Mercator resets its saved layouts once** (a new storage key) | The dock cannot tell a weight the user chose from one a lock left behind. Keeping the layouts would open palettes at half the dock; a migration in the dock would need a version field in every layout for one consumer |
+| Q5 | Does the dock's pane host scroll by default (D7)? | **Yes**, toolbars excepted | Visual Studio does, and it is what makes D6 safe. S2 measures stray scrollbars and keyboard scrolling |
+| Q6 | "Fit to content" by double-clicking a divider (with a key for it)? | **Not now** | D2 gives the content's size at docking, and Visual Studio has no such gesture. Add it later without breaking anything |

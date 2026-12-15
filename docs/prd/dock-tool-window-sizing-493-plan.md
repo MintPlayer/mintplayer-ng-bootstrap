@@ -2,8 +2,9 @@
 
 PRD: [dock-tool-window-sizing-493.md](./dock-tool-window-sizing-493.md)
 
-Status: **Draft, 2026-12-15.** Branch `fix/493-dock-tool-window-sizing`, from `master`. One PR here, then one
-small PR in MintPlayer.Spark (M7). #494 (auto-hide) is a separate PR on top of this one.
+Status: **M0 done, 2026-12-15** (the owner's grill answered Q1–Q7; see the PRD's §8). Branch
+`fix/493-dock-tool-window-sizing`, from `master`. One PR here, then one small PR in MintPlayer.Spark (M7). #494
+(auto-hide) is a separate PR on top of this one.
 
 Spike notes go in `docs/prd/spikes/issue-493/`, one short `S<n>-*.md` each: what was measured, where, and what it
 settles. Browser checks use the `playwright_node` MCP against the running demos.
@@ -15,7 +16,7 @@ runs **once**, in M6. Push once, at the end of M6.
 | Milestone | Scope |
 |---|---|
 | S1–S3 | Spikes (below) |
-| M0 | Grill: the owner answers Q1–Q6 of the PRD with the spike results in hand |
+| M0 | Grill: the owner answers the PRD's questions. **Done before the spikes** (2026-12-15); a spike that contradicts an answer goes back to the owner |
 | M1 | Specs for both bugs and the new rules (red) |
 | M2 | No locks; starting shares (D1–D3) |
 | M3 | Per-axis bounds through nested splits (D4, D5) |
