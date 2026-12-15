@@ -249,8 +249,9 @@ cancelled. Nothing has to be set up.
   so a list longer than the dock scrolls inside the window instead of being cut off.
 - **Only a window whose root is one stack sizes itself.** A splitter shares out the space it measures, so a window
   that holds a split always has a size (#492). A move that splits a window sized by its content (M then B on one of
-  its tabs, say) writes the size it has on screen into its `bounds`. A layout that gives a split window no `width`
-  or `height` gets 160 × 120 for each stack along that axis: two stacks one above the other are 160 × 240.
+  its tabs, say) grows it by the stack it split, as a pane from elsewhere does, and writes that size into its
+  `bounds` (at least 160 × 120). A layout that gives a split window no `width` or `height` gets 160 × 120 for each
+  stack along that axis: two stacks one above the other are 160 × 240.
 - **The `left` and `top` of such a window are where it wants to stand.** The dock measures it and draws it inside, also
   when `reconcileDockLayout` put it near the edge of a smaller viewport, where it cannot know the width. The layout
   keeps the wish. An app need not clamp it.

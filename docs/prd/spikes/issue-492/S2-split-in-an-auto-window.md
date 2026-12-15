@@ -50,3 +50,5 @@ Read in `dock.core.ts` at `4dc29bd9a`:
   size".
 - **Kept before the pane leaves its stack: 182 × 199**, `bounds: { left: 40, top: 20, width: 182, height: 199 }`,
   two stacks of 78px.
+- **Then grown by the split stack instead** (the PRD's revised D2, after the demo's e2e showed two palettes with 8px
+  of content each): **182 × 363**, two stacks of 160px, the 164px stack less the divider.

@@ -8,7 +8,16 @@ Status: **S1, S2 and M1–M4 done, 2026-12-15** (what was built is the PRD's §7
 Red in M1: the ui-core and Lit specs, by one targeted run (the D4 and D2 specs failed on the missing size; the D5
 specs passed, as they describe what stays). The e2e was not run red: S1 and S2 measured that failure in all three
 engines. Green in M4: compile-components-check; the dock unit specs of ui-core and the Lit front; the ng demo's dock
-e2e in Chromium, Firefox and WebKit; the spike probes rerun without a rule.
+e2e in Chromium and Firefox (the two engines its config runs); the spike probes, rerun without a rule, in Chromium,
+Firefox and WebKit.
+
+The first e2e run failed both new tests: the scroll test asked for the whole last tool to show in a pane shorter
+than one tool (it now asks for the end of it), and the move test tried to bring Draw into Modify's window by move
+mode, which offers docked stacks only. It now drags Draw onto the window's "Dock to center" button. The second run
+showed D2 as first built (keep the on-screen size) leaving each palette 8px of content; D2 was revised to grow the
+window by the stack it split (PRD §3, §7). After that change, which only touches a move inside an auto-sized
+window, the dock's unit specs and the two #492 e2e tests were run again; the other 97 dock e2e tests had passed
+against the first build.
 
 Spike notes are in `docs/prd/spikes/issue-492/`: `harness.mjs` serves the real Lit dock from source on
 127.0.0.1:4792 (`?scene=…&rule=…`), `probe.mjs` measures every scene in Chromium, Firefox and WebKit,

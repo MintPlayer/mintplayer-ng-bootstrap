@@ -2401,10 +2401,15 @@ function attachDock(api: Api): () => void {
       done();
       return;
     }
-    // Rearranging inside one window keeps its size; a pane from elsewhere grows it (below). Kept here, while the
-    // window still holds the panes it was measured with (#492 D2).
+    // Rearranging inside a window with a size keeps that size; a pane from elsewhere grows the window (below). So does
+    // a move that splits a window sized by its content (#492 D2): its splitter needs a size, and the stack it splits
+    // keeps what it showed. Grown here, while the window still holds the panes it was measured with.
     const within = source.context === 'floating' && target.context === 'floating' && source.index === target.index;
-    if (within && zone !== 'center') keepFloatingSize(target.index);
+    const splitting = within && target.context === 'floating' && zone !== 'center' ? work.floating[target.index] : undefined;
+    const grownWithin =
+      splitting && target.context === 'floating' && isAutoSized(splitting)
+        ? growForMerge(target.index, targetPath, target.node, drag.sourceSize, zone)
+        : undefined;
     removePaneFromLocation(source, pane);
     if (zone === 'center') {
       addPaneToLocation(target, pane);
@@ -2423,7 +2428,7 @@ function attachDock(api: Api): () => void {
         commit();
         return;
       }
-      const share = within ? undefined : growForMerge(target.index, targetPath, target.node, drag.sourceSize, zone);
+      const share = within ? grownWithin : growForMerge(target.index, targetPath, target.node, drag.sourceSize, zone);
       floating.root = dockNodeBeside(floating.root, target.node, stack, zone, share);
       floating.activePane = pane;
     }
@@ -2431,10 +2436,10 @@ function attachDock(api: Api): () => void {
   };
 
   /**
-   * A window about to hold a split keeps the size it has on screen, written into its layout (#492 D2): a splitter
-   * shares out the space it measures, and a window sized by its content gives it none. An axis not measured yet
-   * stays unwritten, for `normalizeDockSnapshot` to size from the tree, rather than 0. A window with both sizes is
-   * left as it is. Returns no share: the split halves the window.
+   * A window about to hold a split, when nothing says how much it should grow, keeps the size it has on screen,
+   * written into its layout (#492 D3): a splitter shares out the space it measures, and a window sized by its content
+   * gives it none. An axis not measured yet stays unwritten, for `normalizeDockSnapshot` to size from the tree, rather
+   * than 0. A window with both sizes is left as it is. Returns no share: the split halves the window.
    */
   const keepFloatingSize = (index: number): undefined => {
     const bounds = work.floating[index]?.bounds;

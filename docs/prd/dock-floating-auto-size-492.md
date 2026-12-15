@@ -47,10 +47,13 @@ Paths are under `libs/mintplayer-ui-core/dock/src/`.
   the height `100%` gave (S1: unchanged to the pixel). No `data-auto-height` qualifier, so one sentence covers both
   kinds of window and both kinds of root. The base `.dock-stack` / `.dock-split` rules stay, for stacks inside
   splitter panes, which are blocks.
-- **D2. A window whose root becomes a split keeps the size it has, in pixels.** Where a move docks a pane beside
-  another inside the same window, the core writes the window's on-screen size into `bounds` first, on each axis it
-  has measured, so "rearranging inside one window keeps its size" holds for an auto window too. A pane from elsewhere
-  still grows it (#474 D3).
+- **D2. A window sized by its content that a move splits gets a size, grown by the stack it split.** Where a move
+  docks a pane beside another inside the same window, and the window has an axis without pixels, the core treats
+  the move as a pane from elsewhere does (#474 D3, `growForMerge`): the window grows by the moving pane's stack along
+  the split's axis, and both axes are written in pixels. So nothing it showed shrinks, and its splitter has space to
+  share. A window that already has a size keeps it, as before ("rearranging inside one window keeps its size").
+  *(Revised during M4: first built as "keeps the size it has on screen". In the demo that left each of two palettes
+  8px of content, the window's chrome and two captions taking the rest; see §7.)*
 - **D3. The same when the incoming pane has no size.** `growForMerge` without a measured incoming pane keeps the
   window's size instead of leaving it auto.
 - **D4. A layout with a split root never arrives without a size.** `normalizeDockSnapshot` gives such a window each
@@ -68,6 +71,10 @@ Paths are under `libs/mintplayer-ui-core/dock/src/`.
 - A window sized by its content whose root is a split, sized *from its content* (the sum of its stacks). The
   splitter shares out measured space; doing that would need a measuring pass like #485 D9. Nothing asks for it.
 - #490's three gaps and #488 (the resizable's handles): other issues, untouched.
+- **Found along the way:** move mode (M on a tab) offers the docked stacks and Float, never a stack in a floating
+  window (`buildCandidates` walks `work.root` only). A pointer can dock a pane into a floating window; the keyboard
+  cannot, which the workspace's accessibility rules count as a missing keyboard equivalent. It predates this issue
+  (#474) and is a feature of its own, so it is reported rather than built here.
 
 ## 5. Tests
 
@@ -91,11 +98,18 @@ Paths are under `libs/mintplayer-ui-core/dock/src/`.
 ## 7. As built
 
 - **D1** is one rule beside `.dock-floating__stack` in `dock.scoped.scss`, for both roots, in every window.
-- **D2** is `keepFloatingSize` in `dock.core.ts`. It runs in `handleDrop` **before** the pane leaves its stack: the
-  dock keys a window's measurement by the panes it holds, so after the removal the measurement no longer matched and
-  the box came back 0 × 0 (S2, "After the fix"). It writes only into a window that has an axis without pixels, so a
-  move inside a window with a size changes its bounds no more than before; and only the axes it has measured.
-- **D3**: `growForMerge` calls the same function when the incoming pane has no size.
+- **D2** calls `growForMerge` from `handleDrop` for a move inside an auto-sized window, with the moving pane's stack
+  as the incoming size. It runs **before** the pane leaves its stack: the dock keys a window's measurement by the
+  panes it holds, so after the removal the measurement no longer matched and the box came back 0 × 0 (S2, "After the
+  fix"). A window with both sizes is not touched, so a move inside it changes its bounds no more than before. A
+  written size obeys the floor every stored size does (160 × 120, `floorFloatingBounds`): in the demo, Draw and
+  Modify as tabs make a window about 152px wide, which becomes 160.
+- **D2, first build.** The window kept its on-screen size. The e2e showed what that means for small windows: Draw
+  and Modify as tabs, about 152 × 110, split one above the other inside 160 × 120, with the window's chrome and two
+  tool captions, left each palette's content 8px. Growing by the split stack keeps each palette's room (the harness:
+  a 182 × 199 window with a 164px stack becomes 182 × 363, two stacks of 160).
+- **D3** is `keepFloatingSize`: `growForMerge` calls it when the incoming pane has no size, to keep the window's
+  on-screen size, on the axes it has measured.
 - **D4** is `sizeSplitFloatingBounds` (with `floatingTreeMinimum`) in `core/snapshot.ts`, applied by
   `normalizeDockSnapshot` before the floor. Both are private: the public surface is `normalizeDockSnapshot`, which
   every layout passes through.

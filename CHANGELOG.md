@@ -25,9 +25,10 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 - **Dock: a floating window sized by its content scrolls, and never collapses (issue #492).** A window without a
   height of its own stops at the dock's height, and its pane now scrolls the rest instead of cutting it off. A
-  window whose root is a split always has a size: a move that splits a window sized by its content keeps the size it
-  has on screen, and a layout that gives a split window no `width` or `height` gets 160 × 120 per stack along that
-  axis. Before, such a window collapsed to its caption. Apps that copied the issue's CSS rule can drop it.
+  window whose root is a split always has a size: a move that splits a window sized by its content grows it by the
+  stack it split, as a pane from elsewhere does, and a layout that gives a split window no `width` or `height` gets
+  160 × 120 per stack along that axis. Before, such a window collapsed to its caption. Apps that copied the issue's
+  CSS rule can drop it.
 
 ### Changed
 

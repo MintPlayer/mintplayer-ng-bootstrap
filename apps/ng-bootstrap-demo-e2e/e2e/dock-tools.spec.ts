@@ -190,27 +190,29 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
         return box.y + box.height <= outer.y + outer.height + 1 && inner.y + inner.height <= box.y + box.height + 1;
       })
       .toBe(true);
-    // The pane holds what does not fit, and scrolls to it: the last tool can be reached.
+    // The pane holds what does not fit, and scrolls to it: the end of the last tool can be reached. (The pane is
+    // shorter than one tool here, so only its lower part shows.)
     expect(await content.evaluate((el) => getComputedStyle(el).overflowY === 'auto' && el.scrollHeight > el.clientHeight + 1)).toBe(true);
     await content.evaluate((el) => (el.scrollTop = el.scrollHeight));
     const last = (await dock.getByRole('group', { name: 'Modify tools' }).getByRole('button').last().boundingBox())!;
     const shown = (await content.boundingBox())!;
     expect(last.y + last.height).toBeLessThanOrEqual(shown.y + shown.height + 1);
-    expect(last.y).toBeGreaterThanOrEqual(shown.y - 1);
+    expect(last.y + last.height).toBeGreaterThan(shown.y);
   });
 
   test('a palette moved below another inside a window sized by its content keeps the window whole (#492)', async ({ page }) => {
     const dock = cad(page);
-    // Draw, by keyboard, into Modify's window as a tab: a window sized by its content that holds two palettes.
-    await dock.getByRole('button', { name: 'Move pane: Draw', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    await expect.poll(() => announcement(dock)).toMatch(/Move mode for pane Draw/);
-    for (let i = 0; i < 40; i++) {
-      await page.keyboard.press('ArrowRight');
-      const last = (await announcement(dock)).split('\n').filter(Boolean).pop() ?? '';
-      if (/Center of/.test(last) && /Modify/.test(last)) break;
-    }
-    await page.keyboard.press('Enter');
+    // Draw, by pointer, onto the middle of Modify's window as a tab: a window sized by its content that holds two
+    // palettes. (Move mode offers docked stacks only, so the keyboard cannot put a pane into a floating window.)
+    await dock.getByRole('button', { name: 'Move pane: Draw', exact: true }).hover();
+    await page.mouse.down();
+    const modify = (await dock.getByRole('region', { name: 'Modify', exact: true }).boundingBox())!;
+    await page.mouse.move(modify.x + modify.width / 2, modify.y + modify.height / 2, { steps: 10 });
+    const center = dock.getByRole('button', { name: 'Dock to center', exact: true });
+    await expect(center).toBeVisible();
+    const target = (await center.boundingBox())!;
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 4 });
+    await page.mouse.up();
     const tabbed = dock.locator('.dock-floating').filter({ has: page.getByRole('tab', { name: 'Modify', exact: true }) });
     await expect(tabbed.getByRole('tab', { name: 'Draw', exact: true })).toBeVisible();
     await expect(tabbed).toHaveAttribute('data-auto-height', 'true');
@@ -222,11 +224,13 @@ test.describe('bs-dock-manager — toolbars, tool windows and edge guides (#474)
     const window = dock.locator('.dock-floating').filter({ has: page.getByRole('region', { name: 'Draw', exact: true }) });
     const regions = [window.getByRole('region', { name: 'Modify', exact: true }), window.getByRole('region', { name: 'Draw', exact: true })];
     await expect(regions[1]).toBeVisible();
-    // The window keeps the size it had, now its own, instead of collapsing to its chrome.
+    // Instead of collapsing to its chrome, the window gets a size of its own: its width, and its height grown by the
+    // stack it split, so each palette keeps the room it had. A stored size obeys the floor of a window whose chrome
+    // works, 160 × 120, and these palettes are narrower than that.
     expect(await window.evaluate((el) => el.hasAttribute('data-auto-width') || el.hasAttribute('data-auto-height'))).toBe(false);
     const after = (await window.boundingBox())!;
-    expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(2);
-    expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(2);
+    expect(Math.abs(after.width - Math.max(before.width, 160))).toBeLessThanOrEqual(2);
+    expect(after.height).toBeGreaterThan(before.height + 30);
     for (const region of regions) {
       const box = (await region.boundingBox())!;
       expect(box.height).toBeGreaterThan(30);
