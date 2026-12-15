@@ -2401,6 +2401,10 @@ function attachDock(api: Api): () => void {
       done();
       return;
     }
+    // Rearranging inside one window keeps its size; a pane from elsewhere grows it (below). Kept here, while the
+    // window still holds the panes it was measured with (#492 D2).
+    const within = source.context === 'floating' && target.context === 'floating' && source.index === target.index;
+    if (within && zone !== 'center') keepFloatingSize(target.index);
     removePaneFromLocation(source, pane);
     if (zone === 'center') {
       addPaneToLocation(target, pane);
@@ -2419,13 +2423,25 @@ function attachDock(api: Api): () => void {
         commit();
         return;
       }
-      // Rearranging inside one window keeps its size; a pane from elsewhere grows it.
-      const within = source.context === 'floating' && source.index === target.index;
       const share = within ? undefined : growForMerge(target.index, targetPath, target.node, drag.sourceSize, zone);
       floating.root = dockNodeBeside(floating.root, target.node, stack, zone, share);
       floating.activePane = pane;
     }
     done();
+  };
+
+  /**
+   * A window about to hold a split keeps the size it has on screen, written into its layout (#492 D2): a splitter
+   * shares out the space it measures, and a window sized by its content gives it none. An axis not measured yet
+   * stays unwritten, for `normalizeDockSnapshot` to size from the tree, rather than 0. A window with both sizes is
+   * left as it is. Returns no share: the split halves the window.
+   */
+  const keepFloatingSize = (index: number): undefined => {
+    const bounds = work.floating[index]?.bounds;
+    const box = floatingBox(index);
+    if (!bounds || !box || (bounds.width !== undefined && bounds.height !== undefined)) return undefined;
+    setFloatingBox(index, box, { width: box.width > 0, height: box.height > 0 });
+    return undefined;
   };
 
   /**
@@ -2435,7 +2451,8 @@ function attachDock(api: Api): () => void {
   const growForMerge = (index: number, targetPath: DockPath, targetNode: DockLayoutNode, incoming: DockSize | null, zone: DropZone): number | undefined => {
     const window = work.floating[index];
     const box = floatingBox(index);
-    if (zone === 'center' || !window || !box || !incoming) return undefined;
+    if (zone === 'center' || !window || !box) return undefined;
+    if (!incoming) return keepFloatingSize(index);
     const horizontal = zone === 'left' || zone === 'right';
     // Spliced into a split along the same axis, the newcomer shares that split; otherwise the target's slot.
     const parent = findParentSplit(window.root, targetNode);

@@ -124,6 +124,29 @@ export const FLOATING_INTAKE_MINIMUM = { width: 160, height: 120 } as const;
  * a toolbar may be in a tray. A floor here would open a status bar up into a
  * 120px box.
  */
+/**
+ * The smallest size of a window that holds `node`: `FLOATING_INTAKE_MINIMUM` for each stack along each axis. Two
+ * stacks one above the other are 160 × 240, two side by side 320 × 120.
+ */
+function floatingTreeMinimum(node: DockLayoutNode): { width: number; height: number } {
+  if (node.kind === 'stack') return { ...FLOATING_INTAKE_MINIMUM };
+  const sizes = node.children.map(floatingTreeMinimum);
+  const sum = (axis: 'width' | 'height') => sizes.reduce((total, size) => total + size[axis], 0);
+  const widest = (axis: 'width' | 'height') => Math.max(0, ...sizes.map((size) => size[axis]));
+  return node.direction === 'horizontal' ? { width: sum('width'), height: widest('height') } : { width: widest('width'), height: sum('height') };
+}
+
+/**
+ * A window whose root is a split, with an axis it has no pixels for, gets that axis from `floatingTreeMinimum`
+ * (#492 D4). A splitter shares out the space it measures, and a window sized by its content gives it none: the
+ * window would collapse to its chrome. A window whose root is one stack keeps sizing itself (#474 D16).
+ */
+function sizeSplitFloatingBounds(bounds: DockFloatingPaneBounds, root: DockLayoutNode): DockFloatingPaneBounds {
+  if (root.kind !== 'split' || (bounds.width !== undefined && bounds.height !== undefined)) return bounds;
+  const minimum = floatingTreeMinimum(root);
+  return { ...bounds, width: bounds.width ?? minimum.width, height: bounds.height ?? minimum.height };
+}
+
 export function floorFloatingBounds(bounds: DockFloatingPaneBounds, toolbar: boolean): DockFloatingPaneBounds {
   const { width, height, ...position } = bounds;
   if (toolbar) return width === undefined ? position : { ...position, width };
@@ -162,7 +185,8 @@ export function compactFloatingZIndex(windows: readonly DockFloatingStackLayout[
  * - with `panes`, toolbars found in a stack moved to the first row of the top
  *   tray, and anything in a tray that is not a toolbar floated (#474 D9);
  * - every floating window's pixel sizes floored (`floorFloatingBounds`; a
- *   toolbar window, known only with `panes`, has no floor and no height);
+ *   toolbar window, known only with `panes`, has no floor and no height), and a
+ *   window whose root is a split given the sizes it lacks (#492 D4);
  * - trays without empty rows or duplicates, and without a pane the tree holds;
  * - `closed` keeping one entry per pane that is not open (#474 D15);
  * - the windows' `zIndex` compacted once one passes `FLOATING_Z_CEILING` (#483);
@@ -202,7 +226,7 @@ export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: Dock
       if (!root) return null;
       const held = collectPaneNames(root);
       const next: DockFloatingStackLayout = { ...window, root };
-      next.bounds = floorFloatingBounds(window.bounds, isToolbarWindow(next, panes));
+      next.bounds = floorFloatingBounds(sizeSplitFloatingBounds(window.bounds, root), isToolbarWindow(next, panes));
       if (!next.activePane || !held.includes(next.activePane)) {
         const fallback = findFirstPaneName(root);
         if (fallback) next.activePane = fallback;
