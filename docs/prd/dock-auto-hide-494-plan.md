@@ -2,7 +2,8 @@
 
 PRD: [dock-auto-hide-494.md](./dock-auto-hide-494.md)
 
-Status: **S1–S5 and M0–M8 done, 2026-12-15** (the local sweep; the PR body lists it); M9 after the release. The PRD's §9 records
+Status: **S1–S5 and M0–M8 done, 2026-12-15** (the local sweep; the PR body lists it). S5's NVDA check was replaced,
+at the owner's word, by a read of Chromium's accessibility tree through DevTools. M9 after the release. The PRD's §9 records
 where the build differs from the design. Branch
 `feat/494-dock-auto-hide`, from `fix/493-dock-tool-window-sizing`: the
 slide-out uses #493's bounds and scrolling. Once #493 is squashed into `master`, this branch is rebased onto

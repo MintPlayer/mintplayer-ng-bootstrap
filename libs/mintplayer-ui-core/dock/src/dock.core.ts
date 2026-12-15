@@ -88,6 +88,7 @@ import {
 import {
   DOCK_LABELS,
   DOCK_SLIDE_OUT_SHARE,
+  DOCK_SLIDE_OUT_SHARE_RANGE,
   DOCK_VISUAL_IDLE,
   connectDock,
   dockLabel,
@@ -807,7 +808,7 @@ function attachDock(api: Api): () => void {
     const bottom = docked.bottom - (strip('bottom')?.height ?? 0);
     return { left, right, top, bottom, width: right - left, height: bottom - top };
   };
-  const clampShare = (share: number) => Math.min(0.95, Math.max(0.05, share));
+  const clampShare = (share: number) => Math.min(DOCK_SLIDE_OUT_SHARE_RANGE.max, Math.max(DOCK_SLIDE_OUT_SHARE_RANGE.min, share));
   const sharedAt = (side: DockTraySide, x: number, y: number): number | null => {
     const cell = treeCell();
     if (!cell || cell.width <= 0 || cell.height <= 0) return null;

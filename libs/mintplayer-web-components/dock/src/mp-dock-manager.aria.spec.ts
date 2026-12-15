@@ -316,8 +316,36 @@ describe('auto-hide (#494 §5.4)', () => {
       'vertical',
       0,
     ]);
+    // Its value is the share in percent, within the range the resizer keeps it in, and it names what it resizes.
+    expect(resizer.getAttribute('aria-controls')).toBe(slideOut.id);
+    expect([resizer.getAttribute('aria-valuemin'), resizer.getAttribute('aria-valuemax')]).toEqual(['5', '95']);
+    const now = Number(resizer.getAttribute('aria-valuenow'));
+    expect(now).toBeGreaterThanOrEqual(5);
+    expect(now).toBeLessThanOrEqual(95);
+    expect(resizer.getAttribute('aria-valuetext')).toBe(`${now}%`);
+    // The state follows a key press in the same render: a right-hand slide-out grows with ArrowLeft.
+    resizer.focus();
+    resizer.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    await settle();
+    const grown = dock.querySelector<HTMLElement>('.dock-slideout__resizer')!;
+    expect(grown.getAttribute('aria-valuenow')).toBe(String(now + 2));
+    expect(grown.getAttribute('aria-valuetext')).toBe(`${now + 2}%`);
     // Not a dialog: nothing is modal, and the page around it stays in the tree.
     expect(slideOut.hasAttribute('aria-modal')).toBe(false);
+  });
+
+  it('takes the state back when it slides back: collapsed, controlling nothing', async () => {
+    await mount();
+    pinOf('modify')!.click();
+    await settle();
+    stripTab('organise').click();
+    await settle();
+    dock.querySelector<HTMLElement>('.dock-slideout')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle();
+    expect(dock.querySelector('.dock-slideout')).toBeNull();
+    expect(stripTab('organise').getAttribute('aria-expanded')).toBe('false');
+    expect(stripTab('organise').hasAttribute('aria-controls')).toBe(false);
+    expect(document.activeElement).toBe(stripTab('organise'));
   });
 
   it('announces a pin', async () => {

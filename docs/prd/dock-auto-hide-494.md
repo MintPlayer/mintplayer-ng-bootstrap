@@ -292,6 +292,12 @@ The spikes' notes are in `docs/prd/spikes/issue-494/`. Where the build differs f
   copy, so writing `activePane` or `share` into it changed nothing (the Lit spec caught it).
 - **The demo** hides Properties on the right (plan M6 said the left): the existing e2e measure the docked palettes
   from the docked area's left edge, and Draw keeps that edge.
+- **The resizer's range** is the one the core clamps the share to: `aria-valuemin` 5 and `aria-valuemax` 95, with an
+  `aria-valuetext` ("22%") as the splitter's dividers have. A stored share outside it is shown clamped. §5.4 did not
+  name the resizer's attributes; S5 lists them.
+- **No NVDA pass.** The owner had no time for one; instead the accessibility tree Chromium hands to a screen reader
+  was read through the DevTools protocol, at rest, open, after Escape and in the server's HTML (S5). Every role, name
+  and state of §5.4 is there.
 
-Open for the owner: which way the left strip reads (S1), and an NVDA pass over the strips and the slide-out (S5).
+Open for the owner: which way the left strip reads (S1).
 

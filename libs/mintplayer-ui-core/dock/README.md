@@ -113,7 +113,8 @@ where it stood.
 - **Accessibility.** A strip is a `toolbar` named "Auto-hidden panes, left" with one Tab stop; the arrows
   move along it. A tab is a disclosure button: `aria-expanded`, and `aria-controls` naming the slide-out while
   it is open. Opening moves the focus into the slide-out, a `region` named by its pane's title; it is not a
-  dialog and traps nothing. Escape returns the focus to the tab. The pin buttons are named for what a press
+  dialog and traps nothing. Escape returns the focus to the tab. Its resizer is a `separator` ("Resize
+  Properties") whose value is the share in percent, from 5 to 95. The pin buttons are named for what a press
   does ("Auto-hide Draw", "Pin Draw"), with no pressed state. Before the dock is live, the strips render with
   their tabs disabled and no role.
 

@@ -913,6 +913,8 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
 
 /** A slide-out whose group remembers no share takes this much of the docked area. */
 export const DOCK_SLIDE_OUT_SHARE = 0.25;
+/** The range its resizer keeps the share in; the resizer's `aria-valuemin` and `aria-valuemax` say the same. */
+export const DOCK_SLIDE_OUT_SHARE_RANGE = { min: 0.05, max: 0.95 } as const;
 
 export const dockStripTabId = (rootId: string, pane: string): string => `${rootId}-autohide-${slug(pane, 'pane')}`;
 export const dockSlideOutId = (rootId: string): string => `${rootId}-slideout`;
@@ -983,7 +985,8 @@ function slideOutView(o: DockViewOptions): DockSlideOutView | null {
   const id = dockSlideOutId(o.id);
   const title = dockPaneTitle(o.panes, pane);
   const bounds = dockNodeBounds({ kind: 'stack', panes: group.panes }, isSideways(side) ? 'width' : 'height', o.panes, o.minPaneSize);
-  const share = o.visual.autoHideShare ?? group.share ?? DOCK_SLIDE_OUT_SHARE;
+  const wanted = o.visual.autoHideShare ?? group.share ?? DOCK_SLIDE_OUT_SHARE;
+  const share = Math.min(DOCK_SLIDE_OUT_SHARE_RANGE.max, Math.max(DOCK_SLIDE_OUT_SHARE_RANGE.min, wanted));
   const live = o.hydrated ? null : true;
   const closeLabel = dockLabel(o.labels.close, { titles: title });
   const pinLabel = dockLabel(o.labels.pin, { title });
@@ -1009,9 +1012,11 @@ function slideOutView(o: DockViewOptions): DockSlideOutView | null {
       'aria-label': dockLabel(o.labels.resizeSlideOut, { title }),
       'aria-controls': id,
       'aria-orientation': isSideways(side) ? 'vertical' : 'horizontal',
-      'aria-valuemin': '0',
-      'aria-valuemax': '100',
+      // The share in percent, within the range the resizer keeps it in (as the splitter's dividers report theirs).
+      'aria-valuemin': String(Math.round(DOCK_SLIDE_OUT_SHARE_RANGE.min * 100)),
+      'aria-valuemax': String(Math.round(DOCK_SLIDE_OUT_SHARE_RANGE.max * 100)),
       'aria-valuenow': String(Math.round(share * 100)),
+      'aria-valuetext': `${Math.round(share * 100)}%`,
       'data-side': side,
     },
   };
