@@ -770,12 +770,28 @@ function attachDock(api: Api): () => void {
     doc.addEventListener('click', onSwallowedClick, true);
     doc.addEventListener('pointerup', onSwallowedUp, true);
   };
+  /**
+   * Focus that lands outside the slide-out, the strips and the overlays slides it back (D11). On the document, not
+   * the dock: focus that went into a body-host overlay (a dropdown opened in the pane) has left the dock already, so
+   * the dock hears nothing when it moves on from there to the page. Focus that goes nowhere (a press on a bare spot)
+   * fires nothing here: the press rule decides.
+   */
+  const onOutsideFocus = (event: FocusEvent) => {
+    if (openPane() === null || interacting() || paneMove || toolbarMove) return;
+    const target = event.composedPath()[0];
+    if (target instanceof Node && !insideSlideOut(target)) closeSlideOut();
+  };
   let watching = false;
   const watchOutside = (on: boolean) => {
     if (on === watching) return;
     watching = on;
-    if (on) doc.addEventListener('pointerdown', onOutsidePress, true);
-    else doc.removeEventListener('pointerdown', onOutsidePress, true);
+    if (on) {
+      doc.addEventListener('pointerdown', onOutsidePress, true);
+      doc.addEventListener('focusin', onOutsideFocus, true);
+    } else {
+      doc.removeEventListener('pointerdown', onOutsidePress, true);
+      doc.removeEventListener('focusin', onOutsideFocus, true);
+    }
   };
 
   /* the slide-out's resizer (D8): its share across the docked area, by pointer and by the arrow keys */
@@ -2932,9 +2948,7 @@ function attachDock(api: Api): () => void {
   const onFocusOut = (event: FocusEvent) => {
     const next = event.relatedTarget instanceof Node ? event.relatedTarget : null;
     if (next && !root.contains(next)) walking = false;
-    // Focus that leaves the slide-out and the strips, and goes to no overlay, slides it back (#494 D11).
-    // With no next target, focus went nowhere (a press on a bare spot, a re-render): the press rule decides.
-    if (next && openPane() !== null && !interacting() && !paneMove && !toolbarMove && !insideSlideOut(next)) closeSlideOut();
+    // Focus leaving the slide-out is onOutsideFocus's (#494 D11): it hears focus that comes from an overlay too.
     // Focus leaving the dock entirely cancels an armed move.
     if (paneMove && next && !root.contains(next)) {
       clearPaneMove();

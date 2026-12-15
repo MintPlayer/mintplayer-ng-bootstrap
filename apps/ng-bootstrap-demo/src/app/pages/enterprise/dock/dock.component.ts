@@ -8,6 +8,7 @@ import {
   DockLayoutInput,
   DockLayoutSnapshot,
   DockPanesOptions,
+  autoHideAllDockPanes,
   closeDockPane,
   dockOpenPanes,
   isDockPaneOpen,
@@ -141,11 +142,13 @@ export class DockComponent {
     drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
     draw: { title: 'Draw', kind: 'tool', size: 'auto' },
     modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+    properties: { title: 'Properties', kind: 'tool' },
     standard: { title: 'Standard', kind: 'toolbar' },
     status: { title: 'Status bar', kind: 'toolbar', closable: false },
   };
 
   // No `sizes`: the dock fits Draw to its content once, then it resizes like any other (#493).
+  // Properties starts auto-hidden on the right (#494): a tab on the strip slides it out.
   readonly cadLayout = signal<DockLayoutInput>({
     root: {
       kind: 'split',
@@ -156,8 +159,21 @@ export class DockComponent {
       ],
     },
     floating: [{ bounds: { left: 420, top: 64 }, root: { kind: 'stack', panes: ['modify'] } }],
+    autoHidden: [{ side: 'right', panes: ['properties'], at: [], share: 0.22 }],
     toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
   });
+
+  readonly cadProperties = [
+    { name: 'Layer', value: '0' },
+    { name: 'Colour', value: 'ByLayer' },
+    { name: 'Line type', value: 'Continuous' },
+    { name: 'Line weight', value: '0.25 mm' },
+  ];
+
+  /** Every palette beside the drawing goes to its strip (#494): a pure function, like the Windows menu. */
+  autoHideAll(): void {
+    this.cadLayout.set(autoHideAllDockPanes(this.cadLayout(), this.cadPanes));
+  }
 
   readonly drawTools = [
     { name: 'Line', glyph: '╱' },
@@ -193,9 +209,9 @@ export class DockComponent {
     this.standardGroups.update((groups) => (change.type === 'reset' ? STANDARD_GROUPS : applyButtonBarChange(groups, change)));
   }
 
-  private readonly cadWindowNames = ['draw', 'modify', 'standard'];
+  private readonly cadWindowNames = ['draw', 'modify', 'properties', 'standard'];
 
-  /** Opens a closed pane where it stood, or brings an open one to the front (a floating one is raised). */
+  /** Opens a closed pane where it stood, or brings an open one to the front (a floating one is raised, an auto-hidden one slides out). */
   showWindow(pane: string): void {
     this.cadLayout.set(showDockPane(this.cadLayout(), pane, this.cadPanes));
   }
@@ -207,7 +223,8 @@ export class DockComponent {
     const result = reconcileDockLayout(STALE_CAD_LAYOUT, {
       panes: Object.keys(this.cadPanes),
       paneOptions: this.cadPanes,
-      place: (pane) => (pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : 'closed'),
+      place: (pane) =>
+        pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : pane === 'properties' ? { kind: 'autoHidden', side: 'right' } : 'closed',
     });
     this.cadLayout.set(result.layout);
     this.reconcileReport.set({ dropped: result.dropped, added: result.added });
@@ -316,6 +333,8 @@ export class DockComponent {
       // Starts as wide (or tall) as its content; the user resizes it, and its content scrolls when it is too small.
       // To pin a width, give it the same minWidth and maxWidth.
       draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+      // A tool beside the documents can auto-hide: its caption has a pin button. canAutoHide: false keeps it pinned.
+      properties: { title: 'Properties', kind: 'tool' },
       standard: { title: 'Standard', kind: 'toolbar' },
       status: { title: 'Status bar', kind: 'toolbar', closable: false },
     };
@@ -328,8 +347,15 @@ export class DockComponent {
       },
       // A window with no width or height takes its content's size.
       floating: [{ bounds: { left: 420, top: 64 }, root: { kind: 'stack', panes: ['modify'] } }],
+      // A tab on the right strip; its slide-out takes 22% of the docked area.
+      autoHidden: [{ side: 'right', panes: ['properties'], at: [], share: 0.22 }],
       toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
     });
+
+    // Every palette beside the documents to its strip; pinDockPane puts one back.
+    autoHideAll() {
+      this.layout.set(autoHideAllDockPanes(this.layout(), this.panes));
+    }
 
     // A Windows menu: pure functions over the layout, in every framework.
     toggle(pane: string) {

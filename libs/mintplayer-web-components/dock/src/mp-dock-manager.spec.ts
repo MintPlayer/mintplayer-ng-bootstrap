@@ -774,11 +774,19 @@ describe('auto-hide (#494)', () => {
     inOverlay.focus();
     await settle();
     expect(slideOut()).not.toBeNull();
-    content('draw').focus();
+    // From the overlay straight to the page: the focus is outside the dock already, and still it slides back.
     outside.focus();
     await settle();
     expect(slideOut()).toBeNull();
     expect(document.activeElement).toBe(outside);
+    // And from the slide-out itself.
+    await open('draw');
+    content('draw').focus();
+    outside.focus();
+    await settle();
+    expect(slideOut()).toBeNull();
+    overlay.remove();
+    outside.remove();
   });
 
   it('slides back on a press outside, which reaches its target; with consume it is stopped there', async () => {

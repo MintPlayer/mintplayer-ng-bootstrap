@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef } from 'vue';
 import {
   BsDockManager,
+  autoHideAllDockPanes,
   closeDockPane,
   dockOpenPanes,
   isDockPaneOpen,
@@ -50,11 +51,13 @@ const cadPanes: DockPanesOptions = {
   drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
   draw: { title: 'Draw', kind: 'tool', size: 'auto' },
   modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+  properties: { title: 'Properties', kind: 'tool' },
   standard: { title: 'Standard', kind: 'toolbar' },
   status: { title: 'Status bar', kind: 'toolbar', closable: false },
 };
 
 // No `sizes`: the dock fits Draw to its content once, then it resizes like any other (#493).
+// Properties starts auto-hidden on the right (#494): a tab on the strip slides it out.
 const cadLayout = ref<DockLayoutInput>({
   root: {
     kind: 'split',
@@ -65,8 +68,21 @@ const cadLayout = ref<DockLayoutInput>({
     ],
   },
   floating: [{ bounds: { left: 420, top: 64 }, root: { kind: 'stack', panes: ['modify'] } }],
+  autoHidden: [{ side: 'right', panes: ['properties'], at: [], share: 0.22 }],
   toolbars: { top: [{ panes: ['standard'] }], bottom: [{ panes: ['status'] }] },
 });
+
+const cadProperties = [
+  { name: 'Layer', value: '0' },
+  { name: 'Colour', value: 'ByLayer' },
+  { name: 'Line type', value: 'Continuous' },
+  { name: 'Line weight', value: '0.25 mm' },
+];
+
+/** Every palette beside the drawing goes to its strip (#494). */
+function autoHideAll(): void {
+  cadLayout.value = autoHideAllDockPanes(cadLayout.value, cadPanes);
+}
 
 const drawTools = [
   { name: 'Line', glyph: '╱' },
@@ -110,7 +126,7 @@ function onStandardChange(change: ButtonBarChange): void {
   standardGroups.value = change.type === 'reset' ? STANDARD_GROUPS : applyButtonBarChange(standardGroups.value, change);
 }
 
-/** Opens a closed pane where it stood, or brings an open one to the front (a floating one is raised). */
+/** Opens a closed pane where it stood, or brings an open one to the front (a floating one is raised, an auto-hidden one slides out). */
 function showWindow(pane: string): void {
   cadLayout.value = showDockPane(cadLayout.value, pane, cadPanes);
 }
@@ -134,7 +150,8 @@ function restoreStaleLayout(): void {
   const result = reconcileDockLayout(STALE_CAD_LAYOUT, {
     panes: Object.keys(cadPanes),
     paneOptions: cadPanes,
-    place: (pane) => (pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : 'closed'),
+    place: (pane) =>
+      pane === 'modify' ? { kind: 'floating', bounds: { left: 420, top: 64 } } : pane === 'properties' ? { kind: 'autoHidden', side: 'right' } : 'closed',
   });
   cadLayout.value = result.layout;
   reconcileReport.value = { dropped: result.dropped, added: result.added };
@@ -155,7 +172,7 @@ const { layout: restored, dropped, added } = reconcileDockLayout(saved, {
 /** The Windows menu: one toggle per pane that can close, pressed while it is open. */
 const windows = computed(() => {
   const open = new Set(dockOpenPanes(cadLayout.value));
-  return ['draw', 'modify', 'standard'].map((pane) => ({ pane, title: cadPanes[pane]?.title ?? pane, open: open.has(pane) }));
+  return ['draw', 'modify', 'properties', 'standard'].map((pane) => ({ pane, title: cadPanes[pane]?.title ?? pane, open: open.has(pane) }));
 });
 
 function toggleWindow(pane: string): void {
@@ -179,7 +196,10 @@ const SOURCE = `<!-- dock: a template ref; history: ref({ back: false, forward: 
 </BsDockManager>`;
 
 const TOOLS_SOURCE = `<!-- panes: { draw: { title: 'Draw', kind: 'tool', size: 'auto' }, (starts at its content's size; resizable)
+            properties: { title: 'Properties', kind: 'tool' }, (beside the documents: a pin button auto-hides it)
             standard: { title: 'Standard', kind: 'toolbar' }, … } -->
+<!-- layout: { …, autoHidden: [{ side: 'right', panes: ['properties'], at: [], share: 0.22 }] }: a tab on the right strip -->
+<!-- every palette beside the documents to its strip: layout.value = autoHideAllDockPanes(layout.value, panes) -->
 <BsDockManager v-model:layout="layout" :panes="panes">
   <!-- 'vertical' beside the drawing, 'horizontal' above or below it, or floating -->
   <template #pane="{ pane, orientation }">
@@ -280,6 +300,9 @@ layout.value = isDockPaneOpen(layout.value, pane)
           <li><kbd>Enter</kbd> / <kbd>Space</kbd> / <kbd>M</kbd> on a palette's caption title — arm pane move mode, with the keys above.</li>
           <li>Double-click a floating toolbar's caption to put it back in its tray.</li>
           <li>The Standard toolbar is a button bar: <kbd>←</kbd> / <kbd>→</kbd> between its buttons (<kbd>↑</kbd> / <kbd>↓</kbd> in a side tray), <kbd>Home</kbd> / <kbd>End</kbd> to either end, <kbd>Enter</kbd> on More opens it.</li>
+          <li>Auto-hide: the pin button in a palette's caption sends the palette to the strip on its side. Only a palette beside the drawing has one.</li>
+          <li>On a strip: <kbd>Tab</kbd> reaches it once, <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> on a top or bottom strip) and <kbd>Home</kbd> / <kbd>End</kbd> move along its tabs, <kbd>Enter</kbd> / <kbd>Space</kbd> slides the pane out and moves the focus into it, and the same keys on that tab slide it back. <kbd>Shift</kbd> + click pins the pane.</li>
+          <li>In the slide-out: <kbd>Esc</kbd> slides it back and returns to its tab, and so does moving the focus or pressing outside it. Its pin button puts the palette back where it stood. On its inner edge, the arrow keys resize it (<kbd>Shift</kbd>: bigger steps), and <kbd>Home</kbd> / <kbd>End</kbd> go to its limits.</li>
         </ul>
       </details>
       <div class="dock-demo__windows" role="group" aria-label="Windows">
@@ -301,6 +324,7 @@ layout.value = isDockPaneOpen(layout.value, pane)
           @click="standardMode = standardMode === 'customize' ? 'use' : 'customize'"
         >Customize the Standard toolbar</button>
         <button type="button" class="btn btn-secondary" @click="restoreStaleLayout">Restore a stale layout</button>
+        <button type="button" class="btn btn-secondary" @click="autoHideAll">Auto-hide palettes</button>
       </div>
       <p v-if="reconcileReport" class="small" data-testid="reconcile-report">
         Dropped: {{ reconcileReport.dropped.join(', ') || 'none' }} · Added: {{ reconcileReport.added.join(', ') || 'none' }}
@@ -324,6 +348,12 @@ layout.value = isDockPaneOpen(layout.value, pane)
               :title="tool.name"
             >{{ tool.glyph }}</button>
           </div>
+          <dl v-else-if="pane === 'properties'" class="cad-properties">
+            <template v-for="property in cadProperties" :key="property.name">
+              <dt>{{ property.name }}</dt>
+              <dd>{{ property.value }}</dd>
+            </template>
+          </dl>
           <BsButtonBar
             v-else-if="pane === 'standard'"
             v-model:mode="standardMode"
@@ -346,7 +376,8 @@ layout.value = isDockPaneOpen(layout.value, pane)
     <section>
       <h2>Show a pane, restore a stale layout</h2>
       <p>
-        <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front.
+        <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front. An auto-hidden
+        one slides out, and stays auto-hidden.
         <code>reconcileDockLayout</code> takes a layout an older version of the app saved: panes the app no longer has
         are dropped, and new ones are placed (or recorded as closed).
       </p>
@@ -424,6 +455,26 @@ layout.value = isDockPaneOpen(layout.value, pane)
 .cad-tool:focus-visible {
   outline: 2px solid var(--bs-primary);
   outline-offset: 1px;
+}
+
+/* The Properties palette: names and values in two columns. */
+.cad-properties {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  /* the pane is taller than the list: keep the rows at the top instead of spreading them */
+  align-content: start;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.cad-properties dt {
+  font-weight: 500;
+}
+
+.cad-properties dd {
+  margin: 0;
 }
 
 .cad-status {
