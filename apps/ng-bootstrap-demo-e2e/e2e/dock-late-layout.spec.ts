@@ -39,7 +39,9 @@ test.describe('bs-dock-manager — a layout that arrives late (#498)', () => {
   test('fits the palettes below the drawing to their content, and keeps the fit as a weight', async ({ page }) => {
     const dock = phone(page);
     await expect(dock.locator('.splitter-pane[data-size]')).toHaveCount(0);
-    await expect(dock.getByRole('region', { name: 'Draw', exact: true })).toBeVisible();
+    // Draw and Modify share the stack: Draw is the front tab.
+    await expect(dock.getByRole('tab', { name: 'Draw', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(dock.getByRole('group', { name: 'Draw tools' })).toBeVisible();
     const [drawing, palettes] = await panelHeights(dock);
     // Even weights would give each half; the fit gives the palettes what they hold and the drawing the rest.
     expect(palettes).toBeLessThan((drawing + palettes) * 0.4);
