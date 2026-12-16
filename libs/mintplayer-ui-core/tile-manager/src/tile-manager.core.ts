@@ -11,6 +11,7 @@ import {
   TileManagerMachine,
   type TileDragMode,
   type TileLayoutChange,
+  type TileManagerEvent,
   type TileManagerInputPatch,
   type TilePart,
   type TileResizeMode,
@@ -125,6 +126,8 @@ const MACHINE_INPUTS = [
 const pushed = new WeakMap<TileManagerMachine, Readonly<TileManagerComponentInputs>>();
 /** Machines being synced from `view`: their notifications must not set state mid-render. */
 const syncing = new WeakSet<TileManagerMachine>();
+/** The attach that owns each machine now (the machine lives in the state, so it outlives an attach). */
+const owners = new WeakMap<TileManagerMachine, Api>();
 
 /**
  * Forwards the inputs that changed since the last call. Idempotent, so `view`
@@ -264,33 +267,16 @@ function attachTileManager(api: Api): () => void {
   const own = grid();
   if (own) positions.observe(own, { attributes: true, attributeFilter: ['style'], subtree: true });
 
+  owners.set(machine, api);
   const offEvents = machine.onEvent((event) => {
-    const fire = () => {
-      switch (event.type) {
-        case 'layoutchange': {
-          const { type: _, ...change } = event;
-          api.setState({ layouts: change.layouts });
-          api.emit('layoutChange', change);
-          break;
-        }
-        case 'layoutpreview': {
-          const { type: _, ...change } = event;
-          api.emit('layoutPreview', change);
-          break;
-        }
-        case 'columncountchange':
-          api.emit('columnCountChange', { columnCount: event.columnCount, previous: event.previous });
-          break;
-        case 'gestureblocked': {
-          const { type: _, ...blocked } = event;
-          api.emit('gestureBlocked', blocked);
-          break;
-        }
-      }
-    };
-    // An input pushed while rendering fires after the render, not inside it.
-    if (syncing.has(machine)) queueMicrotask(fire);
-    else fire();
+    // An input pushed while rendering reports after the render, not inside it. By then a re-attach (React
+    // StrictMode, a moved Lit element) may own the machine: it reports through whichever attach owns it then.
+    if (syncing.has(machine))
+      queueMicrotask(() => {
+        const owner = owners.get(machine);
+        if (owner) report(owner, event);
+      });
+    else report(api, event);
   });
 
   // ---- the DOM → the machine (delegated: the tiles are re-rendered freely) ----
@@ -370,5 +356,31 @@ function attachTileManager(api: Api): () => void {
     machine.cancelGesture();
     offEvents();
     offState();
+    if (owners.get(machine) === api) owners.delete(machine);
   };
+}
+
+/** A machine event, reported through `api`: the layout lands in the state, then the outputs fire. */
+function report(api: Api, event: TileManagerEvent): void {
+  switch (event.type) {
+    case 'layoutchange': {
+      const { type: _, ...change } = event;
+      api.setState({ layouts: change.layouts });
+      api.emit('layoutChange', change);
+      break;
+    }
+    case 'layoutpreview': {
+      const { type: _, ...change } = event;
+      api.emit('layoutPreview', change);
+      break;
+    }
+    case 'columncountchange':
+      api.emit('columnCountChange', { columnCount: event.columnCount, previous: event.previous });
+      break;
+    case 'gestureblocked': {
+      const { type: _, ...blocked } = event;
+      api.emit('gestureBlocked', blocked);
+      break;
+    }
+  }
 }

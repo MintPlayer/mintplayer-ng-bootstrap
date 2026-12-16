@@ -89,14 +89,31 @@ export interface ViewArgs<I, S, C, E = Record<never, never>> {
   readonly api: () => CoreApi<I, S, E> | null;
 }
 
-/** What `attach`, `inputsChanged` and the methods may do. Client only. */
+/**
+ * What `attach`, `inputsChanged` and the methods may do. Client only.
+ *
+ * One api per attach: it lives until the attach is torn down. That is when the component is destroyed, and
+ * also when a front attaches the same element again (React StrictMode mounts twice; a moved Lit element is
+ * disconnected and connected). Work still in flight then belongs to the old attach: its `setState` and `emit`
+ * write nothing any more, so the core must not keep "requested" or "loading" anywhere the next attach reads
+ * (the front's state, a map keyed by the element) without clearing it.
+ */
 export interface CoreApi<I, S, E> {
   /** The template's root element (the host itself where the root is `mp-host`). */
   readonly host: HTMLElement;
+  /**
+   * Aborted when this attach is torn down, after its disposer ran: the core's `takeUntilDestroyed`. Hand it
+   * to a fetch or an event listener, and check it after an await.
+   */
+  readonly signal: AbortSignal;
   inputs(): Readonly<I>;
   state(): Readonly<S>;
+  /** Writes nothing once `signal` is aborted. */
   setState(patch: Partial<S>): void;
-  /** Fires an output: an Angular `output()`, a React `on<Name>` prop, a Vue emit, a DOM event in Lit. */
+  /**
+   * Fires an output: an Angular `output()`, a React `on<Name>` prop, a Vue emit, a DOM event in Lit. Fires
+   * nothing once `signal` is aborted (Angular would report an emit on a destroyed `OutputRef`, NG0953).
+   */
   emit<K extends keyof E & string>(name: K, detail: E[K]): void;
 }
 
@@ -222,6 +239,8 @@ export function coreRuntime<I, S, P, E, C, PC, M>(
 ): CoreRuntime<I, S, E> {
   let api: CoreApi<I, S, E> | null = null;
   let dispose: (() => void) | void;
+  /** The current attach's lifetime: `api.signal`. */
+  let lifetime: AbortController | null = null;
   let last: Readonly<I> | null = null;
   // A model reports what the component did, never the consumer's own write: while the core
   // reacts to a model's own input, normalising that value (undefined to [], a clamp, a sort)
@@ -245,11 +264,16 @@ export function coreRuntime<I, S, P, E, C, PC, M>(
     },
     attachTo(host) {
       if (api) return;
+      // Each attach gets its own api and signal: a promise the last attach left behind holds the last api,
+      // whose writes go nowhere, so it cannot reach the front this attach now owns.
+      const { signal } = (lifetime = new AbortController());
       api = {
         host,
+        signal,
         inputs: hooks.inputs,
         state: hooks.state,
         setState: (patch) => {
+          if (signal.aborted) return;
           const next = { ...hooks.state(), ...patch };
           hooks.setState(next);
           const inputs = hooks.inputs();
@@ -257,7 +281,9 @@ export function coreRuntime<I, S, P, E, C, PC, M>(
             ?.filter((name) => name in patch && !Object.is(next[name], inputs[name]))
             .forEach((name) => (quiet.has(name) ? hooks.syncModel?.(name, next[name]) : hooks.writeModel?.(name, next[name])));
         },
-        emit: (name, detail) => hooks.emit(name, detail),
+        emit: (name, detail) => {
+          if (!signal.aborted) hooks.emit(name, detail);
+        },
       };
       // Inputs that changed between the first report and attaching (a form writing its
       // value during creation) are delivered now; the state was seeded before them.
@@ -286,8 +312,11 @@ export function coreRuntime<I, S, P, E, C, PC, M>(
       return method(api, ...args);
     },
     dispose() {
+      // The disposer may still write (an attach tidying its own state); nothing after it can.
       dispose?.();
       dispose = undefined;
+      lifetime?.abort();
+      lifetime = null;
       api = null;
     },
   };

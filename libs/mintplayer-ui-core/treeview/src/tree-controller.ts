@@ -179,6 +179,18 @@ export function attachTreeController(o: TreeControllerOptions): TreeController {
     }
   };
 
+  // An attach starts with nothing in flight (CoreApi). Loads the slice still lists were started by an attach
+  // that was torn down (React StrictMode, a moved Lit element) and write nothing when they land: start them again.
+  const inherited = o.slice().loadingIds;
+  if (inherited.length) {
+    o.patch({ loadingIds: [] });
+    const { index } = tree();
+    inherited
+      .map((id) => index.byId.get(id))
+      .filter((node): node is TreeNode => !!node)
+      .map(expand);
+  }
+
   o.root.addEventListener('click', onClick);
   o.root.addEventListener('keydown', onKeydown);
   return {

@@ -67,7 +67,9 @@ export const themeToggleCore = defineCore<ThemeToggleInputs, ThemeToggleState, {
     return () => {
       unsubscribe();
       api.host.removeEventListener('click', onClick);
+      // The timer that clears the announcement goes with this attach, so the announcement does too.
       clearTimeout(timers.get(api.host));
+      if (api.state().announcement) api.setState({ announcement: '' });
     };
   },
 });

@@ -90,13 +90,17 @@ interface Runtime {
   preEdit: { value: string; start: number } | null;
 }
 
-/** Per mounted field: the core object is shared by every instance. */
-const runtimes = new WeakMap<HTMLElement, Runtime>();
+/**
+ * Per attach, not per element: the core object is shared by every instance, and React StrictMode and a moved
+ * Lit element attach the same element again. A rules load the old attach started writes nothing once that
+ * attach is gone (`CoreApi.signal`), so the new attach must not find `rulesWanted` set and wait for it.
+ */
+const runtimes = new WeakMap<Api, Runtime>();
 const runtime = (api: Api): Runtime => {
-  let rt = runtimes.get(api.host);
+  let rt = runtimes.get(api);
   if (!rt) {
     rt = { rulesWanted: false, pending: Promise.resolve(), flags: Promise.resolve(), composing: false, preEdit: null };
-    runtimes.set(api.host, rt);
+    runtimes.set(api, rt);
   }
   return rt;
 };
@@ -190,9 +194,9 @@ function publish(api: Api) {
 function loadRules(api: Api, iso2: string) {
   const rt = runtime(api);
   rt.pending = loadPhoneRules(iso2).then((rules) => {
-    // A stale resolution (the country changed while the chunk was in flight)
-    // must not install the wrong country's rules.
-    if (!rules || countryOf(api) !== iso2) return;
+    // A stale resolution must not install anything: the attach is gone (it would reformat the field the next
+    // attach owns), or the country changed while the chunk was in flight (the wrong country's rules).
+    if (api.signal.aborted || !rules || countryOf(api) !== iso2) return;
     api.setState({ rules });
     // D17's async gap closes here: reformat what is already typed and
     // re-validate; the caret is safe because it anchors on digit count.
@@ -206,6 +210,8 @@ function wantRules(api: Api) {
   const rt = runtime(api);
   if (rt.rulesWanted) return;
   rt.rulesWanted = true;
+  // The state outlives an attach: an earlier attach of this element may have installed them already.
+  if (rulesFor(api.state().rules, countryOf(api))) return;
   loadRules(api, countryOf(api));
 }
 
@@ -369,6 +375,7 @@ export const phoneInputCore = defineCore<PhoneInputInputs, PhoneInputState, { vi
     const form = input.form;
     const onReset = () =>
       queueMicrotask(() => {
+        if (api.signal.aborted) return;
         api.setState({ digits: '', country: api.inputs().country?.trim().toLowerCase() || null });
         rt.preEdit = null;
         show(api);

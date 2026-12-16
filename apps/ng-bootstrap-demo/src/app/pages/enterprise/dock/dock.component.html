@@ -218,6 +218,41 @@
   <bs-code-snippet [code]="snippetToolsTs" [language]="'ts'"></bs-code-snippet>
   <bs-code-snippet [code]="snippetToolsHtml" [language]="'html'"></bs-code-snippet>
 
+  <h2>A layout that arrives late</h2>
+  <p>
+    An app often knows its layout only once the dock is on screen: on a phone the palettes go below the drawing, on a
+    wide screen they float beside it. Here the drawing stands alone until the dock has rendered; then the palettes
+    come as one stack below it, Draw in front (<code>showDockPane</code>). Their split has no <code>sizes</code>, so
+    the dock fits the stack to its content once it is on screen, however late the layout arrives. After that it is a
+    weight like any other, and its divider moves.
+  </p>
+  <div class="dock-demo__windows" role="group" aria-label="Phone layout">
+    <button type="button" [color]="Color.secondary" (click)="arrangePhone()">Arrange again</button>
+  </div>
+  <bs-dock-manager [(layout)]="phoneLayout" [panes]="phonePanes" aria-label="Phone workspace" class="dock-demo__surface dock-demo__phone">
+    <ng-container *bsDockManagerPane="let pane; let orientation = orientation">
+      @switch (pane) {
+        @case ('drawing') {
+          <div class="cad-drawing" role="img" aria-label="Drawing canvas"></div>
+        }
+        @case ('draw') {
+          <div class="cad-palette" [class.cad-palette--vertical]="orientation === 'vertical'" role="group" aria-label="Draw tools">
+            @for (tool of drawTools; track tool.name) {
+              <button type="button" class="cad-tool" [attr.aria-label]="tool.name" [title]="tool.name">{{ tool.glyph }}</button>
+            }
+          </div>
+        }
+        @case ('modify') {
+          <div class="cad-palette" [class.cad-palette--vertical]="orientation === 'vertical'" role="group" aria-label="Modify tools">
+            @for (tool of modifyTools; track tool.name) {
+              <button type="button" class="cad-tool" [attr.aria-label]="tool.name" [title]="tool.name">{{ tool.glyph }}</button>
+            }
+          </div>
+        }
+      }
+    </ng-container>
+  </bs-dock-manager>
+
   <h2>Capture &amp; restore layout</h2>
 
   <bs-code-snippet [code]="snippetCaptureTs" [language]="'ts'"></bs-code-snippet>

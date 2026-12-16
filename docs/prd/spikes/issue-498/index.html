@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>#498 probe</title>
+    <style>
+      body { margin: 0; }
+      /* A phone's docked area: 390 wide, the drawing and the tool stack share 600px. */
+      #app { width: 390px; height: 600px; }
+      #app > * { width: 100%; height: 100%; }
+      .probe-row { display: flex; gap: 4px; height: 44px; }
+      .probe-row > span { width: 40px; background: #ccc; }
+    </style>
+  </head>
+  <body>
+    <main id="app"></main>
+    <script type="module" src="/harness.ts"></script>
+  </body>
+</html>

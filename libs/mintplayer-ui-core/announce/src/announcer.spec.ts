@@ -35,11 +35,15 @@ describe('Announcer', () => {
     expect(new Announcer({ omitRole: true }).attrs['role']).toBeNull();
   });
 
-  it('stops its timers on destroy', () => {
+  it('clears the region on destroy, through the subscription, and stops its timers', () => {
+    // The timer that would have emptied the region goes with destroy: a component attached again (React
+    // StrictMode, a moved Lit element) would otherwise keep the message in its state for good (#498).
     const announcer = new Announcer({ clearAfterMs: 100 });
+    const seen: string[] = [];
+    announcer.subscribe(({ text }) => seen.push(text));
     announcer.announce('x');
     announcer.destroy();
     vi.advanceTimersByTime(100);
-    expect(announcer.snapshot.text).toBe('x');
+    expect(seen).toEqual(['x', '']);
   });
 });

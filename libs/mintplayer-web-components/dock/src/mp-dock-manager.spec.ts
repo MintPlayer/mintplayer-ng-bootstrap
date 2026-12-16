@@ -271,6 +271,162 @@ describe('every docked pane resizes (#493)', () => {
   });
 });
 
+describe('a split the app gives late is fitted once it is on screen (#498)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const SIZED: Record<string, DockPaneOptions> = {
+    ...PANES,
+    draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+    modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+  };
+  const ALONE: DockLayout = { root: { kind: 'stack', panes: ['editor'] } };
+  const beside = (pane: string): DockLayout => ({
+    root: { kind: 'split', direction: 'horizontal', children: [{ kind: 'stack', panes: [pane] }, { kind: 'stack', panes: ['editor'] }] },
+  });
+
+  /** jsdom lays nothing out: a 900px splitter, whose content-sized panel measures the stack it holds. */
+  const stubLayout = (widths: Record<string, number>) =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('splitter')) return new DOMRect(0, 0, 900, 400);
+      if (this.classList.contains('splitter-pane') && this.hasAttribute('data-size')) {
+        const pane = this.querySelector('[data-pane]')?.getAttribute('data-pane') ?? '';
+        return new DOMRect(0, 0, widths[pane] ?? 0, 400);
+      }
+      return new DOMRect(0, 0, 0, 0);
+    });
+
+  /**
+   * Holds the animation frames back: `release` runs those asked for so far and not cancelled, as a browser would,
+   * and hands the next ones to jsdom again. Its ids start far above jsdom's, so a late cancel hits nothing of jsdom's.
+   */
+  const holdFrames = () => {
+    const held = new Map<number, FrameRequestCallback>();
+    let id = 1_000_000;
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      held.set(++id, callback);
+      return id;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((frame) => void held.delete(frame));
+    return () => {
+      request.mockRestore();
+      cancel.mockRestore();
+      const due = [...held.values()];
+      held.clear();
+      due.map((callback) => callback(performance.now()));
+    };
+  };
+
+  /**
+   * Holds the dock's render of the state a new layout leaves, until the returned function runs: the update that
+   * delivers the input passes, the one the core's state change asks for waits. So the dock's frame runs before the
+   * front has rendered the layout, as it does in React (a render in a later task) and can in zoneless Angular (a
+   * timer raced against a frame).
+   */
+  const holdRender = () => {
+    const element = dock as unknown as { scheduleUpdate(): unknown };
+    const own = element.scheduleUpdate.bind(element);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let updates = 0;
+    element.scheduleUpdate = () => {
+      updates += 1;
+      if (updates === 1) return own();
+      return gate.then(() => {
+        delete (element as Partial<typeof element>).scheduleUpdate;
+        return own();
+      });
+    };
+    return open;
+  };
+
+  /** Lets the pending updates run without a frame: Lit updates in microtasks. */
+  const microtasks = () => new Promise((resolve) => setTimeout(resolve));
+
+  async function mountWith(layout: DockLayout, options: { settled: boolean }): Promise<void> {
+    dock = document.createElement('mp-dock-manager') as MpDockManager;
+    dock.layout = layout;
+    dock.panes = SIZED;
+    dock.paneRenderer = ({ pane }) => html`<input class="content" data-content=${pane} />`;
+    document.body.appendChild(dock);
+    if (options.settled) await settle();
+    else for (let i = 0; i < 4; i += 1) await microtasks();
+  }
+
+  const share = () => {
+    const sizes = ((dock.layout as DockLayoutSnapshot).root as DockSplitNode).sizes ?? [];
+    return sizes.length === 2 ? sizes[0] / (sizes[0] + sizes[1]) : NaN;
+  };
+
+  it('fits it though the dock looks before the front has rendered it (D1)', async () => {
+    stubLayout({ draw: 120 });
+    await mountWith(ALONE, { settled: true });
+    const releaseFrames = holdFrames();
+    const releaseRender = holdRender();
+    dock.layout = beside('draw');
+    await microtasks();
+    // The core has the split and asked for a frame; the front has not rendered it yet.
+    expect(dock.querySelector('.dock-split')).toBeNull();
+    releaseFrames();
+    releaseRender();
+    await settle();
+    await settle();
+    expect(share()).toBeCloseTo(120 / 900, 3);
+    expect(dock.querySelectorAll('.splitter-pane[data-size]')).toHaveLength(0);
+  });
+
+  it('measures the split that shows the layout, not the one before it at the same place (D2)', async () => {
+    stubLayout({ modify: 120, draw: 200 });
+    // Modify is being fitted, and its frame has not run yet.
+    const releaseFrames = holdFrames();
+    await mountWith(beside('modify'), { settled: false });
+    expect(dock.querySelector('.splitter-pane[data-size] [data-pane="modify"]')).not.toBeNull();
+    const releaseRender = holdRender();
+    dock.layout = beside('draw');
+    await microtasks();
+    // The frame runs while the old split, Modify content-sized in it, still stands where the new one goes.
+    releaseFrames();
+    releaseRender();
+    await settle();
+    await settle();
+    expect(share()).toBeCloseTo(200 / 900, 3);
+  });
+
+  it('does nothing in a frame it asked for before it was removed', async () => {
+    // A frame queued by a torn-down attach would push its weights into splitters the next attach owns (a
+    // moved element) and re-arm timers the disposer cleared: it is that attach's work, and goes with it.
+    const rects = stubLayout({ modify: 120 });
+    const releaseFrames = holdFrames();
+    await mountWith(beside('modify'), { settled: false });
+    expect(dock.querySelector('.splitter-pane[data-size] [data-pane="modify"]')).not.toBeNull();
+
+    dock.remove();
+    const measured = rects.mock.calls.length;
+    releaseFrames();
+
+    expect(rects.mock.calls.length).toBe(measured);
+  });
+
+  it('hands out a split it has not fitted yet without weights, so a layout kept from it is fitted again (D4)', async () => {
+    stubLayout({ draw: 120 });
+    const releaseFrames = holdFrames();
+    await mountWith(beside('draw'), { settled: false });
+    // Captured (or saved) before the fit has measured anything: no weights the app did not give.
+    expect((dock.captureLayout().root as DockSplitNode).sizes).toBeUndefined();
+    expect(((dock.layout as DockLayoutSnapshot).root as DockSplitNode).sizes).toBeUndefined();
+    releaseFrames();
+    await settle();
+    expect(share()).toBeCloseTo(120 / 900, 3);
+  });
+
+  it("fits a split that went through the dock's own helpers, as Mercator's showDockPane (D4)", async () => {
+    stubLayout({ draw: 120 });
+    await mountWith(ALONE, { settled: true });
+    dock.layout = showDockPane(beside('draw'), 'draw', SIZED);
+    await settle();
+    expect(share()).toBeCloseTo(120 / 900, 3);
+  });
+});
+
 describe('a layout from outside, with debugLayoutIntegrity on', () => {
   /*
    * The gap 8 fix first ran the whole after-render pass when a layout arrived,

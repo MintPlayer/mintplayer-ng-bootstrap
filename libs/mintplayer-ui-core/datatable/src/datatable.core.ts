@@ -1526,8 +1526,9 @@ export const datatableCore = defineCore<
       observer?.disconnect();
       cancelAnimationFrame(frame);
       invalidate();
-      unsubscribe();
+      // Destroyed first: it clears the announcement through the subscription.
       announcer.destroy();
+      unsubscribe();
     };
   },
   inputsChanged: (api, prev) => controllers.get(api.host)?.inputsChanged(prev),

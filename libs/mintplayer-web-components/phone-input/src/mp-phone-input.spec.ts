@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { loadPhoneRules } from '@mintplayer/ui-core/phone-core';
 import type { PhoneChangeEventDetail } from '@mintplayer/ui-core/phone-input';
 import { MpPhoneInput } from './index';
 
@@ -191,6 +192,39 @@ describe('mp-phone-input', () => {
     await withRules(host);
     type(host, '+358 41 2345678');
     expect(host.country).toBe('ax');
+  });
+
+  // The rules are cached per country once loaded, so each of these uses a country no other test here loads:
+  // its chunk is still on the way when the test tears the field down.
+  it('a field removed while its rules load reports nothing afterwards', async () => {
+    const host = document.createElement('mp-phone-input') as MpPhoneInput;
+    host.value = '+352621123456';
+    document.body.append(host);
+    await host.updateComplete; // attached: it holds digits, so the rules chunk is on its way
+    const seen = changes(host);
+    const values: unknown[] = [];
+    host.addEventListener('valuechange', (e) => values.push((e as CustomEvent).detail));
+
+    host.remove();
+    expect(await loadPhoneRules('lu')).toBeDefined();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect({ seen, values }).toEqual({ seen: [], values: [] });
+  });
+
+  it('a field moved while its rules load still gets them (the element is attached again)', async () => {
+    const host = document.createElement('mp-phone-input') as MpPhoneInput;
+    host.value = '+353851234567';
+    document.body.append(host);
+    await host.updateComplete; // the first attach asks for the rules
+
+    const elsewhere = document.body.appendChild(document.createElement('div'));
+    elsewhere.append(host); // disconnect, connect: torn down and attached again before the chunk lands
+    await settle(host);
+
+    const fresh = await mount({ value: '+353851234567' });
+    expect(tel(fresh).value).not.toBe('851234567'); // the rules format the number
+    expect(tel(host).value).toBe(tel(fresh).value);
   });
 
   it('parses a written E.164 value into country and national digits, without reporting it back', async () => {

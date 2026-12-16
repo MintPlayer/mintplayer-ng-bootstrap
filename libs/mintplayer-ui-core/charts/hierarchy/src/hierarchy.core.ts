@@ -775,12 +775,16 @@ export const hierarchyChartCore = defineCore<
 
     return () => {
       disposed = true;
+      // Loads in flight are this attach's and land nowhere now: drop their ids, or the next attach's loadLazy
+      // would count those nodes busy and never ask for them again.
+      if (api.state().loading.length) api.setState({ loading: [] });
       cancelAnimationFrame(tweenFrame);
       clearTimeout(hintTimer);
       clearTimeout(typeaheadTimer);
       resize?.disconnect();
-      unsubscribe();
+      // Destroyed first: it clears the announcement through the subscription.
       announcer.destroy();
+      unsubscribe();
       engines.delete(root);
       root.removeEventListener('click', onClick);
       root.removeEventListener('keydown', onKeydown);

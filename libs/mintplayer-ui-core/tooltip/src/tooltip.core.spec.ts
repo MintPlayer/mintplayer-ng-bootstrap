@@ -107,13 +107,16 @@ describe('tooltipCore', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('cancels a pending hide when disposed', async () => {
+  it('closes when disposed, and cancels its pending hide (#498)', async () => {
     const h = mount();
     h.host.dispatchEvent(new MouseEvent('mouseenter'));
     await h.update();
     h.host.dispatchEvent(new MouseEvent('mouseleave'));
     h.dispose();
+    // Its overlay is released, so it is closed now (a re-attach must not inherit "shown"), not after the delay.
+    expect(h.state().phase).toBe('closed');
+    const settled = h.state();
     await wait(TOOLTIP_HIDE_DELAY_MS + 20);
-    expect(h.state().phase).not.toBe('closed');
+    expect(h.state()).toBe(settled);
   });
 });

@@ -46,6 +46,14 @@ into a split (dragged, moved by keyboard, or along an edge) or when a split in a
 dock's size is shared in proportion. To pin an extent, give the pane the same minimum and maximum
 (`minWidth: 240, maxWidth: 240`). A stored layout holds weights only, so a split with `sizes` is never refitted.
 
+**A layout may arrive late** (#498). An app that knows its layout only once the dock is on screen (a phone puts
+the tool windows below the drawing) gives it whenever it likes: a split without `sizes` is fitted once the front
+has rendered it, in every framework, however late it comes. The dock never invents weights for such a split: its
+state, `captureLayout()`, the `layoutChange` it reports and the helpers (`showDockPane`, `openDockPane`,
+`closeDockPane`, `reconcileDockLayout`, the auto-hide functions) hand it back without `sizes` until the fit has
+written real ones. Weights the app writes itself are its choice and are kept: to have a split fitted, leave its
+`sizes` out (or drop them when you rebuild it).
+
 Bounds carry up the tree: a column of panes is as narrow as its widest pane's `minWidth` allows, and a row
 of them is at least as wide as their minimums together. Where a minimum and a maximum disagree, the minimum
 wins.

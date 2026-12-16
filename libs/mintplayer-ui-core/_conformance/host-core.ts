@@ -73,6 +73,11 @@ export interface HostedCore<I, S, P, E> {
   readonly api: CoreApi<I, S, E> | null;
   setInputs(patch: Partial<I>): void;
   call(name: string, ...args: unknown[]): unknown;
+  /**
+   * Tears the attach down and keeps the element and the state, as React StrictMode (mount, unmount, mount)
+   * and a moved Lit element (disconnect, connect) do; `attach()` then attaches the same element again.
+   */
+  detach(): void;
   dispose(): void;
 }
 
@@ -146,6 +151,9 @@ export function hostCore<I, S, P, E, C, PC, M>(
       runtime.inputs(inputs);
     },
     call: (name, ...a) => runtime.call(name, a),
+    detach() {
+      runtime.dispose();
+    },
     dispose() {
       runtime.dispose();
       host.remove();

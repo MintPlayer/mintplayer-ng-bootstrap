@@ -33,8 +33,44 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
   other docked stack, they now offer each stack's middle, to join it as a tab, and the stacks of the floating
   windows (not a toolbar window's), before Float. The zones they announce come from the dock's labels: the `side*`
   labels and a new `zoneCenter` ('center'); the English announcements are unchanged.
+- **Dock: a layout that arrives late is fitted (issue #498).** A split without `sizes` that the app gives once the
+  dock is on screen got even weights instead of its sized stacks' content size, in two ways. The dock's own
+  helpers (`showDockPane`, `openDockPane`, `closeDockPane`, `reconcileDockLayout`, the auto-hide functions) handed
+  such a split back with even `sizes`, so the dock took them for the app's choice; and in React (and at times in
+  zoneless Angular), whose render can come after the dock's layout frame, the frame read the DOM of the layout
+  before and dropped the fit, or measured the split that stood at the same place. The dock now reads whether a pane
+  still has a split from the layout, measures a split only while its DOM shows it (a new `data-children` attribute on
+  `.dock-split`), and waits for the render instead of giving up after ten frames.
+- **Phone and OTP input: `focus()` before the first render reaches the field in a zoneless app (issue #498).** The
+  retry ran in a microtask, which a zoneless Angular app runs before it renders; it now waits for
+  `afterNextRender`.
+- **Every component: nothing writes once it is destroyed (found with #498).** A component's core kept writing
+  after its front tore it down: a promise, timer or frame it had started still set state and fired outputs. In
+  Angular that logged `NG0953: Unexpected emit for destroyed OutputRef` (a phone input destroyed while its
+  number rules loaded); elsewhere it wrote into a component that was gone. An attach's `api` now lives until it
+  is torn down: then its `setState` and `emit` write nothing, and `CoreApi.signal`, a new `AbortSignal`, is
+  aborted, so a core can cancel its work with it. A Lit element removed with an update still pending is no
+  longer attached again by that update.
+- **Every component: one attached again starts clean (found with #498).** React StrictMode (mount, unmount,
+  mount) and a moved Lit element tear a component down and attach the same element again, which kept what the
+  first attach left in its state with nothing left to clear it. A revealed OTP digit stayed readable; a tooltip,
+  dropdown, popover, context menu or button-bar menu stayed open (`OverlayPresence.dispose()` now reports the
+  overlay closed, and a modal or offcanvas opens again from its `open` input); a typeahead list or spinner, a
+  half-faded toast, the code snippet's "Copied", the dock's drag guides and the query builder's drag stayed on
+  screen; a lazy treeview, tree-select or hierarchy node stayed "loading" and was never asked for again (the
+  new attach now asks again); a phone input never got its number rules; a live region kept its last
+  announcement (`Announcer.destroy()` clears it).
 
 ### Changed
+
+- **Dock: normalizing a layout keeps a split without weights without them (issue #498).** `normalizeLayoutNode` and
+  everything built on it (the snapshot, the helpers, `captureLayout()`, the reported layout) used to write even
+  `sizes` into every split. A split without valid `sizes` now stays without until a fit or a resize gives it real
+  ones; an array of the wrong length is dropped. Flattening a nested split of the same direction still writes the
+  weights that keep every panel where it was. Code that read `sizes` straight from a layout should treat a missing
+  array as even weights (`normalizeSizesArray` does).
+- **Every library is zoneless (issue #498).** It was already so in practice; a conformance spec now keeps zone APIs
+  (`NgZone`, `onStable`, `runOutsideAngular`, zone-based change detection) and zone.js out of every library.
 
 - **Style and tuning constants are declared `string` / `number` (issue #467).** The generated
   `*ScopedStyles` sheets and Bootstrap part strings used to declare their whole CSS text as a literal

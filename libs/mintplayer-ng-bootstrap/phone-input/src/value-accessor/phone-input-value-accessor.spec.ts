@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { loadPhoneRules } from '@mintplayer/ui-core/phone-core';
 import { BsPhoneInputComponent } from '../generated';
 
 @Component({
@@ -37,6 +38,42 @@ function type(input: HTMLInputElement, value: string) {
   input.setSelectionRange(value.length, value.length);
   input.dispatchEvent(new InputEvent('input', { bubbles: true }));
 }
+
+/** A number whose country (lu) no other test here loads: its rules chunk is still on the way at destroy. */
+@Component({
+  imports: [BsPhoneInputComponent],
+  template: `<bs-phone-input value="+352621123456"></bs-phone-input>`,
+})
+class LateRulesHost {}
+
+describe('destroyed while its rules load (#498)', () => {
+  it('emits nothing on the destroyed component: no NG0953', async () => {
+    const warn = vi.spyOn(console, 'warn');
+    try {
+      const f = await create(LateRulesHost); // attached: it holds digits, so it asked for the rules
+      f.destroy();
+      expect(await loadPhoneRules('lu')).toBeDefined();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(warn.mock.calls.flat().map(String).filter((line) => line.includes('NG0953'))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('focus() on the host (#498 D5: zoneless)', () => {
+  it('lands in the number field when it is asked before the first render', async () => {
+    const f = TestBed.createComponent(BsPhoneInputComponent);
+    (f.nativeElement as HTMLElement).focus();
+    // A zoneless app renders in a later task: a retry in a microtask comes before it.
+    await Promise.resolve();
+    f.detectChanges();
+    await f.whenStable();
+    const field = (f.nativeElement as HTMLElement).querySelector('input[type=tel]');
+    expect(field).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+});
 
 describe('BsPhoneInputValueAccessor with reactive forms', () => {
   it('decomposes the form value into country and digits, named by the host aria-label, and stays pristine', async () => {

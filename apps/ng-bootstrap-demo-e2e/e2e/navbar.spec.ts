@@ -186,7 +186,10 @@ test.describe('navbar — small mode (JS enabled)', () => {
 
     await toggler(page).click();
     await expect.poll(async () => (await bars()).o2).toBe('1'); // morphs back
-    expect((await bars()).t1).toBe('none');
+    // Wait for the transform too: near its end the opacity already reads '1' while the
+    // transform is still a near-identity matrix (Firefox, -6e-8px); 'none' comes only
+    // when the transition is over.
+    await expect.poll(async () => (await bars()).t1).toBe('none');
   });
 
   test('clicking a TOP-LEVEL nav link collapses the bar', async ({ page }) => {

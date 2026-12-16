@@ -64,9 +64,15 @@ export class Announcer extends Machine<AnnouncerState> {
     this.#repeatTimer = setTimeout(() => this.#say(message), 0);
   }
 
+  /**
+   * Stops its timers and clears the region first: the timer that would have emptied it goes too, and a
+   * component attached again (React StrictMode, a moved Lit element) must not inherit a stale message. Destroy
+   * it before unsubscribing, so the subscriber hears the clear.
+   */
   override destroy(): void {
     clearTimeout(this.#clearTimer);
     clearTimeout(this.#repeatTimer);
+    if (this.snapshot.text) this.update({ text: '' });
     super.destroy();
   }
 

@@ -155,7 +155,10 @@ export const otpInputCore = defineCore<OtpInputInputs, OtpInputState, { view: Ot
     if (typed !== api.state().value) commit(api, typed, null);
     if (document.activeElement === input) onFocus();
     return () => {
+      // The reveal timer goes with this attach, so the revealed character is masked now (a re-attach would
+      // leave it readable).
       stopReveal(api);
+      if (api.state().revealed !== null) api.setState({ revealed: null });
       input.removeEventListener('input', onInput);
       input.removeEventListener('paste', onPaste);
       input.removeEventListener('focus', onFocus);

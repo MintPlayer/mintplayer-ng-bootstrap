@@ -108,6 +108,28 @@ describe('treeviewCore', () => {
     h.dispose();
   });
 
+  it('takes a load over when the attach is torn down mid-load: the node still expands (#498)', async () => {
+    // React StrictMode and a moved Lit element attach the same element again; the torn-down attach's load
+    // writes nothing when it lands, so the new attach must ask again rather than wait on "loading" for good.
+    const pending: ((children: TreeNode[]) => void)[] = [];
+    const loadChildren = vi.fn(() => new Promise<TreeNode[]>((resolve) => pending.push(resolve)));
+    const h = mount({ loadChildren });
+    h.row('b').querySelector<HTMLElement>('[data-tree-chevron]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(h.state().loadingIds).toEqual(['b']);
+
+    h.detach();
+    h.attach();
+    expect(loadChildren).toHaveBeenCalledTimes(2);
+
+    pending[0]([{ id: 'stale', label: 'Stale' }]);
+    pending[1]([{ id: 'b1', label: 'B1' }]);
+    await settle();
+    expect(h.state().loadingIds).toEqual([]);
+    expect(h.state().expandedIds).toEqual(['b']);
+    expect(h.state().loaded).toEqual({ b: [{ id: 'b1', label: 'B1' }] });
+    h.dispose();
+  });
+
   it('follows the consumer expandedIds / selectedIds, and re-fits the selection when the mode narrows', () => {
     const h = mount({ selectionMode: 'multiple', selectedIds: ['a', 'c'] });
     h.setInputs({ expandedIds: ['a'] });
