@@ -3120,7 +3120,14 @@ function attachDock(api: Api): () => void {
   };
 
   let rendered: number | null = null;
-  const frame = (fn: () => void) => (win?.requestAnimationFrame ? win.requestAnimationFrame(fn) : setTimeout(fn, 16));
+  // A frame queued before the dock was torn down does nothing: it would push this attach's weights into
+  // splitters the next attach owns, and re-arm timers the disposer cleared.
+  const frame = (fn: () => void) => {
+    const run = () => {
+      if (!api.signal.aborted) fn();
+    };
+    return win?.requestAnimationFrame ? win.requestAnimationFrame(run) : setTimeout(run, 16);
+  };
   /** Next frame, once the framework has rendered: weights into the splitters, then measure. */
   const scheduleLayoutFrame = () => {
     if (rendered !== null) return;
@@ -3274,8 +3281,24 @@ function attachDock(api: Api): () => void {
     stopPointerTrackingIfIdle(true);
     if (intersectionTimer !== null) clearTimeout(intersectionTimer);
     if (pendingDragEnd !== null) clearTimeout(pendingDragEnd);
-    unsubscribe();
+    // A gesture in progress goes with this attach: its guides, ghost, joystick and live bounds too (a re-attach
+    // would keep them on screen with nothing left to end them).
+    const v = api.state().visual;
+    if (v.headerDrag || v.indicator || v.joystick || v.draggingFloating !== null || v.floatingLive || v.edgeGuides || v.edgeSide || v.resizingIntersection || v.resizingFloating)
+      visual({
+        headerDrag: null,
+        indicator: null,
+        joystick: null,
+        draggingFloating: null,
+        floatingLive: null,
+        edgeGuides: false,
+        edgeSide: null,
+        resizingIntersection: null,
+        resizingFloating: null,
+      });
+    // Destroyed first: it clears the announcement through the subscription.
     announcer.destroy();
+    unsubscribe();
   };
 }
 

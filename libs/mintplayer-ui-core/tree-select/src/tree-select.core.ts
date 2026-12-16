@@ -397,8 +397,11 @@ export const treeSelectCore = defineCore<
       untrack();
       controller.detach();
       runner.dispose();
-      unsubscribe();
+      // The request it aborted was this attach's: nothing is loading any more.
+      if (api.state().loading) api.setState({ loading: false });
+      // Destroyed first: it clears the announcement through the subscription.
       announcer.destroy();
+      unsubscribe();
     };
   },
   inputsChanged: (api, prev) => {

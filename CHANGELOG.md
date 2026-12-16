@@ -44,6 +44,22 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 - **Phone and OTP input: `focus()` before the first render reaches the field in a zoneless app (issue #498).** The
   retry ran in a microtask, which a zoneless Angular app runs before it renders; it now waits for
   `afterNextRender`.
+- **Every component: nothing writes once it is destroyed (found with #498).** A component's core kept writing
+  after its front tore it down: a promise, timer or frame it had started still set state and fired outputs. In
+  Angular that logged `NG0953: Unexpected emit for destroyed OutputRef` (a phone input destroyed while its
+  number rules loaded); elsewhere it wrote into a component that was gone. An attach's `api` now lives until it
+  is torn down: then its `setState` and `emit` write nothing, and `CoreApi.signal`, a new `AbortSignal`, is
+  aborted, so a core can cancel its work with it. A Lit element removed with an update still pending is no
+  longer attached again by that update.
+- **Every component: one attached again starts clean (found with #498).** React StrictMode (mount, unmount,
+  mount) and a moved Lit element tear a component down and attach the same element again, which kept what the
+  first attach left in its state with nothing left to clear it. A revealed OTP digit stayed readable; a tooltip,
+  dropdown, popover, context menu or button-bar menu stayed open (`OverlayPresence.dispose()` now reports the
+  overlay closed, and a modal or offcanvas opens again from its `open` input); a typeahead list or spinner, a
+  half-faded toast, the code snippet's "Copied", the dock's drag guides and the query builder's drag stayed on
+  screen; a lazy treeview, tree-select or hierarchy node stayed "loading" and was never asked for again (the
+  new attach now asks again); a phone input never got its number rules; a live region kept its last
+  announcement (`Announcer.destroy()` clears it).
 
 ### Changed
 

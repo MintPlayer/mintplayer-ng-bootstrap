@@ -246,6 +246,11 @@ export const typeaheadCore = defineCore<
       unsubscribe();
       machines.delete(api.host);
       machine.destroy();
+      // The state mirrors this attach's machine, which goes with it: a search in flight, an open list and its
+      // announcement too. The next attach's machine starts idle and closed (and a re-attach would show a
+      // list nothing can close).
+      if (api.state().open || api.state().status !== 'idle' || api.state().announcement)
+        api.setState({ items: [], status: 'idle', open: false, activeIndex: -1, announcement: '' });
     };
   },
   inputsChanged: (api, prev) => {

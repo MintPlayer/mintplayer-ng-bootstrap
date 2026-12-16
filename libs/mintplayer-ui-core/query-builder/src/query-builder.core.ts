@@ -472,8 +472,10 @@ export const queryBuilderCore = defineCore<QueryBuilderInputs, QueryBuilderState
       observer?.disconnect();
       cancelAnimationFrame(syncFrame);
       cancelAnimationFrame(refocusFrame);
+      // A drag in progress goes with this attach, like Escape would cancel it.
       drag.cancel();
       stopListening();
+      if (api.state().dragging) api.setState({ dragging: false });
       host.removeEventListener('click', onClick);
       host.removeEventListener('change', onChange);
       host.removeEventListener('input', onInput);

@@ -147,6 +147,10 @@ export class CoreController<I, S, P, E, C, PC, M> implements ReactiveController 
 
   hostUpdated(): void {
     if (!this.#runtime.api) {
+      // Lit still runs an update that was pending when the element was removed: attaching then would bring a
+      // detached element back to life (its listeners, loads and frames) right after `hostDisconnected` tore it
+      // down. A reconnect requests an update, and attaches there.
+      if (!this.#host.isConnected) return;
       const root = this.#options.hostBag ? this.#host : (this.#host.firstElementChild as HTMLElement | null);
       if (!root) return;
       this.#hydrated = true;

@@ -1783,8 +1783,9 @@ function attachScheduler(api: Api): () => void {
     root.removeEventListener('pointerdown', onPointerDown, { capture: true });
     root.removeEventListener('toggle', onToggle, { capture: true });
     unsubscribeManager();
-    unsubscribeAnnouncer();
+    // Destroyed first: it clears the announcement through the subscription.
     announcer.destroy();
+    unsubscribeAnnouncer();
   };
 }
 

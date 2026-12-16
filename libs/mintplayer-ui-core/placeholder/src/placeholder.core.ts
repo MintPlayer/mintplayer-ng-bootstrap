@@ -57,7 +57,11 @@ function clearTimer(host: HTMLElement): void {
 export const placeholderCore = defineCore<PlaceholderInputs, { message: string }, { view: PlaceholderView }>({
   state: () => ({ message: '' }),
   view: ({ inputs, state }) => ({ view: connectPlaceholder(inputs, state.message) }),
-  attach: (api) => () => clearTimer(api.host),
+  attach: (api) => () => {
+    // The timer that clears the loaded message goes with this attach, so the message does too.
+    clearTimer(api.host);
+    if (api.state().message) api.setState({ message: '' });
+  },
   inputsChanged: (api, prev) => {
     const loading = !!api.inputs().loading;
     if (loading || !prev.loading) return;

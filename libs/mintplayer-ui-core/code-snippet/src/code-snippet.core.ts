@@ -86,10 +86,14 @@ interface Runtime {
   timer: ReturnType<typeof setTimeout> | undefined;
 }
 
-const runtimes = new WeakMap<HTMLElement, Runtime>();
-const runtimeOf = (host: HTMLElement): Runtime => {
-  let runtime = runtimes.get(host);
-  if (!runtime) runtimes.set(host, (runtime = { token: 0, pending: Promise.resolve(), timer: undefined }));
+/**
+ * Per attach, not per element: React StrictMode and a moved Lit element attach the same element again, and a
+ * copy or highlight the old attach started must not clear the new attach's timer or token.
+ */
+const runtimes = new WeakMap<Api, Runtime>();
+const runtimeOf = (api: Api): Runtime => {
+  let runtime = runtimes.get(api);
+  if (!runtime) runtimes.set(api, (runtime = { token: 0, pending: Promise.resolve(), timer: undefined }));
   return runtime;
 };
 
@@ -103,7 +107,7 @@ function setLanguage(api: Api, language: string): void {
 
 /** Highlights the current source; only the newest request may write. */
 function runHighlight(api: Api): void {
-  const runtime = runtimeOf(api.host);
+  const runtime = runtimeOf(api);
   const source = normalizeSource(api.inputs().code ?? '');
   const language = api.inputs().language ?? '';
   const token = ++runtime.token;
@@ -126,7 +130,7 @@ function runHighlight(api: Api): void {
 }
 
 async function copy(api: Api): Promise<void> {
-  const runtime = runtimeOf(api.host);
+  const runtime = runtimeOf(api);
   try {
     await navigator.clipboard.writeText(api.inputs().code ?? '');
   } catch (err) {
@@ -134,6 +138,8 @@ async function copy(api: Api): Promise<void> {
     console.warn('[code-snippet] clipboard write failed', err);
     return;
   }
+  // Torn down while the clipboard wrote: the toast and its timer belong to that attach.
+  if (api.signal.aborted) return;
   clearTimeout(runtime.timer);
   api.setState({ copied: true });
   runtime.timer = setTimeout(() => api.setState({ copied: false }), CODE_SNIPPET_TOAST_MS);
@@ -224,8 +230,10 @@ export const codeSnippetCore = defineCore<
     return () => {
       api.host.removeEventListener('click', click);
       api.host.removeEventListener('keydown', keydown);
-      const runtime = runtimeOf(api.host);
+      const runtime = runtimeOf(api);
+      // The toast's timer goes with this attach, so the toast does too (a re-attach would keep it for good).
       clearTimeout(runtime.timer);
+      if (api.state().copied) api.setState({ copied: false });
       // A highlight resolving after detach must not write.
       runtime.token++;
     };
@@ -238,6 +246,6 @@ export const codeSnippetCore = defineCore<
     scrollToLine: (api, line) => {
       api.host.querySelector(`.line[data-line="${line}"]`)?.scrollIntoView({ block: 'center', behavior: 'auto' });
     },
-    whenHighlighted: (api) => runtimeOf(api.host).pending,
+    whenHighlighted: (api) => runtimeOf(api).pending,
   },
 });

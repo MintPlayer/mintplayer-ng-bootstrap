@@ -152,8 +152,9 @@ export const treeviewCore = defineCore<TreeviewInputs, TreeviewState, { view: Tr
 
     return () => {
       controller.detach();
-      unsubscribe();
+      // Destroyed first: it clears the announcement through the subscription.
       announcer.destroy();
+      unsubscribe();
     };
   },
   inputsChanged: (api, prev) => {

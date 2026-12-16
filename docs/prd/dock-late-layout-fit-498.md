@@ -196,7 +196,9 @@ Tests first, as in #492 and #493: written before the fix and recorded red by one
   never invents weights for it (D4).
 - `CLAUDE.md`, "Zoneless (every library)", after the Bootstrap layering rules: no zone API, and no core or front
   assumes the framework has rendered by a given frame, timer or microtask (§3).
-- `CHANGELOG.md` [Unreleased]: "Fixed" (the dock, the phone and OTP focus); "Changed" (D4, the zoneless spec).
+- `CHANGELOG.md` [Unreleased]: "Fixed" (the dock, the phone and OTP focus, and §10: nothing writes once destroyed,
+  a re-attach starts clean); "Changed" (D4, the zoneless spec).
+- `CLAUDE.md`, "What a generated front looks like": an attach lives until it is torn down (§10, L1–L3).
 - After the release, Mercator drops `sizes` from `splitOf` for a split that had none and reruns its phone e2e on
   MintPlayer.Spark#862: steps in that repository.
 
@@ -220,3 +222,67 @@ Vue fits it 12 of 12 times, so it is covered by the Lit spec.
   Mercator's front, and the zoneless requirement (§3) is checked there. React and Vue get the scene and an e2e
   when S2 shows that front can drop a fit on master; a front S2 shows cannot is covered by the Lit spec (the core
   path) alone.
+
+## 10. Found along the way: an attach lives until it is torn down (2026-12-16)
+
+**The trigger.** CI on the PR failed `tests / ng-bootstrap` with an unhandled `EnvironmentTeardownError`: the
+worker closed while a console write was still pending. The write was Angular's
+`NG0953: Unexpected emit for destroyed OutputRef`, six to seven times after `phone-input-value-accessor.spec.ts`,
+and master logs the same lines. Every spec there destroys its phone input while the number rules are still loading. The
+load's `.then` (`phone-input.core.ts` `loadRules`) then writes the `value` model and emits `phoneChange` through
+the `api` it captured. No front's `takeUntilDestroyed` was missing; the core had none of its own. The owner asked
+for the proper fix over a quick one (2026-12-16).
+
+**The audit.** Two read-only passes over every core with a promise, timer, frame or microtask (23 cores, about 90
+sites) found two classes:
+
+- **Writes after the teardown.** These cores would lose their work if the old attach's writes were dropped,
+  because they never redo it: phone-input (`rulesWanted` kept per element), code-snippet's copy (a timer kept per
+  element), the tree controller (`loadingIds` set before the await, cleared only in its `.then`), tile-manager (a
+  report deferred to a microtask after a render) and the dock (its layout frames were never cancelled).
+- **State a re-attach inherits stuck, already on master.** React StrictMode (mount, unmount, mount) and a moved Lit
+  element tear an attach down and attach the same element again with the state it left. A disposer that cancelled
+  a timer, animation or request left the state that work would have cleared, and nothing cleared it any more. The
+  cases: otp-input `revealed`, every `OverlayPresence` user's phase (tooltip, dropdown, popover, context menu,
+  button-bar menu), typeahead's list and status, toast `entering`/`leaving`, code-snippet `copied`, hierarchy and
+  tree-select `loading`, the dock's drag visuals, query-builder `dragging`, and the announcements of every
+  `Announcer` user, theme-toggle and placeholder. The owner chose to fix them in this PR (2026-12-16).
+
+**Decisions.**
+
+- **L1. One api per attach, live until it is torn down** (`component.ts`). `coreRuntime` gives each attach its own
+  `api` with an `AbortSignal`, `CoreApi.signal`, the core's `takeUntilDestroyed`. `dispose()` runs the attach's
+  disposer first (it may still tidy its own state), then aborts the signal. From then on that api's `setState` and
+  `emit` write nothing, in every front, since all four (and `elementCore`) go through `coreRuntime`. The Lit
+  bridge attaches only a connected element: Lit still runs an update that was pending when the element was
+  removed, and `CoreController.hostUpdated` attached it again from there, right after `hostDisconnected` had
+  torn it down. The Lit phone-input spec found it; the removed field's second attach loaded the rules again.
+- **L2. Per-element bookkeeping is per attach.** phone-input and code-snippet key their runtimes by the `api`, not
+  the element, so a new attach starts with nothing in flight and asks again. The tile-manager reports a deferred
+  event through whichever attach owns the machine when it fires (`owners`), and the dock's `frame()` does nothing
+  once its attach is gone.
+- **L3. A disposer clears the state its cancelled work would have cleared; restarted work goes in the attach.**
+  Each disposer that cancels a timer, frame, gesture or request also sets the state that work would have set.
+  It never writes a model and never emits, since in Angular an emit from a disposer is NG0953 itself. Shared
+  pieces do it once: `OverlayPresence.dispose()` reports `closed` (a modal or offcanvas opens again from its
+  `open` input on the next attach), and `Announcer.destroy()` clears its text (each core destroys it before
+  unsubscribing). Work the new attach must redo starts in `attach`: the tree controller asks again for the loads
+  its slice lists.
+
+**Tests**, red on master where master was wrong:
+
+- `component/src/component.spec.ts` (L1);
+- `_conformance/reattach.spec.ts`, one row per core of the second class plus the dock;
+- `presence.spec.ts`, `announcer.spec.ts` (its old "stops its timers" test pinned the stale text) and
+  `tooltip.core.spec.ts` (its old "cancels a pending hide" test pinned the phase a disposed tooltip kept);
+- the Lit bridge, `core-controller.spec.ts`: a removed element is not attached again by an update still
+  pending (red), and a moved one is (a guard);
+- `treeview.core.spec.ts` and `tile-manager.core.spec.ts` (guards green before, which L1 alone would break);
+- the Lit phone input: removed while loading reports nothing (red), and moved while loading still formats (a
+  guard);
+- the Lit dock: a frame after removal measures nothing (its frame stub now honours `cancelAnimationFrame`, as a
+  browser does; before, it ran the splitter's cancelled frame too);
+- the ng phone input: destroyed while loading, no NG0953 (red).
+
+`hostCore` gains `detach()` for these: it tears the attach down and keeps the element, as StrictMode and a moved
+Lit element do.

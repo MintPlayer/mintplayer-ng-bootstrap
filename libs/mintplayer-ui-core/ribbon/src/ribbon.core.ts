@@ -601,8 +601,9 @@ function attachRibbon(api: RibbonApi): () => void {
     doc.removeEventListener('keydown', onDocKeyDown);
     doc.removeEventListener('keyup', onDocKeyUp);
     view?.removeEventListener('blur', onBlur);
-    unsubscribe();
+    // Destroyed first: it clears the announcement through the subscription.
     announcer.destroy();
+    unsubscribe();
   };
 }
 

@@ -90,6 +90,18 @@ describe('OverlayPresence', () => {
     expect(presence.handle).toBeNull();
     expect(handle.isTop()).toBe(false);
   });
+
+  it('dispose reports the overlay closed, so a re-attach does not inherit a shown phase it cannot hide', async () => {
+    const open = harness();
+    open.presence.set(true);
+    await flush();
+    open.presence.dispose();
+    expect(open.phases).toEqual(['entering', 'shown', 'closed']);
+
+    const closed = harness();
+    closed.presence.dispose();
+    expect(closed.phases).toEqual([]);
+  });
 });
 
 describe('overlay helpers', () => {

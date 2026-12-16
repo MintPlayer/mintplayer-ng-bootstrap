@@ -130,10 +130,15 @@ export class OverlayPresence {
     });
   }
 
-  /** Tear everything down (the component is destroyed). */
+  /**
+   * Tear everything down: the attach is torn down (the component is destroyed, or React StrictMode or a moved
+   * Lit element attaches it again). The overlay is closed from here on, since its stack entry and wiring are
+   * released, and the state says so: a later attach starts from `closed` and opens it again if it should be open.
+   */
   dispose(): void {
     this.#cancelPending();
     this.#release();
+    this.#go('closed');
   }
 
   #go(phase: OverlayPhase): void {

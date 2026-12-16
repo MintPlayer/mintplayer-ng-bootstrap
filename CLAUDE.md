@@ -239,6 +239,17 @@ heaviest examples. PRD: `docs/prd/headless-catalog-437.md`.
 - **Readiness:** a core that attaches behaviour writes `hydratedAttr()` (`data-mp-hydrated`, from
   `ui-core/store`) on its root. It is never in server HTML, so e2e waits on it rather than on markup the
   server already rendered.
+- **An attach lives until it is torn down** (#498 §10). Each attach gets its own `api`. When the front destroys
+  the component, the runtime runs the disposer, then aborts `api.signal` (the core's `takeUntilDestroyed`); after
+  that, that api's `setState` and `emit` write nothing. React StrictMode (mount, unmount, mount) and a moved Lit
+  element then **attach the same element again, with the state the old attach left**. So:
+  - keep in-flight bookkeeping per attach (key it by `api`, not the element);
+  - a disposer that cancels a timer, frame, gesture or request also clears the state that work would have
+    cleared, never a model and never an emit (an emit from a disposer is Angular's NG0953);
+  - work the new attach must redo (a load the old one started) starts again in `attach`.
+  `OverlayPresence.dispose()` and `Announcer.destroy()` already do their part; destroy an `Announcer` before
+  unsubscribing from it. `hostCore().detach()` reproduces a re-attach in a spec, and
+  `_conformance/reattach.spec.ts` has a row per core with transient state.
 - **Consumer content** is front-native: slots (`<ng-template>` directive / render prop / scoped slot /
   `slot=`), never a render callback returning DOM. A slot must be an identifier and never share an input's
   name (React and Vue would pass the slot as the input: hence `iconTemplate`, `labelTemplate`). Content that

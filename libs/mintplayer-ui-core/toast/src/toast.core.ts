@@ -125,6 +125,10 @@ export const toastCore = defineCore<ToastInputs, { visible: boolean; phase: Toas
     return () => {
       clearTimeout(timer);
       if (frame) view?.cancelAnimationFrame(frame);
+      // The fade's timer and frames go with this attach, so the fade ends now, where it was heading (a
+      // re-attach would keep the toast half faded for good).
+      const { phase } = api.state();
+      if (phase === 'entering' || phase === 'leaving') api.setState({ phase: phase === 'entering' ? 'shown' : 'hidden' });
       api.host.removeEventListener('click', onClick);
       toastSettlers.delete(api.host);
     };

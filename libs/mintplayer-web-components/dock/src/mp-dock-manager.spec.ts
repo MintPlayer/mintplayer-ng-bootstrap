@@ -295,13 +295,24 @@ describe('a split the app gives late is fitted once it is on screen (#498)', () 
       return new DOMRect(0, 0, 0, 0);
     });
 
-  /** Holds the animation frames back: `release` runs those asked for so far, and hands the next ones to jsdom again. */
+  /**
+   * Holds the animation frames back: `release` runs those asked for so far and not cancelled, as a browser would,
+   * and hands the next ones to jsdom again. Its ids start far above jsdom's, so a late cancel hits nothing of jsdom's.
+   */
   const holdFrames = () => {
-    const held: FrameRequestCallback[] = [];
-    const spy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => held.push(callback));
+    const held = new Map<number, FrameRequestCallback>();
+    let id = 1_000_000;
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      held.set(++id, callback);
+      return id;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((frame) => void held.delete(frame));
     return () => {
-      spy.mockRestore();
-      held.splice(0).forEach((callback) => callback(performance.now()));
+      request.mockRestore();
+      cancel.mockRestore();
+      const due = [...held.values()];
+      held.clear();
+      due.map((callback) => callback(performance.now()));
     };
   };
 
@@ -378,6 +389,21 @@ describe('a split the app gives late is fitted once it is on screen (#498)', () 
     await settle();
     await settle();
     expect(share()).toBeCloseTo(200 / 900, 3);
+  });
+
+  it('does nothing in a frame it asked for before it was removed', async () => {
+    // A frame queued by a torn-down attach would push its weights into splitters the next attach owns (a
+    // moved element) and re-arm timers the disposer cleared: it is that attach's work, and goes with it.
+    const rects = stubLayout({ modify: 120 });
+    const releaseFrames = holdFrames();
+    await mountWith(beside('modify'), { settled: false });
+    expect(dock.querySelector('.splitter-pane[data-size] [data-pane="modify"]')).not.toBeNull();
+
+    dock.remove();
+    const measured = rects.mock.calls.length;
+    releaseFrames();
+
+    expect(rects.mock.calls.length).toBe(measured);
   });
 
   it('hands out a split it has not fitted yet without weights, so a layout kept from it is fitted again (D4)', async () => {
