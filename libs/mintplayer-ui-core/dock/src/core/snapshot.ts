@@ -179,8 +179,9 @@ export function compactFloatingZIndex(windows: readonly DockFloatingStackLayout[
 
 /**
  * The canonical form:
- * - empty stacks pruned, 0/1-child splits collapsed, same-direction splits
- *   flattened, floating windows without content dropped, and every floating
+ * - empty stacks pruned, 0/1-child splits collapsed, a same-direction child
+ *   merged into its split when both carry weights (one without stays nested,
+ *   #504 D1), floating windows without content dropped, and every floating
  *   window's `activePane` pointing at a pane it holds;
  * - with `panes`, toolbars found in a stack moved to the first row of the top
  *   tray, and anything in a tray that is not a toolbar floated (#474 D9);

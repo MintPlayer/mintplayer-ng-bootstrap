@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DockLayout, DockLayoutNode, DockPanesOptions, DockSplitNode, DockStackNode } from '../dock-layout';
-import { closeDockPane, closeDockPanes, dockOpenPanes, isDockPaneOpen, openDockPane } from './closing';
+import { closeDockPane, closeDockPanes, dockOpenPanes, dockPaneAnchors, isDockPaneOpen, openDockPane } from './closing';
+import { collectPaneNames } from './layout-tree';
 import { normalizeDockSnapshot, toDockSnapshot } from './snapshot';
 
 const stack = (...panes: string[]): DockStackNode => ({ kind: 'stack', panes, activePane: panes[0] });
@@ -68,6 +69,26 @@ describe('closing and reopening panes by name', () => {
   it('opens a pane at an anchor the caller names', () => {
     const opened = openDockPane({ root: stack('a') }, 'n', null, { kind: 'beside', pane: 'a', zone: 'bottom', share: 0.25 });
     expect(opened.root).toMatchObject({ kind: 'split', direction: 'vertical', sizes: [0.75, 0.25], children: [{ panes: ['a'] }, { panes: ['n'] }] });
+  });
+
+  // #504 D2: a split kept nested in one that runs the same way is read as its flat form, so a pane remembers the
+  // neighbour it had on screen, and comes back there. Read as the nest, it came back below the nest's first pane.
+  it('reopens a pane that stood below a nest where it stood: at the bottom', () => {
+    const panes: DockPanesOptions = { tools: { kind: 'tool', size: 'auto' } };
+    const layout: DockLayout = { root: { kind: 'split', direction: 'vertical', children: [v([1, 1], stack('doc'), stack('sketch')), stack('tools')] } };
+    const closed = closeDockPane(layout, 'tools', panes);
+    expect(closed.closed?.[0].at).toEqual([{ kind: 'beside', pane: 'sketch', zone: 'bottom', share: 0.5 }]);
+    const reopened = openDockPane(closed, 'tools', panes);
+    expect(collectPaneNames(reopened.root)).toEqual(['doc', 'sketch', 'tools']);
+  });
+
+  it('anchors a pane to the neighbours it has in the flat form, with its share of the whole', () => {
+    const root: DockLayoutNode = { kind: 'split', direction: 'vertical', children: [v([1, 3], stack('doc'), stack('sketch')), stack('tools')] };
+    expect(dockPaneAnchors(toDockSnapshot({ root }), 'tools')).toEqual([{ kind: 'beside', pane: 'sketch', zone: 'bottom', share: 0.5 }]);
+    expect(dockPaneAnchors(toDockSnapshot({ root }), 'sketch')).toEqual([
+      { kind: 'beside', pane: 'tools', zone: 'top', share: 0.375 },
+      { kind: 'beside', pane: 'doc', zone: 'bottom', share: 0.375 },
+    ]);
   });
 
   it('forgets a closed entry once the pane is open again in a restored layout', () => {

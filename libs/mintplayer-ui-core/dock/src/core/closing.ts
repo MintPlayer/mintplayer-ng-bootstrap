@@ -6,12 +6,13 @@ import {
   findFirstPaneName,
   findParentSplit,
   findStackContainingPane,
+  flatSplitChildren,
+  flatSplitOf,
   forEachStack,
   removePaneFromStack,
 } from './layout-tree';
 import { floatingZIndex } from './geometry';
 import { dockPaneAllows, dockPaneKind } from './panes';
-import { normalizeSizesArray } from './sizes';
 import { cloneDockSnapshot, dockPaneNames, fallbackFloating, normalizeDockSnapshot, toDockSnapshot, type DockLayoutLike } from './snapshot';
 import { findInTrays, insertIntoTrays, removeFromTrays } from './trays';
 
@@ -68,16 +69,20 @@ export function dockPaneAnchors(snapshot: DockLayoutSnapshot, pane: string): Doc
   const anchors = mates(stack, pane);
   const parent = findParentSplit(snapshot.root, stack);
   if (parent) {
-    const { parent: split, index } = parent;
+    // A split kept nested in one that runs the same way is read as its flat form (#504 D2): the stack's neighbours
+    // and its share are those it has on screen, so it comes back next to the pane it stood beside.
+    const split = flatSplitOf(snapshot.root, parent.parent);
+    const siblings = flatSplitChildren(split);
+    const index = siblings.findIndex(({ node }) => node === stack);
     const horizontal = split.direction === 'horizontal';
-    const share = normalizeSizesArray(split.sizes, split.children.length)[index];
+    const { share } = siblings[index];
     const beside = (node: DockLayoutNode | undefined, zone: 'left' | 'right' | 'top' | 'bottom') => {
       const reference = node ? findFirstPaneName(node) : null;
       if (reference) anchors.push({ kind: 'beside', pane: reference, zone, share });
     };
     // The closed stack stood before its next sibling and after its previous one.
-    beside(split.children[index + 1], horizontal ? 'left' : 'top');
-    beside(split.children[index - 1], horizontal ? 'right' : 'bottom');
+    beside(siblings[index + 1]?.node, horizontal ? 'left' : 'top');
+    beside(siblings[index - 1]?.node, horizontal ? 'right' : 'bottom');
   }
   return anchors;
 }

@@ -15,6 +15,8 @@ import {
   dockNodeBesideAncestor,
   findParentSplit,
   findStackContainingPane,
+  flatSplitChildren,
+  flatSplitOf,
   forEachStack,
   getNodeAtPath,
 } from './layout-tree';
@@ -49,6 +51,11 @@ function pathOf(root: DockLayoutNode | null, stack: DockStackNode): number[] | n
  * its first or last child, and the side is that split's direction and the
  * branch's place. A layout without documents uses the root split. Nothing is
  * measured, so a layout hides the same way on every screen.
+ *
+ * A split kept nested in one that runs the same way (#504 D1) is read as the
+ * flat split it is on screen (D2): the branch's place is among the flat
+ * children, so a palette between the drawing and another palette is in the
+ * middle, nested or not.
  */
 export function dockAutoHideSide(root: DockLayoutNode | null, stack: DockStackNode, panes: DockPanesOptions | null | undefined): DockTraySide | null {
   const path = pathOf(root, stack);
@@ -58,14 +65,19 @@ export function dockAutoHideSide(root: DockLayoutNode | null, stack: DockStackNo
   if (depth === undefined) return null;
   const split = getNodeAtPath(root, path.slice(0, depth));
   if (split?.kind !== 'split') return null;
-  const index = path[depth];
-  if (holdsDocument(split.children[index] ?? null, panes)) return null;
+  const flat = flatSplitOf(root, split);
+  const branches = flatSplitChildren(flat).map(({ node }) => node);
+  const index = branches.findIndex((branch) => holdsNode(branch, stack));
+  if (index < 0 || holdsDocument(branches[index], panes)) return null;
   const first = index === 0;
-  const last = index === split.children.length - 1;
+  const last = index === branches.length - 1;
   if (first === last) return null;
-  if (split.direction === 'horizontal') return first ? 'left' : 'right';
+  if (flat.direction === 'horizontal') return first ? 'left' : 'right';
   return first ? 'top' : 'bottom';
 }
+
+const holdsNode = (node: DockLayoutNode, target: DockLayoutNode): boolean =>
+  node === target || (node.kind === 'split' && node.children.some((child) => holdsNode(child, target)));
 
 /** A pane that may auto-hide (#494 D15): a tool whose `canAutoHide` is not `false`. */
 export const dockPaneCanAutoHide = (panes: DockPanesOptions | null | undefined, pane: string): boolean =>

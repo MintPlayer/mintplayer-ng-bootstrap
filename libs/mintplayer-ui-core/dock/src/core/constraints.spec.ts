@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DockLayoutNode, DockPanesOptions, DockSplitNode, DockStackNode } from '../dock-layout';
 import { dockFitPanes, dockNodeBounds, dockSplitConstraints, dockSplitPanes, dockSplitSignature, dockStackStartSize } from './constraints';
+import { normalizeDockSnapshot, toDockSnapshot } from './snapshot';
 
 const stack = (...panes: string[]): DockStackNode => ({ kind: 'stack', panes });
 const split = (direction: 'horizontal' | 'vertical', children: DockLayoutNode[], sizes?: number[]): DockSplitNode => ({
@@ -110,6 +111,31 @@ describe('dockFitPanes', () => {
     const root = split('horizontal', [split('vertical', [stack('strip'), stack('a')]), stack('b')], [1]);
     const floating = [{ bounds: { left: 0, top: 0 }, root: split('vertical', [stack('fixed'), stack('c')]) }];
     expect(dockFitPanes({ root, floating }, panes)).toEqual(['strip', 'fixed']);
+  });
+
+  // #504: every layout the dock is given is normalized first, and so is every helper's result. A same-direction child
+  // merged into a split without weights gave that split weights, and its sized stacks were never fitted.
+  describe('after normalization (#504 D1)', () => {
+    const fitted = (root: DockLayoutNode) => dockFitPanes(normalizeDockSnapshot(toDockSnapshot({ root, floating: [] })), panes);
+    const nest = (parent?: number[], child?: number[]) =>
+      split('vertical', [split('vertical', [stack('doc'), stack('strip')], child), stack('fixed')], parent);
+
+    it('fits the tools below two documents that share the rest 1:1 (the issue’s layout)', () => {
+      const root = split('vertical', [split('vertical', [stack('drawing'), stack('sketch')], [1, 1]), stack('strip')]);
+      expect(fitted(root)).toEqual(['strip']);
+    });
+
+    it('fits the sized stacks of both splits when neither has weights', () => {
+      expect(fitted(nest())).toEqual(['fixed', 'strip']);
+    });
+
+    it('fits the child’s sized stacks under a weighted parent', () => {
+      expect(fitted(nest([0.7, 0.3]))).toEqual(['strip']);
+    });
+
+    it('fits nothing when both splits carry weights: those are the app’s', () => {
+      expect(fitted(nest([0.7, 0.3], [1, 1]))).toEqual([]);
+    });
   });
 });
 

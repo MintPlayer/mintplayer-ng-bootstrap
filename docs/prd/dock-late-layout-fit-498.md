@@ -109,7 +109,8 @@ Lit's update cycle give the same lesson; zoneless Angular is the case this works
   the layout frame. The two silent stalls (:1115, :1138) now wait like the rest: whatever fitting pane is still in
   a split and not done is waiting. The 10-frame budget stays as the fallback for a dock that renders nothing new
   (no size yet: its ResizeObserver restarts it), and every `fit` that adds a pane resets it.
-- **D4. The dock never invents weights (S4: in, and generalized by S1).** `normalizeLayoutNode` keeps a split
+- **D4. The dock never invents weights (S4: in, and generalized by S1; revised by #504 D1, which drops the
+  flattening exception below: `docs/prd/dock-flatten-fit-504.md`).** `normalizeLayoutNode` keeps a split
   without valid `sizes` without them, and drops an array of the wrong length; it writes weights only for a split
   that had them, or one that flattens a same-direction child (the product keeps every panel in place). So the
   state, `captureLayout()`, every model write and every helper (`showDockPane`, `openDockPane`, `closeDockPane`,

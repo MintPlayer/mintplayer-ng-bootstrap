@@ -54,6 +54,14 @@ state, `captureLayout()`, the `layoutChange` it reports and the helpers (`showDo
 written real ones. Weights the app writes itself are its choice and are kept: to have a split fitted, leave its
 `sizes` out (or drop them when you rebuild it).
 
+**Weighted documents beside fitted tools** (#504). A split's `sizes` hold a weight for every child or for none, so
+to have documents share the room by weights while the tools beside them are fitted, nest the documents:
+`vertical(vertical[2, 1](drawing, sketch), tools)` with no `sizes` on the outer split. The dock merges a child
+split into a parent that runs the same way only when both have `sizes`, so this nest stays as it is until the
+tools are fitted, and is then merged without moving anything. Until then the dock treats it as the flat split it is
+on screen: a tool's auto-hide side and the place a closed pane comes back to are those of the flat form. Dragging
+the outer divider of a nest moves the nested split as one.
+
 Bounds carry up the tree: a column of panes is as narrow as its widest pane's `minWidth` allows, and a row
 of them is at least as wide as their minimums together. Where a minimum and a maximum disagree, the minimum
 wins.

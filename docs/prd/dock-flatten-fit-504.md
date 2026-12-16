@@ -3,9 +3,10 @@
 Issues: [#504](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/504),
 [#505](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/505) · Plan:
 [dock-flatten-fit-504-plan.md](./dock-flatten-fit-504-plan.md) · Spikes: `docs/prd/spikes/issue-504/` ·
-Status: **Proposed, 2026-12-16.** Three read-only investigators looked into it: one at what relies on flattening,
-one at every reader and writer of `sizes`, and one at the earlier decisions and Mercator's code. Spikes S1–S3 answer
-the questions in §9.
+Status: **Implemented, 2026-12-16** (branch `fix/504-505-dock-flatten-fit`). Three read-only investigators looked
+into it: one at what relies on flattening, one at every reader and writer of `sizes`, and one at the earlier
+decisions and Mercator's code. Spikes S1–S3 answered the questions in §9. S3 also found a frame the fit itself
+painted wrong since #493, in every front and engine, which D5 fixes.
 
 ## 1. The problem
 
@@ -57,6 +58,20 @@ Paths are under `libs/mintplayer-ui-core/dock/src/` unless they say otherwise.
   | none | weights | flattened with weights: the parent's sized stacks lose their fit (#504) |
   | none | none | flattened with even weights: the sized stacks of both lose their fit |
   | weights | none | flattened with the child's even shares: the child's sized stacks lose their fit |
+
+- **The dock's own intake still fits a nest it is handed directly** (found by the red run, M1). `adopt` (:3216) and
+  the first state (:3309) take the fit from the layout *as given*. `fitPending` fits a pane it is fitting in any
+  split, weighted or not. So the fit is lost through the other doors that #498 S4 listed:
+  - **the helpers.** `showDockPane`, `openDockPane`, `closeDockPane`, `reconcileDockLayout` and the auto-hide
+    functions hand the nest back flattened, with weights. Mercator's unfold route goes through `showDockPane`
+    (S1).
+  - **what the dock hands out before the fit.** `captureLayout()`, the model write in `replaceLayout` and
+    `layoutChange` all carry the flattened weights, so a layout kept from them is not fitted again.
+
+  A nest that is handed in directly is fitted inside the *flattened* split. A child without weights under a weighted
+  parent then takes its fitted stack's room from all of its new siblings, not just from within its own share:
+  `h[0.75,0.25](h(draw, editor), explorer)` came out as `[0.133, 0.52, 0.347]`, where nested it is
+  `[0.1, 0.65, 0.25]`.
 
 - **Nothing else enforces "no split has a same-direction child"** (investigator 1). Only normalization does. These
   all accept a nested split:
@@ -111,10 +126,28 @@ Paths are under `libs/mintplayer-ui-core/dock/src/` unless they say otherwise.
   the auto-hide side, the ancestor an edge dock or a dock beside a stack picks, and the anchors a closed pane
   remembers. S2 lists every such function and measures each against its flat form. Whether the divider gesture
   must read through the chain too is Q2.
-- **D3. A kept nest flattens once both splits have weights.** The fit commit writes the outer split's weights, and
-  a divider drag writes either split's. Once both have them, the next normalization merges the nest exactly, and
-  nothing moves. Whether the dock normalizes right after it writes weights itself (the fit commit,
-  `splitResizeEnd`) is Q1. If it does, a nest whose stacks are fitted is gone after the first frame.
+- **D3. A kept nest is merged in the commit that weights it (S3, Q1).** The fit commit writes the outer split's
+  weights, and the end of a divider drag, a corner drag or an intersection double-click writes either split's. Each
+  of these normalizes before it commits (`commitWeights()`), so once both splits have weights the nest is merged
+  exactly, in the same render as the change that weighted it. The dock never hands out a weighted nest, so an app
+  that gives its layout back (a two-way binding) normalizes to what the dock already has, and changes nothing.
+
+  S3 measured why it has to be then and not later. A merge reshapes the split: the dock renders its panels anew
+  and re-seats the pane hosts in them (their content loses focus; an `iframe` reloads). Left to "the next
+  normalization", that reshape came with the next layout the app gave, whatever it was: `showDockPane` of a pane
+  already in front, a no-op, re-seated every host in the split and painted one frame at stale sizes. In the fit's
+  commit it comes in the frames the layout arrives in, where the hosts are seated anyway.
+- **D5. The dock pushes weights in the render that needs them, not a frame later (S3; a #493 bug).** The dock pushed
+  each split's weights into its splitter only in its layout frame, a frame after the render. A render that changes
+  a split's panels (a merge, a pane added, a fitted panel that stops being content-sized) was painted for one frame
+  at the sizes the splitter had before. S3 found it in the fit of a flat split without weights, which #504 doesn't
+  touch: `240/196/44 > 195/151/135 > 239/195/46` px, the tools at an even share for a frame, in Lit, React and Vue,
+  in Chromium, Firefox and WebKit. Two changes:
+  - `afterRender` pushes the weights too. It runs in the dock's MutationObserver callback: after the render and
+    before the paint, in every front (Lit, Vue and React alike, and zoneless Angular, whose render is in a task).
+  - A split with a stack being fitted gets no push: the fit writes its weights, and its commit's render pushes them.
+    Pushed before, the even fallback was painted around the content-sized panel (Vue, which attaches a new
+    splitter in the same tick, showed it as soon as the first push moved to the render).
 - **D4. The #498 spike builds again (#505).** The stub in `docs/prd/spikes/issue-498/mercator-fold.mjs` exports
   `isRecord`, defined as Mercator defines it: `(value) => typeof value === 'object' && value !== null`. The comments
   at `mercator-fold.mjs:19` and `mercator-fold.ts:2-3` name all four imports. The probe also gains Mercator's
@@ -173,9 +206,13 @@ Tests come first, as in #492–#498: written before the fix, and recorded red by
 - **ui-core helper specs** (`showing`, `closing`, `auto-hide`): a helper's result keeps the nest, and its fit.
 - **ui-core, D2's functions:** each answers a nest as its flat form (the rows of S2).
 - **Lit `mp-dock-manager.spec.ts`:**
-  - the issue's layout on a phone-sized dock is fitted (with stubbed rects, as in the #493 and #498 describes);
-  - D3's flatten moves no panel.
-- **e2e:** only if S3 finds a difference between the fronts.
+  - the issue's layout, through `showDockPane`, is fitted (with stubbed rects, as in the #493 and #498 describes),
+    merged in the fit's commit, and an echo of it changes nothing (the pane content stays the same node);
+  - before the fit, the dock hands out the nest as it was given;
+  - a nest without weights under a weighted parent is fitted within its share;
+  - D5: a split the render reshapes has its weights pushed before the next frame (frames held).
+- **e2e:** none. S3 measured the same sequence in Lit, React and Vue, in three engines; Angular runs the same core,
+  and its zoneless render is a task like React's (#498 S2).
 
 ## 8. Docs
 
@@ -191,7 +228,17 @@ Tests come first, as in #492–#498: written before the fix, and recorded red by
 
 - **Q1 (S3).** Does a kept nest flatten only at the next normalization, or right after the dock writes weights
   itself (the fit commit, the end of a resize)?
+  **Answer: right after (D3).** A merge reshapes the split and re-seats its pane hosts. At the next normalization
+  it rode on whatever layout the app gave next, a no-op `showDockPane` included. With D5 the merge in the fit's
+  commit is painted in place: `240/196/44` px every frame, in Lit, React and Vue, in Chromium, Firefox and WebKit
+  (`spikes/issue-504/S3-merge-after-fit.md`).
 - **Q2 (S2).** Should the outer divider of a kept nest move the inner group in proportion (as nested) or only its
   neighbour (as flat)? In other words, must the gesture read through the chain too?
+  **Answer: in proportion; the divider stays per split.** A nest with a sized stack is merged once fitted (D3), and
+  the end of any drag weights it, so what lasts is a nest the app gave without weights or sized stacks. Its outer
+  divider moves the group as the app nested it (`spikes/issue-504/S2-shape.md`).
 - **Q3 (S1).** Does D1 alone fit Mercator's tools in its vertical sketch case, or does Mercator's splice need its
   own change?
+  **Answer: both.** D1 alone fits the unfold route, where Mercator hands over the nest. The splice route writes
+  `[0.5, 0.5, 1]` itself, the app's own weights, which the dock keeps; Mercator nests there instead (§6,
+  `spikes/issue-504/S1-mercator-and-matrix.md`).

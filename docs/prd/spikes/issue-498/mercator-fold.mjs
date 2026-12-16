@@ -16,10 +16,13 @@ const mercator = {
   name: 'mercator',
   setup(b) {
     b.onResolve({ filter: /^mercator:sketch-panes$/ }, () => ({ path: resolve(editor, 'sketch-panes.ts') }));
-    // Only DRAWING_PANE, isSketchPane and SKETCH_PREFIX are used (sketch-panes.ts:2), as tool-windows.ts:27-31 define them.
+    // DRAWING_PANE, isSketchPane, SKETCH_PREFIX and isRecord are used (sketch-panes.ts:2), as tool-windows.ts defines them
+    // (isRecord since MintPlayer.Spark#862, #505).
     b.onResolve({ filter: /^\.\/tool-windows$/ }, () => ({ path: 'tool-windows', namespace: 'stub' }));
     b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-      contents: "export const DRAWING_PANE = 'drawing'; export const SKETCH_PREFIX = 'sketch:'; export const isSketchPane = (p) => p === DRAWING_PANE || p.startsWith(SKETCH_PREFIX);",
+      contents:
+        "export const DRAWING_PANE = 'drawing'; export const SKETCH_PREFIX = 'sketch:'; export const isSketchPane = (p) => p === DRAWING_PANE || p.startsWith(SKETCH_PREFIX);" +
+        " export const isRecord = (v) => typeof v === 'object' && v !== null;",
       loader: 'js',
     }));
   },
