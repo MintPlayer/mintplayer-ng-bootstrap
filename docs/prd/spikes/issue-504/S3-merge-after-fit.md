@@ -74,6 +74,11 @@ Vue attaches a new splitter in the same tick, so the even fallback reached a spl
 fitted, around their content-sized panel. A split with a stack being fitted now gets no push until the fit writes its
 weights.
 
+After these runs, the Lit spec for D5 found one more case: in jsdom the dock's callback ran before the splitter had
+rendered its new panel, and the sizes it pushed were stored but not applied. The push now also waits until the
+splitter shows as many panels as the split has children. It only adds a wait; the browsers above showed no frame it
+would change.
+
 ## Answer
 
 **Q1: right after the dock writes weights (PRD D3).** A merge always reshapes the split and re-seats its pane hosts.

@@ -24,7 +24,7 @@ The sweep runs once, at the end. Push once.
 | M2 | D1 in `normalizeLayoutNode`; D3 as Q1 decides; D5 | yes |
 | M3 | D2, the functions S2 lists | yes |
 | M4 | Docs: the dock README, the doc comments, `CHANGELOG.md`, the pointer in the #498 PRD | yes |
-| M5 | Sweep and pull request: compile-components-check, the dock unit specs (ui-core, Lit), the conformance specs, the dock e2e in the ng and React demos (Chromium, Firefox) | |
+| M5 | Sweep and pull request: compile-components-check, the dock unit specs (ui-core, Lit), the conformance specs, the dock e2e in the ng and React demos (Chromium, Firefox) | yes: ui-core 1120 and Lit 86 specs pass; ng e2e 104 pass with the #494 slide-out spec made to poll (8/8 after), React e2e 31 pass |
 
 ## Traps (from #492–#498)
 

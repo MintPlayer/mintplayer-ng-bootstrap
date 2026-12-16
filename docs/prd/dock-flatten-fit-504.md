@@ -148,6 +148,9 @@ Paths are under `libs/mintplayer-ui-core/dock/src/` unless they say otherwise.
   - A split with a stack being fitted gets no push: the fit writes its weights, and its commit's render pushes them.
     Pushed before, the even fallback was painted around the content-sized panel (Vue, which attaches a new
     splitter in the same tick, showed it as soon as the first push moved to the render).
+  - A splitter whose panels are not all rendered yet gets no push either, like one whose `data-children` is stale
+    (#498 D2). In Lit the splitter renders its panels a microtask after the dock: sizes pushed before then were
+    stored but not applied, and keyed as pushed, so the panels' own render pushed nothing (found by the Lit spec).
 - **D4. The #498 spike builds again (#505).** The stub in `docs/prd/spikes/issue-498/mercator-fold.mjs` exports
   `isRecord`, defined as Mercator defines it: `(value) => typeof value === 'object' && value !== null`. The comments
   at `mercator-fold.mjs:19` and `mercator-fold.ts:2-3` name all four imports. The probe also gains Mercator's
@@ -211,8 +214,10 @@ Tests come first, as in #492–#498: written before the fix, and recorded red by
   - before the fit, the dock hands out the nest as it was given;
   - a nest without weights under a weighted parent is fitted within its share;
   - D5: a split the render reshapes has its weights pushed before the next frame (frames held).
-- **e2e:** none. S3 measured the same sequence in Lit, React and Vue, in three engines; Angular runs the same core,
-  and its zoneless render is a task like React's (#498 S2).
+- **e2e:** none new. S3 measured the same sequence in Lit, React and Vue, in three engines; Angular runs the same
+  core, and its zoneless render is a task like React's (#498 S2). One existing ng spec changes: the #494 slide-out
+  resize read the slide-out's width once, right after a key, and failed 1 run in 6 in Chromium, when the zoneless
+  render of that key came later. It now polls for the narrower width (`dock-auto-hide.spec.ts`).
 
 ## 8. Docs
 

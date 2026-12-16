@@ -1097,7 +1097,9 @@ function attachDock(api: Api): () => void {
       const key = pushKey(node);
       if (pushed.get(splitter) === key) return;
       const control = splitterControl(splitter);
-      if (!control || split.dataset['children'] !== dockSplitSignature(node)) {
+      // The splitter renders its panels itself, after the dock in some fronts (Lit): sizes pushed before they are all
+      // there are kept but not applied, so wait for them; their render calls this again (`afterRender`).
+      if (!control || split.dataset['children'] !== dockSplitSignature(node) || panelsOf(splitter).length !== node.children.length) {
         retry = true;
         return;
       }

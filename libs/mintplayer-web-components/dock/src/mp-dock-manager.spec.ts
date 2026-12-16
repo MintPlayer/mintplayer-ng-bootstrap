@@ -495,7 +495,7 @@ describe('a split nested in one that runs the same way (#504)', () => {
     document.body.appendChild(dock);
     await dock.updateComplete;
     expect(shape(dock.captureLayout().root)).toBe('h(h[0.5,0.5](editor, explorer), draw)');
-    expect(shape((dock.layout as DockLayoutSnapshot).root)).toBe('h(h[0.5,0.5](editor, explorer), draw)');
+    expect(((dock.layout as DockLayoutSnapshot).root as DockSplitNode).sizes).toBeUndefined();
     releaseFrames();
     await settle();
     await settle();
@@ -520,8 +520,11 @@ describe('a split nested in one that runs the same way (#504)', () => {
     await mountWith(split('editor', 'explorer'));
     const releaseFrames = holdFrames();
     dock.layout = split('editor', 'explorer', 'search');
+    // Every render the change brings (the input, the core's state, the nested elements), and no frame.
     await dock.updateComplete;
-    await Promise.resolve();
+    await dock.updateComplete;
+    await Promise.all([...dock.querySelectorAll('[data-mp-owned]')].map((el) => (el as unknown as { updateComplete?: Promise<unknown> }).updateComplete));
+    await dock.updateComplete;
     const splitter = dock.querySelector<HTMLElement>('.dock-split > .splitter')!;
     const widths = [...splitter.querySelectorAll<HTMLElement>(':scope > .splitter-panel > .splitter-pane')].map((pane) => pane.style.width);
     releaseFrames();
