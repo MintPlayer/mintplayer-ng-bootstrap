@@ -68,6 +68,18 @@ describe('showDockPane', () => {
     const three: DockLayout = { root: { kind: 'split', direction: 'vertical', children: [stack('doc'), stack('t', 'u'), stack('x')] } };
     expect(dockFitPanes(closeDockPane(three, 'x', panes), panes)).toEqual(['t', 'u']);
   });
+
+  // #504: Mercator unfolds a drawing with a sketch below it into its phone layout, and brings it to the front here.
+  // The nest came back merged into the tool split, weighted, and the tools took half the screen.
+  it('hands back a nest under a split without weights as it was, so the dock still fits it', () => {
+    const panes: DockPanesOptions = { tools: { kind: 'tool', size: 'auto' } };
+    const nest: DockSplitNode = { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [stack('drawing'), stack('sketch')] };
+    const layout: DockLayout = { root: { kind: 'split', direction: 'vertical', children: [nest, stack('tools')] } };
+    const shown = showDockPane(layout, 'sketch', panes);
+    expect(shown.root).toMatchObject({ kind: 'split', children: [{ kind: 'split', sizes: [0.5, 0.5] }, { panes: ['tools'] }] });
+    expect('sizes' in (shown.root as DockSplitNode)).toBe(false);
+    expect(dockFitPanes(shown, panes)).toEqual(['tools']);
+  });
 });
 
 /** #483 S6: a saved layout must not climb above Bootstrap's overlays. */

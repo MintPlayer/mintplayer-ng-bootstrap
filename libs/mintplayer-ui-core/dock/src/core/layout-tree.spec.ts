@@ -12,6 +12,8 @@ import {
   findFirstPaneName,
   findParentSplit,
   findStackContainingPane,
+  flatSplitChildren,
+  flatSplitOf,
   forEachStack,
   getNodeAtPath,
   normalizeFloatingLayout,
@@ -313,6 +315,25 @@ describe('dockNodeBesideAncestor (#474 S5)', () => {
     expect(root.children[0]).toMatchObject({ panes: ['a'] });
     expect(root.children[1]).toBe(column);
   });
+
+  // #504 D2: a split nested in one that runs the same way is part of it, so the pane docks beside the reference,
+  // as in the flat form, not beside the whole nest.
+  it('reads a nest through: below the document, not below the nest it heads', () => {
+    const doc = stack('doc');
+    const nest: DockSplitNode = { kind: 'split', direction: 'vertical', children: [doc, stack('sketch')], sizes: [1, 1] };
+    const root: DockSplitNode = { kind: 'split', direction: 'vertical', children: [nest, stack('tools')] };
+    dockNodeBesideAncestor(root, doc, stack('added'), 'bottom');
+    expect(collectPaneNames(root)).toEqual(['doc', 'added', 'sketch', 'tools']);
+  });
+
+  it('still docks beside the whole column a nest stands in, across the axis', () => {
+    const doc = stack('doc');
+    const nest: DockSplitNode = { kind: 'split', direction: 'vertical', children: [doc, stack('sketch')], sizes: [1, 1] };
+    const column: DockSplitNode = { kind: 'split', direction: 'vertical', children: [nest, stack('tools')] };
+    const root: DockSplitNode = { kind: 'split', direction: 'horizontal', children: [stack('left'), column], sizes: [1, 3] };
+    dockNodeBesideAncestor(root, doc, stack('added'), 'right');
+    expect(root.children.map((child) => (child.kind === 'stack' ? child.panes[0] : 'column'))).toEqual(['left', 'column', 'added']);
+  });
 });
 
 describe('forEachStack', () => {
@@ -574,9 +595,9 @@ describe('normalizeLayoutNode — the invariants it establishes', () => {
     ).toBeNull();
   });
 
-  it('flattens a same-direction child into its parent', () => {
+  it('flattens a same-direction child into its parent when both carry weights', () => {
     const result = normalizeLayoutNode(
-      split('horizontal', [stack('a'), split('horizontal', [stack('b'), stack('c')])]),
+      split('horizontal', [stack('a'), split('horizontal', [stack('b'), stack('c')], [1, 1])], [1, 1]),
     ) as DockSplitNode;
 
     expect(result.children).toHaveLength(3);
@@ -672,11 +693,83 @@ describe('normalizeLayoutNode — the invariants it establishes', () => {
     expect('sizes' in result).toBe(false);
   });
 
-  it('writes weights where it flattens, so nothing moves', () => {
-    const result = normalizeLayoutNode(
-      split('horizontal', [stack('a'), split('horizontal', [stack('b'), stack('c')])]),
-    ) as DockSplitNode;
-    expect(result.sizes).toEqual([0.5, 0.25, 0.25]);
+  // #504 D1: a split without weights is one the dock fits. Merged into a split that runs the same way, it would carry
+  // weights (the product), and its sized stacks would never be fitted. So it stays nested, and so does a weighted child
+  // under a parent without weights: the parent's sized stacks are fitted, the child keeps its shares of the rest.
+  describe('a same-direction child stays nested unless both splits carry weights (#504 D1)', () => {
+    const shape = (node: DockLayoutNode | null): string =>
+      node === null
+        ? 'null'
+        : node.kind === 'stack'
+          ? node.panes.join('+')
+          : `${node.direction[0]}${node.sizes ? `[${node.sizes.map((s) => +s.toFixed(3)).join(',')}]` : ''}(${node.children.map(shape).join(', ')})`;
+    const nest = (parent?: number[], child?: number[]) =>
+      split('vertical', [split('vertical', [stack('doc'), stack('inner')], child), stack('outer')], parent);
+
+    it('merges a weighted child into a weighted parent, by the product', () => {
+      expect(shape(normalizeLayoutNode(nest([0.7, 0.3], [0.6, 0.4])))).toBe('v[0.42,0.28,0.3](doc, inner, outer)');
+    });
+
+    it('keeps a weighted child nested in a parent without weights, as given', () => {
+      expect(shape(normalizeLayoutNode(nest(undefined, [1, 1])))).toBe('v(v[0.5,0.5](doc, inner), outer)');
+    });
+
+    it('keeps a child without weights nested in a parent without weights, and writes none', () => {
+      expect(shape(normalizeLayoutNode(nest()))).toBe('v(v(doc, inner), outer)');
+    });
+
+    it('keeps a child without weights nested in a weighted parent', () => {
+      expect(shape(normalizeLayoutNode(nest([0.7, 0.3])))).toBe('v[0.7,0.3](v(doc, inner), outer)');
+    });
+
+    it('is idempotent over a kept nest', () => {
+      const once = normalizeLayoutNode(nest(undefined, [1, 1]));
+      expect(normalizeLayoutNode(JSON.parse(JSON.stringify(once)))).toEqual(once);
+    });
+
+    it('merges the weighted levels of a chain and keeps the one without weights nested', () => {
+      const chain = split('vertical', [split('vertical', [split('vertical', [stack('a'), stack('b')]), stack('c')], [1, 1]), stack('d')], [3, 1]);
+      expect(shape(normalizeLayoutNode(chain))).toBe('v[0.375,0.375,0.25](v(a, b), c, d)');
+      const under = split('vertical', [split('vertical', [split('vertical', [stack('a'), stack('b')], [1, 1]), stack('c')], [1, 1]), stack('d')]);
+      expect(shape(normalizeLayoutNode(under))).toBe('v(v[0.25,0.25,0.5](a, b, c), d)');
+    });
+
+    it('still unwraps a split of one into a parent that runs the same way', () => {
+      const lone = split('vertical', [split('vertical', [split('vertical', [stack('a'), stack('b')], [1, 3])]), stack('c')], [1, 1]);
+      expect(shape(normalizeLayoutNode(lone))).toBe('v[0.125,0.375,0.5](a, b, c)');
+    });
+  });
+});
+
+describe('the flat form of a split (#504 D2)', () => {
+  it('reads a same-direction child through, with each child’s share of the whole', () => {
+    const inner = split('vertical', [stack('doc'), stack('sketch')], [1, 3]);
+    const outer = split('vertical', [inner, stack('tools')], [0.8, 0.2]);
+    expect(flatSplitChildren(outer).map(({ node, share }) => [(node as DockStackNode).panes[0], +share.toFixed(3)])).toEqual([
+      ['doc', 0.2],
+      ['sketch', 0.6],
+      ['tools', 0.2],
+    ]);
+  });
+
+  it('keeps a child that runs the other way as one child', () => {
+    const column = split('vertical', [stack('b'), stack('c')]);
+    const row = split('horizontal', [stack('a'), column]);
+    expect(flatSplitChildren(row).map(({ node }) => node)).toEqual([row.children[0], column]);
+  });
+
+  it('reads a split without weights as even shares', () => {
+    const outer = split('vertical', [split('vertical', [stack('a'), stack('b')]), stack('c')]);
+    expect(flatSplitChildren(outer).map(({ share }) => share)).toEqual([0.25, 0.25, 0.5]);
+  });
+
+  it('finds the split a nest belongs to: the outermost of its same-direction chain', () => {
+    const inner = split('vertical', [stack('doc'), stack('sketch')]);
+    const outer = split('vertical', [inner, stack('tools')]);
+    const root = split('horizontal', [stack('left'), outer]);
+    expect(flatSplitOf(root, inner)).toBe(outer);
+    expect(flatSplitOf(root, outer)).toBe(outer);
+    expect(flatSplitOf(root, root)).toBe(root);
   });
 });
 

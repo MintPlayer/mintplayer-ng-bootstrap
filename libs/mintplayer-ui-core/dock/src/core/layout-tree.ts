@@ -203,10 +203,38 @@ export function dockNodeBesideAncestor(
   let node: DockLayoutNode = reference;
   let anchor: DockLayoutNode | null = null;
   for (let parent = findParentSplit(root, node); parent; parent = findParentSplit(root, node)) {
-    if (parent.parent.direction === orientation) anchor = node;
+    // A split kept nested in one that runs the same way is part of it (#504 D2): the reference's place is inside it.
+    const nest = node.kind === 'split' && node.direction === parent.parent.direction;
+    if (parent.parent.direction === orientation && !nest) anchor = node;
     node = parent.parent;
   }
   return anchor ? dockNodeBeside(root, anchor, newNode, zone, share) : dockNodeAtEdge(root, newNode, zone, share ?? 0.5);
+}
+
+/** Whether a split carries a weight for every child: the app's or the user's, never refitted (#493 D2). */
+const hasWeights = (split: DockSplitNode): boolean => Array.isArray(split.sizes) && split.sizes.length === split.children.length;
+
+/**
+ * A split's children as its flat form has them (#504 D2), each with its share of
+ * the split: a child split that runs the same way is read through, as
+ * normalization merges it once both carry weights. A split without weights reads
+ * as even shares, as the dock lays it out until its fit. So a nest that is kept
+ * only because one of its splits has no weights behaves as the split it is on
+ * screen.
+ */
+export function flatSplitChildren(split: DockSplitNode): { node: DockLayoutNode; share: number }[] {
+  const shares = normalizeSizesArray(split.sizes, split.children.length);
+  return split.children.flatMap((child, i) =>
+    child.kind === 'split' && child.direction === split.direction
+      ? flatSplitChildren(child).map(({ node, share }) => ({ node, share: share * shares[i] }))
+      : [{ node: child, share: shares[i] }],
+  );
+}
+
+/** The outermost split of the same-direction chain `split` stands in: the split its flat form is (#504 D2). */
+export function flatSplitOf(root: DockLayoutNode | null, split: DockSplitNode): DockSplitNode {
+  const parent = findParentSplit(root, split);
+  return parent && parent.parent.direction === split.direction ? flatSplitOf(root, parent.parent) : split;
 }
 
 /** Visit every stack in document order, with the path that reaches it. */
@@ -320,13 +348,15 @@ export function removePaneFromStack(stack: DockStackNode, pane: string): boolean
  * - Empty stacks (panes.length === 0) are dropped (returned as null).
  * - A stack's `activePane` is repaired if it no longer references one of `panes`,
  *   and `recent` keeps only panes the stack holds.
- * - Splits whose direction matches a child split are flattened, with sizes
- *   combined multiplicatively so the resulting on-screen pixel layout is
- *   identical to the pre-merge one.
+ * - A child split that runs the same way is merged into its parent when both
+ *   carry weights, with sizes combined multiplicatively so the on-screen pixel
+ *   layout is identical to the pre-merge one. When either has none it stays
+ *   nested (#504 D1): the dock fits a split without weights, and merged it
+ *   would carry the product, so its sized stacks would never be fitted.
  * - Splits with 0 children become null. Splits with 1 child are unwrapped.
  * - A split's weights are normalized to fractions summing to 1. A split without
- *   valid weights keeps none (#498 D4) unless it flattens a child: the dock fits
- *   such a split's sized stacks, so it must reach the dock without them.
+ *   valid weights keeps none (#498 D4): normalization never writes weights a
+ *   split did not have.
  *
  * Idempotent: passing the result back through this function yields the same
  * structure. Mutates the input tree in place but only returns nodes that
@@ -346,18 +376,18 @@ export function normalizeLayoutNode(node: DockLayoutNode | null): DockLayoutNode
   }
 
   // Weights of the wrong length were never the app's choice: the split has none (#493 D2, `dockFitPanes`).
-  const weighted = Array.isArray(node.sizes) && node.sizes.length === node.children.length;
+  const weighted = hasWeights(node);
   const slotSizes = normalizeSizesArray(node.sizes, node.children.length);
 
   // Pair each child with its slot weight and drop nulls.
   const kept = node.children
     .map((child, i) => ({ child: normalizeLayoutNode(child), slot: slotSizes[i] }))
     .filter((p): p is { child: DockLayoutNode; slot: number } => p.child !== null);
-  const flattens = kept.some(({ child }) => child.kind === 'split' && child.direction === node.direction);
-  // Expand any same-direction child split into its grandchildren with sizes
-  // scaled multiplicatively. A 0.4 slot containing [0.3, 0.7] becomes [0.12, 0.28].
+  // Merge a same-direction child into its grandchildren with sizes scaled multiplicatively, when both carry
+  // weights (#504 D1): a 0.4 slot containing [0.3, 0.7] becomes [0.12, 0.28], exactly, and neither split is one the
+  // dock fits. A child normalized above has valid weights or none.
   const survivors = kept.flatMap(({ child, slot }) => {
-    if (child.kind === 'split' && child.direction === node.direction) {
+    if (weighted && child.kind === 'split' && child.direction === node.direction && hasWeights(child)) {
       const innerSizes = normalizeSizesArray(child.sizes, child.children.length);
       return child.children.map((grandchild, idx) => ({
         child: grandchild,
@@ -372,9 +402,8 @@ export function normalizeLayoutNode(node: DockLayoutNode | null): DockLayoutNode
 
   node.children = survivors.map((s) => s.child);
   // A split without weights stays without (#498 D4): the dock fits its sized stacks, and weights it invented
-  // here would be handed out (helpers, captureLayout, a model write) and never fitted. Flattening writes them,
-  // so nothing moves.
-  if (weighted || flattens) {
+  // here would be handed out (helpers, captureLayout, a model write) and never fitted.
+  if (weighted) {
     node.sizes = normalizeSizesArray(
       survivors.map((s) => s.slot),
       survivors.length,

@@ -271,6 +271,27 @@ describe('every docked pane resizes (#493)', () => {
   });
 });
 
+/**
+ * Holds the animation frames back: `release` runs those asked for so far and not cancelled, as a browser would,
+ * and hands the next ones to jsdom again. Its ids start far above jsdom's, so a late cancel hits nothing of jsdom's.
+ */
+const holdFrames = () => {
+  const held = new Map<number, FrameRequestCallback>();
+  let id = 1_000_000;
+  const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    held.set(++id, callback);
+    return id;
+  });
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((frame) => void held.delete(frame));
+  return () => {
+    request.mockRestore();
+    cancel.mockRestore();
+    const due = [...held.values()];
+    held.clear();
+    due.map((callback) => callback(performance.now()));
+  };
+};
+
 describe('a split the app gives late is fitted once it is on screen (#498)', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -294,27 +315,6 @@ describe('a split the app gives late is fitted once it is on screen (#498)', () 
       }
       return new DOMRect(0, 0, 0, 0);
     });
-
-  /**
-   * Holds the animation frames back: `release` runs those asked for so far and not cancelled, as a browser would,
-   * and hands the next ones to jsdom again. Its ids start far above jsdom's, so a late cancel hits nothing of jsdom's.
-   */
-  const holdFrames = () => {
-    const held = new Map<number, FrameRequestCallback>();
-    let id = 1_000_000;
-    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      held.set(++id, callback);
-      return id;
-    });
-    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((frame) => void held.delete(frame));
-    return () => {
-      request.mockRestore();
-      cancel.mockRestore();
-      const due = [...held.values()];
-      held.clear();
-      due.map((callback) => callback(performance.now()));
-    };
-  };
 
   /**
    * Holds the dock's render of the state a new layout leaves, until the returned function runs: the update that
@@ -424,6 +424,111 @@ describe('a split the app gives late is fitted once it is on screen (#498)', () 
     dock.layout = showDockPane(beside('draw'), 'draw', SIZED);
     await settle();
     expect(share()).toBeCloseTo(120 / 900, 3);
+  });
+});
+
+describe('a split nested in one that runs the same way (#504)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const SIZED: Record<string, DockPaneOptions> = { ...PANES, draw: { title: 'Draw', kind: 'tool', size: 'auto' } };
+  type Node = DockLayoutSnapshot['root'];
+  const shape = (node: Node): string =>
+    node === null
+      ? 'null'
+      : node.kind === 'stack'
+        ? node.panes.join('+')
+        : `${node.direction[0]}${node.sizes ? `[${node.sizes.map((s) => +s.toFixed(3)).join(',')}]` : ''}(${node.children.map(shape).join(', ')})`;
+
+  /** jsdom lays nothing out: every splitter is 900px wide, and the content-sized panel of Draw measures 120px. */
+  const stubLayout = () =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('splitter')) return new DOMRect(0, 0, 900, 400);
+      if (this.classList.contains('splitter-pane') && this.hasAttribute('data-size')) return new DOMRect(0, 0, 120, 400);
+      return new DOMRect(0, 0, 0, 0);
+    });
+
+  async function mountWith(layout: DockLayout): Promise<void> {
+    dock = document.createElement('mp-dock-manager') as MpDockManager;
+    dock.layout = layout;
+    dock.panes = SIZED;
+    dock.paneRenderer = ({ pane }) => html`<input class="content" data-content=${pane} />`;
+    document.body.appendChild(dock);
+    await settle();
+    await settle();
+  }
+
+  const nested = (): DockLayout => ({
+    root: {
+      kind: 'split',
+      direction: 'horizontal',
+      children: [
+        { kind: 'split', direction: 'horizontal', sizes: [1, 1], children: [{ kind: 'stack', panes: ['editor'] }, { kind: 'stack', panes: ['explorer'] }] },
+        { kind: 'stack', panes: ['draw'] },
+      ],
+    },
+  });
+
+  it('fits the tools beside two documents that share the rest 1:1, through the helpers, then merges the nest (D1, D3)', async () => {
+    stubLayout();
+    // As Mercator unfolds a drawing with a sketch beside it, and brings it to the front with the dock's own helper.
+    await mountWith(showDockPane(nested(), 'editor', SIZED));
+    // Draw measured 120 of 900: the two documents share the other 780 evenly. Merged by the product in the fit's commit,
+    // so the layout the dock reports is already the one an echo of it normalizes to.
+    expect(shape((dock.layout as DockLayoutSnapshot).root)).toBe('h[0.433,0.433,0.133](editor, explorer, draw)');
+    expect(shape(dock.captureLayout().root)).toBe('h[0.433,0.433,0.133](editor, explorer, draw)');
+    expect(dock.querySelectorAll('.splitter-pane[data-size]')).toHaveLength(0);
+    expect(dock.querySelectorAll('.dock-split')).toHaveLength(1);
+    // Given back as it was (a two-way binding), the layout changes nothing.
+    const content = dock.querySelector('[data-content="editor"]');
+    dock.layout = structuredClone(dock.layout as DockLayoutSnapshot);
+    await settle();
+    expect(shape((dock.layout as DockLayoutSnapshot).root)).toBe('h[0.433,0.433,0.133](editor, explorer, draw)');
+    expect(dock.querySelector('[data-content="editor"]')).toBe(content);
+  });
+
+  it('hands out a nest it has not fitted yet as it was given, so a layout kept from it is fitted again (D1)', async () => {
+    stubLayout();
+    const releaseFrames = holdFrames();
+    dock = document.createElement('mp-dock-manager') as MpDockManager;
+    dock.layout = nested();
+    dock.panes = SIZED;
+    document.body.appendChild(dock);
+    await dock.updateComplete;
+    expect(shape(dock.captureLayout().root)).toBe('h(h[0.5,0.5](editor, explorer), draw)');
+    expect(((dock.layout as DockLayoutSnapshot).root as DockSplitNode).sizes).toBeUndefined();
+    releaseFrames();
+    await settle();
+    await settle();
+    expect(shape((dock.layout as DockLayoutSnapshot).root)).toBe('h[0.433,0.433,0.133](editor, explorer, draw)');
+  });
+
+  it('fits a sized stack in a nest without weights under a weighted parent (D1)', async () => {
+    stubLayout();
+    const nest: DockSplitNode = { kind: 'split', direction: 'horizontal', children: [{ kind: 'stack', panes: ['draw'] }, { kind: 'stack', panes: ['editor'] }] };
+    await mountWith({ root: { kind: 'split', direction: 'horizontal', sizes: [3, 1], children: [nest, { kind: 'stack', panes: ['explorer'] }] } });
+    // The nest's own fit (120 of 900), within its 0.75: merged once both carry weights.
+    expect(shape((dock.layout as DockLayoutSnapshot).root)).toBe('h[0.1,0.65,0.25](draw, editor, explorer)');
+  });
+
+  it('pushes the weights into a split as it renders it, not a frame later (S3)', async () => {
+    // A split the render reshapes (a merge, a pane added) has new panels: until its weights are pushed, the browser
+    // paints them at whatever the splitter had, so the frame after the render showed a jump.
+    stubLayout();
+    const split = (...panes: string[]): DockLayout => ({
+      root: { kind: 'split', direction: 'horizontal', sizes: panes.map((_, i) => (i === panes.length - 1 ? 2 : 1)), children: panes.map((pane) => ({ kind: 'stack', panes: [pane] })) },
+    });
+    await mountWith(split('editor', 'explorer'));
+    const releaseFrames = holdFrames();
+    dock.layout = split('editor', 'explorer', 'search');
+    // Every render the change brings (the input, the core's state, the nested elements), and no frame.
+    await dock.updateComplete;
+    await dock.updateComplete;
+    await Promise.all([...dock.querySelectorAll('[data-mp-owned]')].map((el) => (el as unknown as { updateComplete?: Promise<unknown> }).updateComplete));
+    await dock.updateComplete;
+    const splitter = dock.querySelector<HTMLElement>('.dock-split > .splitter')!;
+    const widths = [...splitter.querySelectorAll<HTMLElement>(':scope > .splitter-panel > .splitter-pane')].map((pane) => pane.style.width);
+    releaseFrames();
+    expect(widths).toEqual(['225px', '225px', '450px']);
   });
 });
 

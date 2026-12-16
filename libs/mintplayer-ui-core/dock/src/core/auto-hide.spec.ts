@@ -80,6 +80,20 @@ describe('dockAutoHideSide', () => {
     const plain = h([1, 4], stack('draw'), stack('drawing'));
     expect(dockStackAutoHideSide(plain, findStackContainingPane(plain, 'draw')!, PANES)).toBe('left');
   });
+
+  // #504 D2: a split kept nested in one that runs the same way (one of them has no weights) is read as the flat split
+  // it is on screen. A palette between the drawing and another palette is in the middle, nested or not.
+  it('reads a nest as its flat form: a palette in the middle has no side', () => {
+    const unweighted = (...children: DockLayoutNode[]): DockSplitNode => ({ kind: 'split', direction: 'vertical', children });
+    const below = unweighted(v([1, 1], stack('drawing'), stack('draw')), stack('output'));
+    expect(sideOf(below, 'draw')).toBeNull();
+    expect(sideOf(below, 'output')).toBe('bottom');
+    const column = unweighted(stack('drawing'), v([1, 1], stack('draw'), stack('output')));
+    expect(sideOf(column, 'draw')).toBeNull();
+    expect(sideOf(column, 'output')).toBe('bottom');
+    // A nest of palettes alone at the edge still hides as one side.
+    expect(sideOf(unweighted(v([1, 1], stack('draw'), stack('modify')), stack('drawing')), 'draw')).toBe('top');
+  });
 });
 
 describe('autoHideDockPane and pinDockPane (#494 D1, D2, D4)', () => {

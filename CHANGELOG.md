@@ -60,6 +60,18 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
   screen; a lazy treeview, tree-select or hierarchy node stayed "loading" and was never asked for again (the
   new attach now asks again); a phone input never got its number rules; a live region kept its last
   announcement (`Announcer.destroy()` clears it).
+- **Dock: a split nested in one that runs the same way keeps its sized stacks fitted (issue #504).** Normalizing a
+  layout merged every child split into a parent that runs the same way, and wrote weights for the result, so the dock
+  never fitted the sized stacks of either split again. Two documents over an `'auto'` tool stack,
+  `vertical(vertical[1,1](drawing, sketch), tools)`, came back from `showDockPane` as `[0.25, 0.25, 0.5]`, and the tools
+  took half the screen. Now a child split is merged only when both splits have `sizes`; otherwise it stays nested,
+  and the layout keeps no weights the app did not give. Once both have weights (after the fit, or a divider drag),
+  the dock merges the nest itself, and nothing moves. A nest behaves as the flat split it is on screen: its auto-hide
+  side, and where a closed pane comes back, are those of the flat form.
+- **Dock: no frame at the old sizes after a fit or a reshape (found with #504).** The dock pushed a split's weights
+  into its splitter a frame after the render that needed them, so a tool stack being fitted to its content showed
+  for one frame at an even share, and a split that gained or lost a panel showed its panels at the sizes they had
+  before. The weights are now pushed as soon as the render lands, before the browser paints it.
 
 ### Changed
 

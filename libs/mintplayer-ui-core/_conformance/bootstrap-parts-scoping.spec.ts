@@ -191,7 +191,9 @@ function hits(selectors: string[], root: HTMLElement): string[] {
   });
 }
 
-describe('Bootstrap parts against a decoy tree', () => {
+// Every selector of every part against the tree, in jsdom: synchronous work of 1-2s per test, which a busy CI runner
+// can stretch past vitest's 5s default. It cannot hang; the budget only has to cover a slow runner.
+describe('Bootstrap parts against a decoy tree', { timeout: 30_000 }, () => {
   const host = document.createElement('div');
   beforeEach(() => {
     host.innerHTML = DECOY;

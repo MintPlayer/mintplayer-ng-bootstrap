@@ -397,6 +397,20 @@ function attachDock(api: Api): () => void {
     dropStaleSlideOut();
   };
 
+  /**
+   * Publish weights the dock wrote itself (a fit, the end of a resize). A split
+   * kept nested in one that runs the same way, because one of them had no
+   * weights, is merged as soon as both have them (#504 D3): in the same render
+   * as the change that weighted it, and before the dock hands the layout out,
+   * so an app that gives it back changes nothing. The product keeps every
+   * panel where it is, and the render pushes the weights before it is painted
+   * (`afterRender`, S3).
+   */
+  const commitWeights = () => {
+    normalize();
+    commit();
+  };
+
   const visual = (patch: Partial<DockVisualState>) => api.setState({ visual: { ...api.state().visual, ...patch } });
 
   /* ----- DOM lookups (own elements only, never a nested dock's) ----- */
@@ -1064,20 +1078,28 @@ function attachDock(api: Api): () => void {
 
   /**
    * Push stored weights into each split's splitter as pixels, once per change. A split the app gave no weights
-   * gets even ones (#498 D4: the layout keeps none until a fit or a resize writes them). A split whose DOM still
-   * shows the split that stood at its path before is retried, like a splitter that has not attached yet (D2).
+   * gets even ones (#498 D4: the layout keeps none until a fit or a resize writes them), unless one of its stacks
+   * is being fitted: then the fit writes them (#504 S3). A split whose DOM still shows the split that stood at its
+   * path before is retried, like a splitter that has not attached yet (D2). Runs after every render
+   * (`afterRender`) and in the layout frame.
    */
   const pushSplitSizes = (attempt = 0) => {
     let retry = false;
+    const fitting = api.state().visual.fitting;
     ownAll('.dock-split').forEach((split) => {
       const path = parsePath(split.dataset['path']);
       const node = path ? resolveSplitNode(path, work.root, work.floating) : null;
       const splitter = splitterOf(split);
       if (!node || !splitter) return;
+      // A split with a stack being fitted gets its weights from the fit, and the fit's render pushes them (#504 S3).
+      // Pushed now, the others would be painted at weights the fit is about to replace, around a content-sized panel.
+      if (node.children.some((child) => child.kind === 'stack' && child.panes.some((pane) => fitting.includes(pane)))) return;
       const key = pushKey(node);
       if (pushed.get(splitter) === key) return;
       const control = splitterControl(splitter);
-      if (!control || split.dataset['children'] !== dockSplitSignature(node)) {
+      // The splitter renders its panels itself, after the dock in some fronts (Lit): sizes pushed before they are all
+      // there are kept but not applied, so wait for them; their render calls this again (`afterRender`).
+      if (!control || split.dataset['children'] !== dockSplitSignature(node) || panelsOf(splitter).length !== node.children.length) {
         retry = true;
         return;
       }
@@ -1158,7 +1180,7 @@ function attachDock(api: Api): () => void {
     const inSplits = new Set(dockSplitPanes(work));
     fitting.filter((pane) => !inSplits.has(pane)).forEach((pane) => done.add(pane));
     if (done.size > 0) visual({ fitting: fitting.filter((pane) => !done.has(pane)) });
-    if (weighed) commit();
+    if (weighed) commitWeights();
     // Try a few more frames for a stack still waiting. Its render wakes it again (the MutationObserver, D3), and a dock
     // without a size retries when it gets one (the ResizeObserver).
     const waiting = fitting.some((pane) => !done.has(pane));
@@ -1344,7 +1366,7 @@ function attachDock(api: Api): () => void {
     }
     corner = null;
     visual({ resizingIntersection: null });
-    commit();
+    commitWeights();
     scheduleIntersections();
   };
 
@@ -1366,7 +1388,7 @@ function attachDock(api: Api): () => void {
       if (node) node.sizes = sizes;
     });
     if (plan.clearStored) previousSplitSizes.clear();
-    commit();
+    commitWeights();
     scheduleIntersections();
   };
 
@@ -3139,7 +3161,14 @@ function attachDock(api: Api): () => void {
       scheduleIntersections();
     }) as number;
   };
-  /** The DOM changed: seat the pane hosts in it, and check it against the layout. */
+  /**
+   * The DOM changed: seat the pane hosts in it, check it against the layout,
+   * and push the weights of the splits it shows. Here, not in the next frame
+   * (#504 S3): this runs after the render and before the browser paints it, in
+   * every front, so a split the render reshaped (a merge, a pane added) or a
+   * panel that stopped being content-sized (a fit) is never painted at the
+   * sizes the splitter had before.
+   */
   const afterRender = () => {
     seatPaneHosts();
     restoreFocus();
@@ -3147,6 +3176,7 @@ function attachDock(api: Api): () => void {
     observeSizes();
     // The observer says nothing when another window of the same size takes over an element.
     if (work.floating.some((window, index) => isAutoSized(window) && !measuredFloatingSize(window, api.state().visual.floatingSizes[index]))) measureSizes();
+    pushSplitSizes();
     scheduleLayoutFrame();
   };
 
@@ -3200,7 +3230,8 @@ function attachDock(api: Api): () => void {
       node.sizes = weights;
       const splitter = splitterAt(path);
       if (splitter) pushed.set(splitter, pushKey(node));
-      commit();
+      // Keyed before a merge: a split the merge reshapes is pushed again under its new signature.
+      commitWeights();
       scheduleIntersections();
     },
     splitResizing: () => scheduleIntersections(),

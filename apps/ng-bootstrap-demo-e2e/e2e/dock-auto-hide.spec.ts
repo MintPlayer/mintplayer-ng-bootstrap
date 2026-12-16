@@ -207,8 +207,9 @@ test.describe('bs-dock-manager — auto-hide (#494)', () => {
 
     await resizer.focus();
     await page.keyboard.press('ArrowRight');
+    // A zoneless app renders the key in a later task: wait for the render, never read it once.
+    await expect.poll(async () => (await slideOutRects(page, 'right')).slideWidth).toBeLessThan(dragged.slideWidth);
     const narrower = await slideOutRects(page, 'right');
-    expect(narrower.slideWidth).toBeLessThan(dragged.slideWidth);
 
     // Closed and opened again, it keeps the size the layout now holds.
     await page.keyboard.press('Escape');
