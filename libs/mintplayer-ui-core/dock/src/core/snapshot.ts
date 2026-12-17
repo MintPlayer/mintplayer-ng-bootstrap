@@ -11,8 +11,16 @@ import type {
   DockTraySide,
 } from '../dock-layout';
 import { floatingZIndex } from './geometry';
-import { cloneLayoutNode, collectPaneNames, findFirstPaneName, forEachStack, normalizeFloatingLayout, normalizeLayoutNode } from './layout-tree';
-import { dockPaneKind } from './panes';
+import {
+  cloneLayoutNode,
+  collectPaneNames,
+  findFirstPaneName,
+  findStackContainingPane,
+  forEachStack,
+  normalizeFloatingLayout,
+  normalizeLayoutNode,
+} from './layout-tree';
+import { dockPaneCanMaximize, dockPaneKind } from './panes';
 import { DOCK_TRAY_SIDES, cleanTrays, insertIntoTrays, removeFromTrays, trayPanes } from './trays';
 
 /**
@@ -88,6 +96,7 @@ export function toDockSnapshot(value: DockLayoutLike): DockLayoutSnapshot {
   const autoHidden = sanitizeAutoHidden(layout.autoHidden);
   if (autoHidden) result.autoHidden = autoHidden;
   if (typeof layout.reveal === 'string') result.reveal = layout.reveal;
+  if (typeof layout.maximized === 'string') result.maximized = layout.maximized;
   return result;
 }
 
@@ -101,6 +110,7 @@ export function cloneDockSnapshot(snapshot: DockLayoutSnapshot): DockLayoutSnaps
   if (snapshot.closed) result.closed = json(snapshot.closed);
   if (snapshot.autoHidden) result.autoHidden = json(snapshot.autoHidden);
   if (snapshot.reveal !== undefined) result.reveal = snapshot.reveal;
+  if (snapshot.maximized !== undefined) result.maximized = snapshot.maximized;
   return result;
 }
 
@@ -165,6 +175,13 @@ export function floorFloatingBounds(bounds: DockFloatingPaneBounds, toolbar: boo
  */
 export const FLOATING_Z_CEILING = 500;
 
+/** Raise floating window `index` above the others, as the dock does on a press (`max + 2`, at least 12). Mutates. */
+export function raiseFloatingWindow(snapshot: DockLayoutSnapshot, index: number): void {
+  const others = snapshot.floating.reduce((max, window, i) => (i === index ? max : Math.max(max, floatingZIndex(window, i))), 0);
+  const window = snapshot.floating[index];
+  if (window) window.zIndex = Math.max(others + 2, 12);
+}
+
 /**
  * Renumbers the windows' `zIndex` to `10 + 2 × rank`, in their current stacking order, once one
  * passes `FLOATING_Z_CEILING`. A consumer's pinned window keeps its place in the order, not its
@@ -192,7 +209,9 @@ export function compactFloatingZIndex(windows: readonly DockFloatingStackLayout[
  * - `closed` keeping one entry per pane that is not open (#474 D15);
  * - the windows' `zIndex` compacted once one passes `FLOATING_Z_CEILING` (#483);
  * - auto-hidden groups without a pane open elsewhere, a duplicate or an empty group (#494 D1), and no `reveal`,
- *   which the dock consumes from the layout it is given and never writes back.
+ *   which the dock consumes from the layout it is given and never writes back;
+ * - a docked `maximized` only while it names a pane of a stack in a split of the tree, and a window's `maximized`
+ *   only as `true` on a window that is no toolbar; either only while every pane it covers may maximise (#507 D1).
  *
  * It mutates the snapshot's trees: hand it a copy.
  */
@@ -228,6 +247,8 @@ export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: Dock
       const held = collectPaneNames(root);
       const next: DockFloatingStackLayout = { ...window, root };
       next.bounds = floorFloatingBounds(sizeSplitFloatingBounds(window.bounds, root), isToolbarWindow(next, panes));
+      // Maximised only as `true`, never a toolbar window, never one holding a pane that may not maximise (#507 D1, D5).
+      if (next.maximized !== true || isToolbarWindow(next, panes) || !held.every((pane) => dockPaneCanMaximize(panes, pane))) delete next.maximized;
       if (!next.activePane || !held.includes(next.activePane)) {
         const fallback = findFirstPaneName(root);
         if (fallback) next.activePane = fallback;
@@ -255,6 +276,9 @@ export function normalizeDockSnapshot(snapshot: DockLayoutSnapshot, panes?: Dock
   if (trays) result.toolbars = trays;
   if (latest.size > 0) result.closed = [...latest.values()];
   if (autoHidden.length > 0) result.autoHidden = autoHidden;
+  // A docked maximise names a pane of a stack in a split of the tree, whose panes may all maximise (#507 D1).
+  const maximized = typeof snapshot.maximized === 'string' && root?.kind === 'split' ? findStackContainingPane(root, snapshot.maximized) : null;
+  if (maximized && maximized.panes.every((pane) => dockPaneCanMaximize(panes, pane))) result.maximized = snapshot.maximized;
   return result;
 }
 

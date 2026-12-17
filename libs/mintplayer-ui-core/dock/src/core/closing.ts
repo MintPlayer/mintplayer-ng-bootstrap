@@ -11,9 +11,17 @@ import {
   forEachStack,
   removePaneFromStack,
 } from './layout-tree';
-import { floatingZIndex } from './geometry';
+import { dockMaximizedStack, uncoverDockPane } from './maximize';
 import { dockPaneAllows, dockPaneKind } from './panes';
-import { cloneDockSnapshot, dockPaneNames, fallbackFloating, normalizeDockSnapshot, toDockSnapshot, type DockLayoutLike } from './snapshot';
+import {
+  cloneDockSnapshot,
+  dockPaneNames,
+  fallbackFloating,
+  normalizeDockSnapshot,
+  raiseFloatingWindow,
+  toDockSnapshot,
+  type DockLayoutLike,
+} from './snapshot';
 import { findInTrays, insertIntoTrays, removeFromTrays } from './trays';
 
 /**
@@ -112,8 +120,16 @@ export function closeDockPanes(layout: DockLayoutLike, names: readonly string[],
   const closing = [...new Set(names)].filter((pane) => open.has(pane) && dockPaneAllows(panes, pane, 'closable'));
   if (closing.length === 0) return snapshot;
   const entries = closing.map((pane) => ({ pane, at: dockPaneAnchors(snapshot, pane) }));
+  const maximized = dockMaximizedStack(snapshot);
   closing.forEach((pane) => removePane(snapshot, pane));
   snapshot.closed = [...(snapshot.closed ?? []).filter((entry) => !closing.includes(entry.pane)), ...entries];
+  // The maximised stack is the unit (#507 Q3): a closed tab hands the maximise to the stack's front pane; the last
+  // one's close leaves nothing for it to name, and normalize drops it.
+  if (maximized && snapshot.maximized !== undefined && closing.includes(snapshot.maximized)) {
+    const heir = maximized.panes.includes(maximized.activePane ?? '') ? maximized.activePane : maximized.panes[0];
+    if (heir === undefined) delete snapshot.maximized;
+    else snapshot.maximized = heir;
+  }
   return normalizeDockSnapshot(snapshot, panes);
 }
 
@@ -189,13 +205,10 @@ export function openDockPane(
     if (toolbar) snapshot.toolbars = insertIntoTrays(snapshot.toolbars, pane, { side: 'top', row: 0, index: Number.MAX_SAFE_INTEGER });
     else snapshot.floating.push(fallbackFloating(pane));
   }
+  // It shows where it belongs (#507 D9, Q9): a maximise that would hide it is restored, a maximised window it would
+  // open under is outranked.
+  uncoverDockPane(snapshot, pane);
   return normalizeDockSnapshot(snapshot, panes);
-}
-
-/** Raises floating window `index` above the others, as the dock does on a press (`max + 2`, at least 12). */
-function raise(snapshot: DockLayoutSnapshot, index: number): void {
-  const others = snapshot.floating.reduce((max, window, i) => (i === index ? max : Math.max(max, floatingZIndex(window, i))), 0);
-  snapshot.floating[index].zIndex = Math.max(others + 2, 12);
 }
 
 /**
@@ -213,6 +226,8 @@ export function showDockPane(
 ): DockLayoutSnapshot {
   const snapshot = intake(layout, panes);
   if (!dockPaneNames(snapshot).includes(pane)) return openDockPane(snapshot, pane, panes, where);
+  // A maximise that would hide it is restored (#507 D9, Q9): the user asked to see this pane.
+  uncoverDockPane(snapshot, pane);
   const group = snapshot.autoHidden?.find((g) => g.panes.includes(pane));
   if (group) {
     group.activePane = pane;
@@ -224,7 +239,7 @@ export function showDockPane(
   if (stack) activateStackPane(stack, pane);
   if (window) {
     window.activePane = pane;
-    raise(snapshot, index);
+    raiseFloatingWindow(snapshot, index);
   }
   return normalizeDockSnapshot(snapshot, panes);
 }

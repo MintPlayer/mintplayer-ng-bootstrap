@@ -41,6 +41,11 @@ export function dockPaneAllows(
   return dockPaneOptions(panes, pane)[flag] !== false;
 }
 
+/** A pane that may take the dock's room (#507 D5): any but a toolbar, unless `maximizable` is `false`. */
+export function dockPaneCanMaximize(panes: DockPanesOptions | null | undefined, pane: string): boolean {
+  return dockPaneKind(panes, pane) !== 'toolbar' && dockPaneOptions(panes, pane).maximizable !== false;
+}
+
 /** #474 D6: a stack has the tool look when every pane in it is a tool. */
 export function isToolStack(stack: DockStackNode, panes: DockPanesOptions | null | undefined): boolean {
   return stack.panes.length > 0 && stack.panes.every((pane) => dockPaneKind(panes, pane) === 'tool');

@@ -66,6 +66,11 @@ export interface DockFloatingStackLayout {
    * A floating toolbar: the tray slot it last stood in. Double-clicking its caption docks it back there.
    */
   tray?: DockTraySlot;
+  /**
+   * The window fills the docked area, inside the toolbar trays (#507 D7). `bounds` stay where they were: they are
+   * what restoring gives back. Never on a toolbar window.
+   */
+  maximized?: boolean;
 }
 
 /** The four edges of the dock that hold toolbar trays. */
@@ -135,6 +140,11 @@ export interface DockLayout {
    * writes it back, so a layout that is stored and read again opens nothing.
    */
   reveal?: string;
+  /**
+   * A docked pane whose stack fills the docked area (#507 D1, D2): the rest of `root` is hidden and stays as it is,
+   * weights and active tabs included. Restoring clears it. Dropped when the pane is not in `root`.
+   */
+  maximized?: string;
 }
 
 export interface DockLayoutSnapshot {
@@ -148,6 +158,8 @@ export interface DockLayoutSnapshot {
   autoHidden?: DockAutoHiddenGroup[];
   /** An auto-hidden pane to slide out once; see `DockLayout.reveal`. Normalizing drops it. */
   reveal?: string;
+  /** The docked pane whose stack is maximised; see `DockLayout.maximized`. Absent when none is. */
+  maximized?: string;
 }
 
 /** How a pane looks and behaves (#474 D6). */
@@ -189,6 +201,17 @@ export interface DockPaneOptions {
    * auto-hides, so it defaults to `true` for `kind: 'tool'` and means nothing for the other kinds.
    */
   canAutoHide?: boolean;
+  /**
+   * `false`: the pane never takes the dock's room (#507 D5): no double-click, menu item or shortcut maximises a stack
+   * or window holding it, and `maximizeDockPane` refuses it. Default `true`; a toolbar never maximises.
+   */
+  maximizable?: boolean;
+  /**
+   * `true`: the caption shows a maximise / restore button while this pane is in front (#507 D5, Q2): a tool's
+   * caption, a floating window's caption, or a document stack's tab row. Default `false`: the double-click, the
+   * context menu and Shift+Alt+Enter still work. `maximizable: false` wins.
+   */
+  maximizeButton?: boolean;
 }
 
 /** The `panes` input. */

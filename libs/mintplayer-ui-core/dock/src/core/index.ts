@@ -4,6 +4,7 @@ export * from './constraints';
 export * from './geometry';
 export * from './intersection-sizing';
 export * from './layout-tree';
+export * from './maximize';
 export * from './panes';
 export * from './resize';
 export * from './sizes';
