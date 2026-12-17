@@ -2,11 +2,10 @@
 
 Issue: [#507](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/507) · Plan:
 [dock-maximize-507-plan.md](./dock-maximize-507-plan.md) · Spikes: `docs/prd/spikes/issue-507/` · Status:
-**Draft, 2026-12-17** (branch `feat/507-dock-maximize`). Three read-only investigators looked into it: one at the
+**Accepted, 2026-12-17** (branch `feat/507-dock-maximize`). Three read-only investigators looked into it: one at the
 layout model and its pure functions, one at the rendering (the docked area, the floating layer, the sheet), and one at
 the behaviour (clicks, keys, drags, the announcer). The MintPlayer.Spark session proposed where maximise is offered.
-**Grilled 2026-12-17:** the owner answered Q1–Q3 and Q5–Q8 (§8). Q4 waits for S2, which measures what it hangs on.
-Spikes S1–S5 settle what can only be measured.
+**Grilled 2026-12-17:** the owner answered Q1–Q9 (§8). Spikes S1–S5 settle what can only be measured.
 
 Builds on [#494](./dock-auto-hide-494.md) (auto-hide: the strips stay over a maximised pane, and the slide-out opens
 over it) and on [#493](./dock-tool-window-sizing-493.md) and [#498](./dock-late-layout-fit-498.md) (the fit, which a
@@ -157,6 +156,9 @@ may be docked tomorrow), so the gesture works wherever it is.
 - **S2 picks how:** pure CSS (the floating layer laid on the root's grid, so a maximised window takes the `docked`
   area; correct on the server's first paint) or a measured box in visual state, emitted as custom properties.
 - Its resize handles are not rendered while maximised. Its stored `bounds` are untouched; restore shows them.
+- **What it covers is `inert`** (Q9): the docked area (tree, strips, pane content) and every floating window below it
+  in z-order. The trays and the windows above it stay live. The pointer cannot reach covered content, so neither may
+  Tab, `focus()` or a screen reader. The server writes the attribute too, so the first paint is right.
 
 ### 5.4 Gestures
 
@@ -179,10 +181,10 @@ may be docked tomorrow), so the gesture works wherever it is.
 | Button, double-click, menu, shortcut, `restoreDockPane` | Restores | Restores |
 | Closing a tab of the maximised stack, others left | Kept; `maximized` moves to a stack-mate (Q3) | Kept |
 | Closing the stack's last pane, auto-hiding it, or it leaving the tree | Dropped (normalize) | Dropped with the window |
-| `openDockPane` / `showDockPane` of a pane docked **outside** the maximised stack | Restores first, so the pane shows where it belongs | Kept |
-| The same, for a pane **in** the maximised stack, a floating pane or an auto-hidden pane | Kept (the slide-out opens over it) | Kept |
+| `openDockPane` / `showDockPane` of a pane docked **outside** the maximised stack | Restores first, so the pane shows where it belongs | Restored when it covers the pane (Q9) |
+| The same, for a pane **in** the maximised stack, a floating pane or an auto-hidden pane | Kept (the slide-out opens over it) | Restored when it covers the pane, its window or its strip (Q9); else kept |
 | A drag that starts on the maximised stack (tab or caption, pointer or move mode) | Restores when the drag starts, past its threshold | Restores past the threshold; the window comes back under the pointer at the same place in its caption, as on the desktop |
-| A drag that starts elsewhere | Kept while it moves; **a drop that docks into the tree restores first** (Q7) | Kept |
+| A drag that starts elsewhere | Kept while it moves; **a drop that docks into the tree restores first** (Q7) | Kept while it moves; a drop that docks into the tree restores every window covering it (Q9) |
 | A layout the app hands in | Whatever it says | Whatever it says |
 
 The issue said "closing the maximised pane restores the layout". Q3 made the stack the unit, so that holds for the
@@ -206,6 +208,8 @@ hold it. Restoring leaves focus alone.
   pin's does (#494 D13): no `aria-pressed`.
 - **The hidden tree** is out of the tab order and the accessibility tree (`visibility: hidden`), never `aria-hidden`
   over a focusable node.
+- **Covered content is `inert`** (Q9): whatever a maximised floating window covers, so focus never lands on a control
+  nobody can see (WCAG 2.2 2.4.11, and this repo's "hidden from both trees" rule).
 - **The maximised stack** keeps its `region` and its name. A maximised floating window keeps `role="dialog"`.
 - **Announcements**, one channel each: "{title} maximized.", "{title} restored." Only a gesture announces; a restore
   that an open or a drop causes says nothing of its own. The announcement does not name the restore key (Q5).
@@ -247,6 +251,7 @@ own button reads its state from there. #494 Q7 decided the same for auto-hide.
 | D5 | Gate by `maximizable`, show the button by `maximizeButton` | A button on every caption: a third button on every palette |
 | D6 | The tree stays rendered and hidden | Re-rooting: parks every other host |
 | D8 | Shift+Alt+Enter in the bubble phase; no Escape | The capture phase: beats the app's own keys. Escape: the app's |
+| D7 | A maximised floating window takes the root's `docked` area, and what it covers is `inert` | The tree cell only: slide-outs would open under it. Covered but focusable: Tab lands where nobody can see |
 | D10 | A maximised window's caption drag waits for the threshold | Restoring on the press: breaks the double-click |
 | D13 | No new output | `paneMaximized`: removing an output later breaks consumers |
 
@@ -275,16 +280,16 @@ own button reads its state from there. #494 Q7 decided the same for auto-hide.
 
 ## 8. Questions answered (2026-12-17)
 
-Answered by the owner in a grill. The spikes settle how; Q4 hangs on a measurement, so it waits for S2. A spike that
-contradicts an answer goes back to the owner.
+Answered by the owner in a grill. The spikes settle how. A spike that contradicts an answer goes back to the owner.
 
 | # | Question | Answer | Why |
 |---|---|---|---|
 | Q1 | Where can a pane be maximised: the main region only; also docked tools; all three; or all three with an opt-in button? | **All three, the button opt-in** (D4, D5): docked documents, docked tools and floating windows; never a toolbar or a slide-out | The MintPlayer.Spark session's proposal, taken by the owner. Where a pane sits is the user's choice: the 3D view floats today and may be docked tomorrow. A button on every caption crowds the small palettes |
 | Q2 | The button's option, and where a document stack's button goes | **`maximizeButton?: boolean`**, default `false`; `maximizable: false` wins. A document stack's button ends its tab row, outside the strip that scrolls (`dock.scoped.scss:550-559`) | A plain gate and a separate display choice. Rejected: `maximizable: 'button'` (`true` would read "yes" and mean "no button"); no button on documents (Mercator wants one on the drawing); always on floating windows (a floated palette would get one). Accepted cost: a new row around every document stack's strip, and a button that follows the active tab |
 | Q3 | The stack or the pane, and closing a tab | **The stack** (D2): switching tabs keeps the maximise; closing one tab of several keeps it, `maximized` moving to a stack-mate; closing the last restores | As VS Code's editor group. Rejected: restoring when the tab maximised from closes (depends on a tab the user can no longer see); the pane alone (no switching between two drawings while maximised) |
-| Q4 | Does a maximised floating window cover the auto-hide strips? | **Open: after S2.** Recommendation: yes, it takes `.dock-docked` | The slide-out sits below the floating layer (#494 D7). Leaving the strips uncovered offers tabs whose slide-out opens under the window, unless S2 finds a clean way to raise it |
+| Q4 | Does a maximised floating window cover the auto-hide strips? | **Yes** (D7): it takes the root grid's `docked` area, over the strips | Settled by the sheet, not a spike: `.dock-docked` is `position: relative; z-index: 0` (`dock.scoped.scss:48-58`), its own stacking context, so a slide-out inside it never paints above the floating layer (`:224-229`). Strips left free would open slide-outs under the window. The tree cell is also a track of `.dock-docked`'s grid, out of reach of pure CSS from the floating layer. The owner: in Mercator the important tools are out of reach while the 3D view fills the room anyway. Rejected: moving the slide-out to the root (undoes #494 D7); a window that drops a layer while a slide-out is open |
 | Q5 | Does Escape restore? | **No** | Mercator uses Escape in its content (a lasso, the in-place text editor, the plot window pick, `drawing-viewer.component.ts:1407`, `:2707`, `:3249`), and the pick's handler on `document` calls no `preventDefault`. Rejected: Escape on the dock's own controls only (rarely used, a third Escape rule). The announcement does not name the restore key |
 | Q6 | What does the context menu hold? | **Maximize/Restore, Move, Float, Auto-hide, Close**, each where allowed (§5.4) | Shift+F10 is the only discoverable keyboard path on a pane without the button. Move makes keyboard move mode findable. Float does what move mode's F does |
 | Q7 | A drag from elsewhere while a docked stack is maximised | **Keep the maximise while dragging; only visible targets; a drop in the maximised stack's centre keeps it, any other docking drop restores first** (§5.5) | Moving the floating 3D view must not un-maximise the drawing under it. Accepted cost: no drop beside a hidden palette, and the layout reappears at the drop |
 | Q8 | A new output, or `layoutChange` alone? | **`layoutChange` alone** (D13) | One value, one channel, as #494 Q7. An output can be added later; removing one breaks consumers |
+| Q9 | Keyboard focus in what a maximised floating window covers (raised by Q4) | **Covered means `inert`** (D7): the docked area and the windows below; `openDockPane`, `showDockPane` and a docking drop restore the window(s) covering their pane (§5.5) | The pointer cannot reach it, so Tab, `focus()` and a screen reader may not either. Rejected: restoring when focus enters covered content (one Tab out of the 3D view would shrink it); leaving it focusable (a screen reader reads a layout nobody sees). Accepted cost: an app's `focus()` into a covered docked element does nothing; with two maximised windows the lower one waits for the top one's restore |
