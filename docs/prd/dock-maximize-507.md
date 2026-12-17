@@ -293,3 +293,35 @@ Answered by the owner in a grill. The spikes settle how. A spike that contradict
 | Q7 | A drag from elsewhere while a docked stack is maximised | **Keep the maximise while dragging; only visible targets; a drop in the maximised stack's centre keeps it, any other docking drop restores first** (§5.5) | Moving the floating 3D view must not un-maximise the drawing under it. Accepted cost: no drop beside a hidden palette, and the layout reappears at the drop |
 | Q8 | A new output, or `layoutChange` alone? | **`layoutChange` alone** (D13) | One value, one channel, as #494 Q7. An output can be added later; removing one breaks consumers |
 | Q9 | Keyboard focus in what a maximised floating window covers (raised by Q4) | **Covered means `inert`** (D7): the docked area and the windows below; `openDockPane`, `showDockPane` and a docking drop restore the window(s) covering their pane (§5.5) | The pointer cannot reach it, so Tab, `focus()` and a screen reader may not either. Rejected: restoring when focus enters covered content (one Tab out of the 3D view would shrink it); leaving it focusable (a screen reader reads a layout nobody sees). Accepted cost: an app's `focus()` into a covered docked element does nothing; with two maximised windows the lower one waits for the top one's restore |
+
+## 9. As built
+
+Where the build picks between the options above, or differs from them.
+
+- **S1: lifted in place.** The maximised stack is `position: absolute; inset: 0` against the tree root, and the
+  splitter panes on its path (`:has()` on `data-maximized-path`) drop their `position: relative`. The tree keeps
+  its sizes under `visibility: hidden`, so a restore is exact (measured in Chromium and Firefox).
+- **S2: pure CSS.** The floating layer spans the root grid as a subgrid, and a maximised window takes the `docked`
+  area. Nothing is measured, so the server's first paint is right and a resize needs no observer.
+- **A pointer drag from the maximised stack restores when the pane leaves the stack, not at the threshold** (D9's
+  row "a drag that starts on the maximised stack"). A drag along its own tab strip is a reorder and keeps the
+  maximise; restoring at the threshold would move the strip under the pointer mid-reorder. While the drag lasts it
+  sees what can be seen: the maximised stack's zones and the edge guides. A drop elsewhere, a tear-off and a drop
+  on an edge restore first. **Move mode (M) and a maximised window's caption drag restore at their start**, as
+  designed.
+- **Move mode offers only what can be seen.** Under a maximised window, no docked stack and no covered window;
+  under a docked maximise, the maximised stack alone of the docked ones. Since M on the maximised stack or window
+  restores it first, the pane's own place is never what hides the targets.
+- **What else uncovers.** Besides `openDockPane`, `showDockPane` and a docking drop, Back and Forward (which bring a
+  pane forward) and a slide-out opening clear what would hide their pane. A window floated out of a maximised one
+  (the menu's Float, move mode's F) is raised above it, and a window maximised from the keyboard or the menu comes
+  to the top, as a press would bring it.
+- **A tear-off from a maximised stack** takes the size of the stack's place in the tree, not the docked area's,
+  and comes away under the pointer at the same place across the stack.
+- **A maximised window keeps its measured size.** `measureSizes` skips it, so a window sized by its content
+  restores at the size it had.
+- **D11's focus rule** moves focus out of a part a maximise hides into the covering window's active pane, else the
+  maximised stack's front pane (its tab, caption or title, whichever it has).
+- **The menu** is built in the dock (S5): a `menu` of `menuitem` buttons with a roving tab stop, opened at the
+  pointer or under the control, closed by Escape, Tab, a press or focus outside it. The browser's own menu stays
+  away on a right-click over a tab or caption, and on the event that follows Shift+F10.

@@ -3031,6 +3031,8 @@ function attachDock(api: Api): () => void {
       activePane: move.paneName,
     });
     normalize();
+    // A window floated out of a maximised one comes up above it (#507 Q9).
+    uncoverDockPane(work, move.paneName);
     commit();
     clearPaneMove();
     focusOn(move.paneName);
@@ -3082,6 +3084,17 @@ function attachDock(api: Api): () => void {
 
   const beginPaneMove = (pane: string, path: DockPath) => {
     if (!allows(pane, 'movable')) return;
+    // Move mode from the maximised stack or a maximised window restores it first, as a drag of its caption does: what
+    // it can reach is then on screen (#507 D9). Its targets leave out only what something else still hides.
+    const window = path.type === 'floating' ? work.floating[path.index] : undefined;
+    const source = path.type === 'docked' ? resolveStackLocation(path) : null;
+    if (window?.maximized) {
+      delete window.maximized;
+      commit();
+    } else if (source && dockMaximizedStack(work) === source.node) {
+      delete work.maximized;
+      commit();
+    }
     paneMove = { paneName: pane, sourcePath: path };
     paneMoveIndex = null;
     focusOn(pane);
