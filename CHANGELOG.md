@@ -10,6 +10,20 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Added
 
+- **Dock: maximise and restore a pane or a floating window (issue #507).** A double-click on a tab, a tool
+  caption's title or a window's caption, <kbd>Shift+Alt+Enter</kbd> anywhere in a pane, or the new pane menu fills
+  the dock with that stack or window; the same again restores it, exactly as it was. A docked stack fills the
+  docked area beside the auto-hide strips; a floating window covers the strips too, never the toolbar trays, and
+  what it covers is `inert`. Dragging a maximised window's caption restores it under the pointer. The layout keeps
+  it in a new optional `maximized` (a pane name on the layout, `true` on a window); panes take `maximizable: false`
+  to stay out, and `maximizeButton: true` for a button in their caption or at the end of their tabs. The pane menu
+  (right-click, <kbd>Shift+F10</kbd> or the menu key on a tab or caption) holds Maximize or Restore, Move, Float,
+  Auto-hide and Close, where the pane allows them. New pure functions `maximizeDockPane`, `restoreDockPane`,
+  `restoreDockLayout`, `isDockPaneMaximized` and `dockMaximizedPane`; `showDockPane`, `openDockPane` and a drop that
+  docks restore what would hide the pane. New `labels`: `maximize`, `restore`, `maximized`, `restored`, `paneMenu`
+  and the `menu*` items. A stored layout stays valid; for an existing app, the visible change is that the
+  double-click, the shortcut and a right-click on a tab or caption now do something.
+
 - **Dock: auto-hide tool windows (issue #494).** A tool stack docked beside the documents has a pin button in its
   caption that sends it to a strip of tabs along its side, as in Visual Studio. A tab slides its pane out over the
   documents; the focus leaving it, a press outside it or <kbd>Escape</kbd> slides it back, and its own pin button
@@ -23,6 +37,10 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Fixed
 
+- **Dock: `debugLayoutIntegrity` no longer reports a pane the Lit front is still rendering (found in #507).** Lit
+  renders each nested element in a microtask of its own, and the check could run between them, at attach or after
+  a keyboard move from a window into a docked stack. A missing pane is now an error only when a frame later it is
+  still missing.
 - **Dock: a floating window sized by its content scrolls, and never collapses (issue #492).** A window without a
   height of its own stops at the dock's height, and its pane now scrolls the rest instead of cutting it off. A
   window whose root is a split always has a size: a move that splits a window sized by its content grows it by the

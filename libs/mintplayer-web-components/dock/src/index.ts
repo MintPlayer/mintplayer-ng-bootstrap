@@ -2,7 +2,7 @@
 export * from './generated';
 // Open, close and show panes by name (#474 D15, #483), and match a saved layout to the panes the app
 // has now: pure functions over the layout, the same in every front. `dockGoBack` and `dockGoForward`
-// take the dock's element (#487). Auto-hide and pin a tool stack (#494).
+// take the dock's element (#487). Auto-hide and pin a tool stack (#494). Maximise and restore (#507).
 export {
   DOCK_LABELS,
   EMPTY_DOCK_LAYOUT,
@@ -10,6 +10,11 @@ export {
   autoHideDockPane,
   isDockPaneAutoHidden,
   pinDockPane,
+  dockMaximizedPane,
+  isDockPaneMaximized,
+  maximizeDockPane,
+  restoreDockLayout,
+  restoreDockPane,
   closeDockPane,
   closeDockPanes,
   dockGoBack,

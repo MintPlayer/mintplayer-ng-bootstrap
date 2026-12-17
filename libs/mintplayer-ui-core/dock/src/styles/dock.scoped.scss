@@ -221,9 +221,15 @@
   overflow: visible;
 }
 
+// The windows' layer spans the root grid in flow, as a subgrid (#507 S2): the same box `inset: 0` gave it, with no
+// in-flow content to size a track, and it shares the root's named areas, so a maximised window takes the docked area
+// by `grid-area` alone, on the server as on the client. Positioned with a z-index: still the windows' stacking context.
 .dock-floating-layer {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1 / -1 / -1;
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-template-columns: subgrid;
+  position: relative;
   pointer-events: none;
   z-index: 5;
 }
@@ -284,6 +290,21 @@
 // the stack beneath it.
 .dock-floating[data-dragging='true'] {
   pointer-events: none;
+}
+
+// A maximised window fills the docked area, inside the toolbar trays and over the strips (#507 D7, Q4). Its
+// `--dock-left/top/width/height` stay: they are the box it restores to. After the auto-size and measuring rules,
+// which it overrides.
+.dock-floating[data-maximized='true'] {
+  grid-area: docked;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  translate: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 // A tool or toolbar window's chrome is a compact caption (#474 D8, D10).
@@ -1255,6 +1276,154 @@ button.dock-floating__title:focus-visible {
 .dock-caption__pin:focus-visible,
 .dock-slideout__pin:focus-visible,
 .dock-slideout__close:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
+/* ----- maximise (#507) ----- */
+
+// A maximised docked stack lifts over the whole tree where it stands (#507 S1). The tree stays laid out, hidden, so
+// restoring gives every panel back its pixels, and the pane's host never moves (an iframe or a canvas in it keeps its
+// state). Hidden takes it out of the tab order and the accessibility tree together; the stack is visible again.
+.dock-docked[data-maximized='true'] > .dock-split {
+  visibility: hidden;
+}
+
+// Between the stack and the root split nothing is a containing block, so the root split is the one the stack fills.
+// A box that is not positioned does not clip an absolute box whose containing block lies outside it.
+.dock-docked[data-maximized='true'] .dock-split[data-maximized-path='true'] {
+  position: static;
+}
+
+// The splitter renders the panels in between itself: only the ones on the path, never a pane of a consumer's
+// splitter inside the maximised pane, which would lose its own containing block.
+/*! @mps-global */
+.dock-docked[data-mps=dock][data-maximized='true']
+  .splitter-pane:has(> .dock-split[data-mps=dock][data-maximized-path='true'], > .dock-stack[data-mps=dock][data-maximized='true']) {
+  position: static;
+}
+
+// Under the slide-out (z-index 50), which opens over it (#507 D6).
+.dock-docked[data-maximized='true'] .dock-stack[data-maximized='true'] {
+  visibility: visible;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+// A document stack with the button (#507 Q2): the strip and the button share the tab row and the panel spans the row
+// below, so the strip still scrolls and the button never scrolls away.
+.dock-stack--maximize {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.dock-stack--maximize > .dock-stack__strip {
+  grid-area: 1 / 1;
+}
+
+.dock-stack--maximize > .dock-stack__pane {
+  grid-area: 2 / 1 / 3 / 3;
+}
+
+// The maximise buttons (#507 D5): a window while the press maximises, two overlapping ones while it restores. The
+// label says the same, so the state needs no aria-pressed. 24px: WCAG 2.2 target size (2.5.8).
+.dock-maximize {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--bs-body-color);
+  cursor: pointer;
+}
+
+.dock-maximize::before {
+  content: '';
+  width: 0.75rem;
+  height: 0.75rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M1 1h14v14H1zm1.5 3v9.5h11V4z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.dock-maximize[data-maximized='true']::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M4 1h11v11h-4v-1.5h2.5V3.5h-8V5H4zM1 5h10v10H1zm1.5 2.5v6h7v-6z'/%3E%3C/svg%3E");
+}
+
+.dock-maximize:hover {
+  background: rgba(var(--bs-primary-rgb), 0.15);
+}
+
+.dock-maximize:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+
+.dock-maximize:disabled {
+  cursor: default;
+}
+
+// In the tab row it is as tall as the row, and its bottom border carries on the strip's.
+.dock-stack__maximize {
+  grid-area: 1 / 2;
+  align-self: stretch;
+  width: 2rem;
+  height: auto;
+  border-bottom: 1px solid var(--bs-border-color);
+  border-radius: 0;
+}
+
+/* ----- the context menu (#507 S5) ----- */
+
+// Inside the root, whose paint containment would clip it: shifted back by what it would overflow, never past the
+// root's start edges, and it scrolls in a dock smaller than it. Above the windows and the intersections (120); the
+// edge guides (9000) show only during a drag, which no menu outlives.
+.dock-menu {
+  position: absolute;
+  left: var(--dock-left, 0);
+  top: var(--dock-top, 0);
+  z-index: 130;
+  translate: clamp(calc(-1 * var(--dock-left, 0px)), calc(var(--dock-menu-room-x, 100vw) - 100%), 0px)
+    clamp(calc(-1 * var(--dock-top, 0px)), calc(var(--dock-menu-room-y, 100vh) - 100%), 0px);
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 0.25rem 0;
+  border: 1px solid var(--bs-border-color-translucent);
+  border-radius: var(--bs-border-radius, 0.375rem);
+  background: var(--bs-body-bg);
+  box-shadow: var(--bs-box-shadow);
+}
+
+.dock-menu__item {
+  appearance: none;
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.25rem 1rem;
+  border: 0;
+  background: transparent;
+  color: var(--bs-body-color);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dock-menu__item:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.dock-menu__item:focus-visible {
   outline: 2px solid var(--bs-primary);
   outline-offset: -2px;
 }

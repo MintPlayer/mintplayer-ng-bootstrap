@@ -22,7 +22,12 @@ import {
   dockSplitConstraints,
   dockSplitSignature,
   dockStackAutoHideSide,
+  dockCoveringWindow,
+  dockStackCanMaximize,
+  dockWindowCanMaximize,
+  findStackContainingPane,
   floatingZIndex,
+  isDockWindowCovered,
   forEachStack,
   formatPath,
   isToolStack,
@@ -120,6 +125,23 @@ export interface DockLabels {
   autoHideStrip: string;
   /** The slide-out's resizer. `{title}` */
   resizeSlideOut: string;
+  /** The button that maximises a stack or a window (#507 D5); the label says what the press does. `{title}` */
+  maximize: string;
+  /** The same button while it is maximised. `{title}` */
+  restore: string;
+  /** `{title}` */
+  maximized: string;
+  /** `{title}` */
+  restored: string;
+  /** The context menu of a tab or caption (#507 D8). `{title}` */
+  paneMenu: string;
+  /** The context menu's items (#507 Q6). */
+  menuMaximize: string;
+  menuRestore: string;
+  menuMove: string;
+  menuFloat: string;
+  menuAutoHide: string;
+  menuClose: string;
   /** BCP 47 tag for lists of titles ("Draw, Modify and Organise"); empty: the dock's `lang`, else English. */
   locale: string;
 }
@@ -171,6 +193,17 @@ export const DOCK_LABELS: DockLabels = {
   pinned: '{title} pinned.',
   autoHideStrip: 'Auto-hidden panes, {side}',
   resizeSlideOut: 'Resize {title}',
+  maximize: 'Maximize {title}',
+  restore: 'Restore {title}',
+  maximized: '{title} maximized.',
+  restored: '{title} restored.',
+  paneMenu: '{title}',
+  menuMaximize: 'Maximize',
+  menuRestore: 'Restore',
+  menuMove: 'Move',
+  menuFloat: 'Float',
+  menuAutoHide: 'Auto-hide',
+  menuClose: 'Close',
   locale: '',
 };
 
@@ -369,7 +402,22 @@ export interface DockVisualState {
   readonly autoHideShare: number | null;
   /** The strip tab focused last: its strip's Tab stop while no pane of that strip is open. */
   readonly autoHideStop: string | null;
+  /** The open context menu (#507 D8, S5), or null. */
+  readonly menu: DockMenuState | null;
 }
+
+/** A context menu the dock opened for a pane's tab or caption (#507 S5). */
+export interface DockMenuState {
+  readonly pane: string;
+  /** Where it opens, in the root's padding box: the sheet keeps it inside. */
+  readonly x: number;
+  readonly y: number;
+  /** The item in focus: the menu's one Tab stop. */
+  readonly active: number;
+}
+
+/** A context menu's commands (#507 Q6), in the order it lists them. */
+export type DockMenuCommand = 'maximize' | 'restore' | 'move' | 'float' | 'autoHide' | 'close';
 
 export const DOCK_VISUAL_IDLE: DockVisualState = {
   intersections: [],
@@ -391,6 +439,7 @@ export const DOCK_VISUAL_IDLE: DockVisualState = {
   autoHideOpen: null,
   autoHideShare: null,
   autoHideStop: null,
+  menu: null,
 };
 
 /* ----- the rendered tree ----- */
@@ -414,6 +463,11 @@ export interface DockCaptionView {
   readonly bag: DockBag;
   readonly title: DockBag;
   readonly titleText: string;
+  /**
+   * Maximises or restores the stack (#507 D5): only on a docked stack that may maximise, while its pane in front asks
+   * for the button (`maximizeButton`).
+   */
+  readonly maximize: DockBag | null;
   /** Auto-hides the stack (#494 D13): only on a docked tool stack in an outer zone whose panes may all hide. */
   readonly pin: DockBag | null;
   readonly close: DockBag | null;
@@ -459,6 +513,11 @@ export interface DockStackView {
    */
   readonly tablist: DockBag;
   readonly tabs: readonly DockTabView[];
+  /**
+   * A docked document stack's maximise button, at the end of its tab row and outside the strip that scrolls (#507
+   * Q2); null elsewhere (a tool stack has it in its caption, a window in its chrome).
+   */
+  readonly maximize: DockBag | null;
   /** The panel; its pane host is re-seated into it by the core, so the template renders it empty. */
   readonly body: DockBag;
   readonly empty: string | null;
@@ -517,6 +576,8 @@ export interface DockFloatingView {
   readonly titleButton: boolean;
   readonly title: DockBag;
   readonly titleText: string;
+  /** Maximises or restores the window (#507 D5): while its pane in front asks for the button. */
+  readonly maximize: DockBag | null;
   /** Null when anything it would close may not close (#474 D7). */
   readonly close: DockBag | null;
   readonly content: DockBag;
@@ -524,6 +585,13 @@ export interface DockFloatingView {
   /** A floating toolbar window's one toolbar. */
   readonly toolbar: DockToolbarView | null;
   readonly resizers: readonly { readonly key: string; readonly bag: DockBag }[];
+}
+
+/** A context menu (#507 S5): `role="menu"` with a `menuitem` per command. */
+export interface DockMenuView {
+  readonly bag: DockBag;
+  readonly style: DockStyle;
+  readonly items: readonly { readonly key: DockMenuCommand; readonly bag: DockBag; readonly text: string }[];
 }
 
 /** A pane's content host, made by the core. */
@@ -567,6 +635,8 @@ export interface DockView {
   readonly joystick: DockBag;
   readonly joystickStyle: DockStyle;
   readonly joystickCells: readonly { readonly key: string; readonly button: boolean; readonly bag: DockBag; readonly glyph: string }[];
+  /** The open context menu (#507 S5), or null. */
+  readonly menu: DockMenuView | null;
   readonly live: DockBag;
   /** Where the core parks the hosts of panes nothing is showing; rendered empty and hidden. */
   readonly parking: DockBag;
@@ -644,6 +714,23 @@ function trayView(side: DockTraySide, o: DockViewOptions): DockTrayView {
 const tablistBag = (tabIds: readonly string[]): DockBag =>
   tabIds.length > 0 ? { class: 'dock-stack__tablist', role: 'tablist', 'aria-owns': tabIds.join(' ') } : { class: 'dock-stack__tablist' };
 
+/**
+ * The maximise / restore button (#507 D5, §5.6): its label says what the press does, as the pin's does, so it carries
+ * the state and needs no `aria-pressed`. `pane` is the pane in front; `title` names what it maximises.
+ */
+const maximizeBag = (cls: string, pane: string, title: string, maximized: boolean, o: DockViewOptions): DockBag => {
+  const label = dockLabel(maximized ? o.labels.restore : o.labels.maximize, { title });
+  return {
+    type: 'button',
+    class: `${cls} dock-maximize`,
+    'aria-label': label,
+    title: label,
+    'data-pane': pane,
+    'data-maximized': maximized ? 'true' : null,
+    disabled: o.hydrated ? null : true,
+  };
+};
+
 function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): DockNodeView {
   const pathStr = formatPath(path);
   const panes = Array.from(new Set(node.panes));
@@ -659,6 +746,7 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
         strip: { class: 'dock-stack__strip' },
         tablist: tablistBag([]),
         tabs: [{ key: '__empty__', title: o.labels.emptyTab, placeholder: true, item: {}, bag: { class: 'dock-tab-item dock-tab', 'aria-hidden': 'true' }, close: null, style: {} }],
+        maximize: null,
         body: { class: 'dock-stack__pane' },
         empty: o.labels.emptyStack,
       },
@@ -730,6 +818,11 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
   // Only a docked tool stack in an outer zone, whose panes may all hide, can auto-hide (#494 D3, D15).
   const hides = tool && path.type === 'docked' && dockStackAutoHideSide(o.layout.root, node, o.panes) !== null;
   const autoHideLabel = dockLabel(o.labels.autoHide, { title: activeTitle });
+  // A docked stack fills the docked area while the layout names one of its panes (#507 D1, D6). Its button shows
+  // while the pane in front asks for it and the stack may maximise; a window's is in its chrome.
+  const maximized = path.type === 'docked' && o.layout.maximized !== undefined && panes.includes(o.layout.maximized);
+  const maximizeButton =
+    path.type === 'docked' && dockPaneOptions(o.panes, active).maximizeButton === true && dockStackCanMaximize(o.layout, node, o.panes);
   const caption: DockCaptionView | null =
     tool && !windowChrome
       ? {
@@ -745,6 +838,7 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
             disabled: live ? null : true,
           },
           titleText: activeTitle,
+          maximize: maximizeButton ? maximizeBag('dock-caption__maximize', active, activeTitle, maximized, o) : null,
           pin: hides
             ? { type: 'button', class: 'dock-caption__pin', 'aria-label': autoHideLabel, title: autoHideLabel, 'data-pane': active, disabled: live ? null : true }
             : null,
@@ -753,9 +847,13 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
             : null,
         }
       : null;
-  const classes = ['dock-stack', tool ? 'dock-stack--tool' : '', bare ? 'dock-stack--bare' : ''].filter(Boolean).join(' ');
+  // A document stack's button ends its tab row, outside the strip that scrolls (#507 Q2).
+  const rowButton = maximizeButton && !tool && tabbed;
+  const classes = ['dock-stack', tool ? 'dock-stack--tool' : '', bare ? 'dock-stack--bare' : '', rowButton ? 'dock-stack--maximize' : '']
+    .filter(Boolean)
+    .join(' ');
   return {
-    bag: { ...root, class: classes, 'data-active-pane': active },
+    bag: { ...root, class: classes, 'data-active-pane': active, 'data-maximized': maximized ? 'true' : null },
     ...flat,
     stack: {
       caption,
@@ -763,6 +861,7 @@ function stackView(node: DockStackNode, path: DockPath, o: DockViewOptions): Doc
       strip: { class: 'dock-stack__strip' },
       tablist: tablistBag(tabs.filter((tab) => !tab.placeholder).map((tab) => String(tab.bag['id']))),
       tabs,
+      maximize: rowButton ? maximizeBag('dock-stack__maximize', active, activeTitle, maximized, o) : null,
       body: tabbed
         ? {
             class: 'dock-stack__pane',
@@ -781,9 +880,19 @@ function nodeView(node: DockLayoutNode, path: DockPath, o: DockViewOptions): Doc
   if (node.kind === 'stack') return stackView(node, path, o);
   const pathStr = formatPath(path);
   const constraints = dockSplitConstraints(node, o.panes, o.minPaneSize, o.visual.fitting);
+  // A nested split the maximised stack sits in stops being its containing block, so the stack lifts over the whole
+  // tree where it stands (#507 S1). The root split stays the one it fills.
+  const onMaximizedPath =
+    path.type === 'docked' && path.segments.length > 0 && o.layout.maximized !== undefined && collectPaneNames(node).includes(o.layout.maximized);
   return {
     // `data-children`: the core reads this split's DOM only while it shows this split (#498 D2).
-    bag: { class: 'dock-split', 'data-path': pathStr, 'data-direction': node.direction, 'data-children': dockSplitSignature(node) },
+    bag: {
+      class: 'dock-split',
+      'data-path': pathStr,
+      'data-direction': node.direction,
+      'data-children': dockSplitSignature(node),
+      'data-maximized-path': onMaximizedPath ? 'true' : null,
+    },
     stack: null,
     split: true,
     direction: node.direction,
@@ -836,10 +945,18 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
   const closable = closing.length > 0 && closing.every((pane) => dockPaneAllows(o.panes, pane, 'closable'));
   const closeLabel = dockLabel(o.labels.close, { titles: dockList(closing.map((pane) => dockPaneTitle(o.panes, pane)), o.locale) });
   const resizing = o.visual.resizingFloating?.index === index ? o.visual.resizingFloating.edge : null;
+  // A maximised window fills the docked area and keeps its bounds to restore to (#507 D7). The topmost one covers the
+  // docked area and every window below it: those are inert (Q9).
+  const maximized = window.maximized === true && !toolbar;
+  const z = override ? override.z : floatingZIndex(window, index);
+  const covered = isDockWindowCovered(o.layout, index);
+  const front = window.activePane ?? (window.root ? collectPaneNames(window.root)[0] : undefined);
+  const maximizeButton =
+    !toolbar && front !== undefined && dockPaneOptions(o.panes, front).maximizeButton === true && dockWindowCanMaximize(o.layout, index, o.panes);
   const style: DockStyle = {
     '--dock-left': px(bounds.left),
     '--dock-top': px(bounds.top),
-    '--dock-z': String(override ? override.z : floatingZIndex(window, index)),
+    '--dock-z': String(z),
   };
   // An auto axis has no custom property: the sheet sizes it from the content (#474 D16).
   if (intent.width !== undefined) style['--dock-width'] = px(bounds.width);
@@ -863,6 +980,8 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
       'data-auto-height': intent.height === undefined ? 'true' : null,
       'data-measuring': measuring ? 'true' : null,
       'data-dragging': o.visual.draggingFloating === index ? 'true' : null,
+      'data-maximized': maximized ? 'true' : null,
+      inert: covered ? true : null,
     },
     style,
     chrome: { class: 'dock-floating__chrome' },
@@ -880,14 +999,16 @@ function floatingView(window: DockFloatingStackLayout, index: number, o: DockVie
         }
       : { class: 'dock-floating__title', id: titleId, title },
     titleText: title,
+    maximize: maximizeButton && front !== undefined ? maximizeBag('dock-floating__maximize', front, title, maximized, o) : null,
     close: closable
       ? { type: 'button', class: 'dock-floating__close', 'aria-label': closeLabel, title: closeLabel, disabled: o.hydrated ? null : true }
       : null,
     content: { class: 'dock-floating__stack' },
     node: !toolbar && window.root ? nodeView(window.root, path, o) : null,
     toolbar: toolbar ? toolbarView(toolbar, 0, 'horizontal', o) : null,
-    // A toolbar window's height is always its toolbar's: only its width resizes (#474).
-    resizers: FLOATING_RESIZERS.filter(({ edges }) => !toolbar || edges.vertical === 'none').map(({ edge, edges }) => {
+    // A toolbar window's height is always its toolbar's: only its width resizes (#474). A maximised window has no
+    // size of its own to change (#507 D7).
+    resizers: FLOATING_RESIZERS.filter(({ edges }) => !maximized && (!toolbar || edges.vertical === 'none')).map(({ edge, edges }) => {
       const corner = edges.horizontal !== 'none' && edges.vertical !== 'none';
       const percent =
         host && host.width > 0 && host.height > 0
@@ -1027,6 +1148,78 @@ function slideOutView(o: DockViewOptions): DockSlideOutView | null {
   };
 }
 
+/* ----- maximise and the context menu (#507) ----- */
+
+export const dockMenuId = (rootId: string): string => `${rootId}-menu`;
+
+/**
+ * What the context menu of `pane` offers (#507 Q6), in order, each only where the dock allows it: Maximize or Restore
+ * where its stack or window may maximise; Move where it may move; Float where it may move and float and would leave
+ * something behind (docked, or in a window with more panes); Auto-hide where its caption has the pin (#494 D3); Close
+ * where it may close. A toolbar has no menu: none of these is its.
+ */
+export function dockMenuCommands(layout: DockLayoutSnapshot, pane: string, panes: DockPanesOptions | null): DockMenuCommand[] {
+  const index = layout.floating.findIndex((window) => collectPaneNames(window.root).includes(pane));
+  const window = index >= 0 ? layout.floating[index] : null;
+  const docked = !window && collectPaneNames(layout.root).includes(pane);
+  if ((!window && !docked) || (window && isToolbarWindow(window, panes))) return [];
+  const stack = findStackContainingPane(window ? window.root : layout.root, pane);
+  if (!stack) return [];
+  const maximizes = window ? dockWindowCanMaximize(layout, index, panes) : dockStackCanMaximize(layout, stack, panes);
+  const maximized = window ? window.maximized === true : layout.maximized !== undefined && stack.panes.includes(layout.maximized);
+  const movable = dockPaneAllows(panes, pane, 'movable');
+  const floats = movable && dockPaneAllows(panes, pane, 'floatable') && (docked || collectPaneNames(window?.root ?? null).length > 1);
+  const hides = docked && isToolStack(stack, panes) && dockStackAutoHideSide(layout.root, stack, panes) !== null;
+  const commands: (DockMenuCommand | false)[] = [
+    maximizes && (maximized ? 'restore' : 'maximize'),
+    movable && 'move',
+    floats && 'float',
+    hides && 'autoHide',
+    dockPaneAllows(panes, pane, 'closable') && 'close',
+  ];
+  return commands.filter((command): command is DockMenuCommand => command !== false);
+}
+
+/**
+ * The open context menu (#507 S5): inside the root, whose paint containment would clip it, so the sheet shifts it back
+ * by what it would overflow (`--dock-menu-room-*`, the room right of and below where it opens).
+ */
+function menuView(o: DockViewOptions): DockMenuView | null {
+  const menu = o.visual.menu;
+  const commands = menu ? dockMenuCommands(o.layout, menu.pane, o.panes) : [];
+  if (!menu || commands.length === 0) return null;
+  const host = o.visual.hostSize;
+  const text: Record<DockMenuCommand, string> = {
+    maximize: o.labels.menuMaximize,
+    restore: o.labels.menuRestore,
+    move: o.labels.menuMove,
+    float: o.labels.menuFloat,
+    autoHide: o.labels.menuAutoHide,
+    close: o.labels.menuClose,
+  };
+  const active = Math.min(Math.max(menu.active, 0), commands.length - 1);
+  const style: DockStyle = { '--dock-left': px(menu.x), '--dock-top': px(menu.y) };
+  if (host && host.width > 0 && host.height > 0) {
+    style['--dock-menu-room-x'] = px(host.width - menu.x);
+    style['--dock-menu-room-y'] = px(host.height - menu.y);
+  }
+  return {
+    bag: {
+      class: 'dock-menu',
+      id: dockMenuId(o.id),
+      role: 'menu',
+      'aria-label': dockLabel(o.labels.paneMenu, { title: dockPaneTitle(o.panes, menu.pane) }),
+      'data-pane': menu.pane,
+    },
+    style,
+    items: commands.map((key, index) => ({
+      key,
+      text: text[key],
+      bag: { type: 'button', class: 'dock-menu__item', role: 'menuitem', tabindex: index === active ? '0' : '-1', 'data-command': key },
+    })),
+  };
+}
+
 function paneViews(o: DockViewOptions): DockPaneView[] {
   const floating = new Set(o.layout.floating.flatMap((window) => collectPaneNames(window.root)));
   const hiddenSide = new Map((o.layout.autoHidden ?? []).flatMap((group) => group.panes.map((pane) => [pane, group.side] as const)));
@@ -1062,10 +1255,20 @@ export function connectDock(o: DockViewOptions): DockView {
     bottom: labels.dropBottom,
   };
   const edgeLabels: Record<DockTraySide, string> = { top: labels.edgeTop, right: labels.edgeRight, bottom: labels.edgeBottom, left: labels.edgeLeft };
+  // The handles sit above the docked area; an open slide-out covers the dividers they would move (#494 S1), and a
+  // maximised stack or window hides them (#507 D6).
+  const covered = o.layout.maximized !== undefined || dockCoveringWindow(o.layout) !== null;
+  const handles = visual.autoHideOpen === null && !covered ? visual.intersections : [];
   return {
     root: { class: 'dock', role: 'region', 'aria-label': o.label ?? labels.dock, ...hydratedAttr(o.hydrated) },
     traysBefore: [trayView('top', o), trayView('left', o)],
-    docked: { class: 'dock-docked', 'data-path': formatPath({ type: 'docked', segments: [] }) },
+    // A docked stack maximised lifts over the tree, which is hidden (#507 D6); a maximised window covers it all (Q9).
+    docked: {
+      class: 'dock-docked',
+      'data-path': formatPath({ type: 'docked', segments: [] }),
+      'data-maximized': o.layout.maximized !== undefined ? 'true' : null,
+      inert: dockCoveringWindow(o.layout) ? true : null,
+    },
     stripsBefore: stripViews(o, ['top', 'left']),
     stripsAfter: stripViews(o, ['right', 'bottom']),
     slideOut: slideOutView(o),
@@ -1087,8 +1290,7 @@ export function connectDock(o: DockViewOptions): DockView {
       },
     })),
     intersectionLayer: { class: 'dock-intersections-layer' },
-    // The handles sit above the docked area; an open slide-out covers the dividers they would move (#494 S1).
-    intersections: (visual.autoHideOpen === null ? visual.intersections : []).map((handle) => ({
+    intersections: handles.map((handle) => ({
       key: handle.key,
       style: { '--dock-left': px(handle.x), '--dock-top': px(handle.y) },
       bag: {
@@ -1139,6 +1341,7 @@ export function connectDock(o: DockViewOptions): DockView {
           }
         : { key: `spacer-${index}`, button: false, glyph: '', bag: { class: 'dock-drop-joystick__spacer' } },
     ),
+    menu: menuView(o),
     live: { class: 'visually-hidden', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
     parking: { class: 'dock-parking', hidden: true },
     announcement: o.announcement,

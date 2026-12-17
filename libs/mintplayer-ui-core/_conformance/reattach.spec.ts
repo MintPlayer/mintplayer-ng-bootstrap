@@ -98,4 +98,16 @@ describe('an attach takes its transient state with it (React StrictMode, a moved
     });
     hosted.dispose();
   });
+
+  it('dock: an open pane menu (#507), with nothing left to close it', () => {
+    const host = document.createElement('div');
+    const hosted = hostCore(dockCore, { panes: [] } as never, { host });
+    const api = hosted.attach(false);
+    api.setState({ visual: { ...api.state().visual, menu: { pane: 'a', x: 0, y: 0, active: 0 } } } as never);
+
+    hosted.detach();
+
+    expect(hosted.state().visual.menu).toBeNull();
+    hosted.dispose();
+  });
 });

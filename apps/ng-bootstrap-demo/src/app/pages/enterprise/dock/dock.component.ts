@@ -145,7 +145,8 @@ export class DockComponent {
   readonly panes: DockPanesOptions = {
     'panel-1': { title: 'Panel 1', closable: false },
     'panel-2': { title: 'Panel 2' },
-    'panel-3': { title: 'Panel 3' },
+    // A maximise button at the end of its tab strip (#507); every other stack maximises by the gestures.
+    'panel-3': { title: 'Panel 3', maximizeButton: true },
     'panel-4': { title: 'Panel 4' },
     'panel-5': { title: 'Panel 5', kind: 'tool' },
     'panel-floating': { title: 'Floating Utilities', kind: 'tool' },
@@ -155,7 +156,7 @@ export class DockComponent {
 
   readonly cadPanes: DockPanesOptions = {
     drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
-    draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+    draw: { title: 'Draw', kind: 'tool', size: 'auto', maximizeButton: true },
     modify: { title: 'Modify', kind: 'tool', size: 'auto' },
     properties: { title: 'Properties', kind: 'tool' },
     standard: { title: 'Standard', kind: 'toolbar' },
@@ -372,8 +373,9 @@ export class DockComponent {
     readonly panes: DockPanesOptions = {
       drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
       // Starts as wide (or tall) as its content; the user resizes it, and its content scrolls when it is too small.
-      // To pin a width, give it the same minWidth and maxWidth.
-      draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+      // To pin a width, give it the same minWidth and maxWidth. maximizeButton puts a maximise button in its caption;
+      // every pane maximises by a double-click, Shift+Alt+Enter and its menu anyway (maximizable: false stops that).
+      draw: { title: 'Draw', kind: 'tool', size: 'auto', maximizeButton: true },
       // A tool beside the documents can auto-hide: its caption has a pin button. canAutoHide: false keeps it pinned.
       properties: { title: 'Properties', kind: 'tool' },
       standard: { title: 'Standard', kind: 'toolbar' },

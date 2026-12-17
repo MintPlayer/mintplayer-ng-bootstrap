@@ -26,8 +26,10 @@ import {
   collectCornerSnapTargets,
   collectPaneNames,
   countPanesInTree,
+  dockCoveringWindow,
   dockFitPanes,
   dockFrontPanes,
+  dockMaximizedStack,
   dockSplitPanes,
   dockSplitSignature,
   dockNodeAtEdge,
@@ -54,7 +56,10 @@ import {
   headerInsertIndex,
   insertIntoTrays,
   isDockPaneAutoHidden,
+  isDockPaneMaximized,
+  isDockWindowCovered,
   isOrIsAncestorOf,
+  maximizeDockPane,
   isPointWithinBounds,
   isToolbarWindow,
   moveToolbarByKey,
@@ -74,10 +79,12 @@ import {
   resizeTrackPair,
   resolveFloatingBox,
   resolveSplitNode,
+  restoreDockPane,
   snapToNearestTarget,
   toDockSnapshot,
   trailTarget,
   trayDropAt,
+  uncoverDockPane,
   type DockBox,
   type DockEdges,
   type DockPath,
@@ -95,6 +102,7 @@ import {
   connectDock,
   dockLabel,
   dockList,
+  dockMenuCommands,
   dockSideLabel,
   floatingClosesPanes,
   floatingResizeEdges,
@@ -102,6 +110,7 @@ import {
   isTraySide,
   type DockIntersection,
   type DockLabels,
+  type DockMenuCommand,
   type DockPaneHost,
   type DockSize,
   isAutoSized,
@@ -619,6 +628,8 @@ function attachDock(api: Api): () => void {
     const stack = stackNodeOf(pane);
     if (!stack) return;
     const was = JSON.stringify(work);
+    // Nothing maximised hides the pane it brings forward (#507 D9, Q9).
+    uncoverDockPane(work, pane);
     const covered = frontOf(stack);
     if (covered !== null && covered !== pane) {
       const focused = doc.activeElement;
@@ -673,10 +684,11 @@ function attachDock(api: Api): () => void {
   const openSlideOut = (pane: string, focusIn = true) => {
     const group = groupOf(pane);
     if (!group) return;
-    if (group.activePane !== pane) {
-      group.activePane = pane;
-      commit();
-    }
+    // A maximised window covers the strips and would cover the slide-out (#507 Q4, Q9).
+    const was = JSON.stringify(work);
+    uncoverDockPane(work, pane);
+    group.activePane = pane;
+    if (JSON.stringify(work) !== was) commit();
     focusSlideOut = focusIn;
     if (openPane() !== pane) visual({ autoHideOpen: pane, autoHideShare: null });
     watchOutside(true);
@@ -914,12 +926,237 @@ function attachDock(api: Api): () => void {
     commitShare(pane, clampShare(next));
   };
 
+  /* ----- maximise and restore (#507) ----- */
+
+  /**
+   * What a maximise hides (S1, S2): a docked stack under a maximised one, and anything a maximised window covers (it is
+   * inert). Read from the DOM, which is what the user sees: no drop target, no focus.
+   */
+  const hiddenByMaximize = (el: Element): boolean =>
+    !!el.closest('[inert]') || (!!el.closest('.dock-docked[data-maximized] > .dock-split') && !el.closest('.dock-stack[data-maximized]'));
+
+  /**
+   * Maximise or restore the stack or window holding `pane` (D8): the button, a double-click, the menu and the
+   * shortcut. A gesture's, so it announces (§5.6). Whether anything changed.
+   */
+  const toggleMaximize = (pane: string): boolean => {
+    if (interacting()) return false;
+    const was = isDockPaneMaximized(work, pane);
+    const before = JSON.stringify(work);
+    work = was ? restoreDockPane(work, pane, paneOptions()) : maximizeDockPane(work, pane, paneOptions());
+    if (JSON.stringify(work) === before) return false;
+    // A window maximised from the keyboard or the menu comes to the top, as a press would bring it.
+    const index = was ? -1 : work.floating.findIndex((window) => collectPaneNames(window.root).includes(pane));
+    if (index >= 0) raiseWindow(index);
+    // A slide-out stays open over a maximised stack (D6), never under a maximised window (Q4).
+    if (dockCoveringWindow(work) && openPane() !== null) closeSlideOut();
+    commit();
+    announce(dockLabel(was ? labels().restored : labels().maximized, { title: title(pane) }));
+    return true;
+  };
+
+  /**
+   * Something docks into the tree (D9, Q9): what would hide it is restored first. Every maximised window covers the
+   * tree; the maximised stack keeps its maximise only when `into` is that stack (a drop in its middle).
+   */
+  const uncoverDocking = (into: DockStackNode | null = null) => {
+    work.floating.forEach((window) => delete window.maximized);
+    const stack = dockMaximizedStack(work);
+    if (stack && stack !== into) delete work.maximized;
+  };
+
+  /** A pane leaving the maximised stack, by a drag or a move, restores it (D9): the user is rearranging the tree. */
+  const leaveMaximized = (source: DockStackNode) => {
+    if (dockMaximizedStack(work) === source) delete work.maximized;
+  };
+
+  /**
+   * Where a stack stands in the tree: a maximised stack is lifted over the whole tree, and its splitter panel keeps its
+   * place (S1). A pane dragged or moved out of it takes that size, never the dock's whole size.
+   */
+  const placeOf = (stack: HTMLElement | null): HTMLElement | null => (stack?.hasAttribute('data-maximized') ? stack.parentElement : stack);
+
+  /* ----- the context menu (#507 S5) ----- */
+
+  /** The control the menu gives the focus back to. */
+  let menuOrigin: FocusKey | null = null;
+  /** A key opened the menu: the browser's own contextmenu event for that key is still to come, and is swallowed. */
+  let menuFromKey = false;
+  /** The next render's menu takes the focus. */
+  let focusMenu = false;
+  /** The last press's pointer type: a touch long press is a drag (#474), never a menu. */
+  let pressType = '';
+  const menuEl = () => ownAll('.dock-menu')[0] ?? null;
+  const menuItems = () => Array.from(menuEl()?.querySelectorAll<HTMLElement>('.dock-menu__item') ?? []);
+
+  /** What a press or a key on `target` opens a menu for (D8): a tab, a tool caption's title, a window's caption. */
+  const menuTargetOf = (target: EventTarget | null): { pane: string; origin: FocusKey; anchor: HTMLElement } | null => {
+    if (closestOwn(target, '.dock-maximize, .dock-floating__close, .dock-caption__close, .dock-caption__pin, .dock-tab__close')) return null;
+    const control = closestOwn(target, '.dock-tab[data-pane], .dock-caption__title[data-pane]');
+    if (control) {
+      const pane = control.dataset['pane'] ?? '';
+      return { pane, origin: { cls: control.classList.contains('dock-tab') ? 'dock-tab' : 'dock-caption__title', pane }, anchor: control };
+    }
+    const chrome = closestOwn(target, '.dock-floating__chrome');
+    const index = chrome ? floatingIndexOf(chrome) : -1;
+    const window = index >= 0 && !toolbarOfWindow(index) ? work.floating[index] : undefined;
+    const pane = window ? (window.activePane ?? findFirstPaneName(window.root)) : null;
+    if (!chrome || !pane) return null;
+    // A document window's title is no control: its tab takes the focus back.
+    const titleEl = chrome.querySelector<HTMLElement>('.dock-floating__title[data-pane]');
+    return { pane, origin: titleEl ? { cls: 'dock-floating__title', pane } : { cls: 'dock-tab', pane }, anchor: titleEl ?? chrome };
+  };
+
+  /** Open the menu of `pane` at `x`, `y` in the root's box. Whether it opened: a pane with no command has none. */
+  const openMenu = (pane: string, origin: FocusKey, x: number, y: number, fromKey: boolean): boolean => {
+    if (dockMenuCommands(work, pane, paneOptions()).length === 0) return false;
+    menuOrigin = origin;
+    menuFromKey = fromKey;
+    focusMenu = true;
+    visual({ menu: { pane, x, y, active: 0 } });
+    watchMenu(true);
+    return true;
+  };
+
+  /** Close the menu; Escape, Tab and a command give the focus back to the control it was opened from. */
+  const closeMenu = (returnFocus = false) => {
+    if (!api.state().visual.menu) return;
+    watchMenu(false);
+    const origin = menuOrigin;
+    menuOrigin = null;
+    menuFromKey = false;
+    focusMenu = false;
+    // Before the menu goes, so focus never falls to the body with it.
+    if (returnFocus && origin) {
+      focusKey = origin;
+      ownAll(`.${origin.cls}[data-pane]`)
+        .find((el) => el.dataset['pane'] === origin.pane && enabled(el))
+        ?.focus();
+    }
+    visual({ menu: null });
+  };
+
+  /** A press outside the menu, or focus going outside it, closes it; the press goes on to what it landed on. */
+  const onMenuOutside = (event: Event) => {
+    const target = event.target;
+    if (target instanceof Node && menuEl()?.contains(target)) return;
+    closeMenu();
+  };
+  let watchingMenu = false;
+  const watchMenu = (on: boolean) => {
+    if (on === watchingMenu) return;
+    watchingMenu = on;
+    if (on) {
+      doc.addEventListener('pointerdown', onMenuOutside, true);
+      doc.addEventListener('focusin', onMenuOutside, true);
+    } else {
+      doc.removeEventListener('pointerdown', onMenuOutside, true);
+      doc.removeEventListener('focusin', onMenuOutside, true);
+    }
+  };
+
+  /** Up, Down, Home and End move through the items; Escape and Tab close the menu. Enter and Space press the item. */
+  const onMenuKey = (event: KeyboardEvent, item: HTMLElement) => {
+    const menu = api.state().visual.menu;
+    const items = menuItems();
+    const from = items.indexOf(item);
+    if (!menu || from < 0) return;
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+      return;
+    }
+    const next = rovingTarget(
+      event.key,
+      { count: items.length, from, orientation: 'vertical', wrap: true, rtl: false },
+      { altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey },
+    );
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    items[next]?.focus();
+    visual({ menu: { ...menu, active: next } });
+  };
+
+  /** The path of the stack holding `pane`, from the layout: a pane behind a tab has no seated host to ask. */
+  const layoutPathOf = (pane: string): DockPath | null => {
+    const found: DockPath[] = [];
+    forEachStack(work.root, (stack, segments) => {
+      if (stack.panes.includes(pane)) found.push({ type: 'docked', segments });
+    });
+    work.floating.forEach((window, index) =>
+      forEachStack(window.root, (stack, segments) => {
+        if (stack.panes.includes(pane)) found.push({ type: 'floating', index, segments });
+      }),
+    );
+    return found[0] ?? null;
+  };
+
+  /** A menu item (Q6): each does what its gesture does elsewhere, with focus back on the tab or caption first. */
+  const runMenuCommand = (command: DockMenuCommand) => {
+    const menu = api.state().visual.menu;
+    if (!menu || !dockMenuCommands(work, menu.pane, paneOptions()).includes(command)) return;
+    const pane = menu.pane;
+    closeMenu(true);
+    if (command === 'maximize' || command === 'restore') toggleMaximize(pane);
+    else if (command === 'autoHide') autoHidePane(pane);
+    else if (command === 'close') closePanes([pane]);
+    else {
+      const path = layoutPathOf(pane);
+      if (!path) return;
+      if (command === 'move') beginPaneMove(pane, path);
+      else {
+        // Move mode's F (#474 D8): the same window, at the same cascade.
+        paneMove = { paneName: pane, sourcePath: path };
+        paneMoveIndex = null;
+        commitMoveAsFloat();
+      }
+    }
+  };
+
+  /** Right-click on a tab, a tool caption's title or a window's caption (D8). */
+  const onContextMenu = (event: MouseEvent) => {
+    // The event of the key that opened the menu, or a right-click inside it: no browser menu over ours.
+    if (menuFromKey || closestOwn(event.target, '.dock-menu')) {
+      event.preventDefault();
+      return;
+    }
+    if (pressType === 'touch' || interacting()) return;
+    const found = menuTargetOf(event.target);
+    if (!found) return;
+    const host = hostRect();
+    if (openMenu(found.pane, found.origin, event.clientX - host.left, event.clientY - host.top, false)) event.preventDefault();
+  };
+
+  /** The pane focus is in, for the shortcut (S4): its tab, caption or content, in a stack or a window. */
+  const focusedMaximizePane = (target: EventTarget | null): string | null => {
+    const stack = closestOwn(target, '.dock-stack[data-active-pane]');
+    if (stack) return stack.dataset['activePane'] ?? null;
+    const floating = closestOwn(target, '.dock-floating');
+    const index = floating ? floatingIndexOf(floating) : -1;
+    const window = index >= 0 ? work.floating[index] : undefined;
+    return window ? (window.activePane ?? findFirstPaneName(window.root)) : null;
+  };
+
+  /**
+   * Shift+Alt+Enter (D8, S4): maximise or restore where focus is. In the bubble phase, after the pane's content: an
+   * app that binds the chord itself calls preventDefault and keeps it. Not in either move mode, which owns its keys.
+   */
+  const onMaximizeKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat || paneMove || toolbarMove) return;
+    if (event.key !== 'Enter' || !event.shiftKey || !event.altKey || event.ctrlKey || event.metaKey) return;
+    const pane = focusedMaximizePane(event.target);
+    if (pane && toggleMaximize(pane)) event.preventDefault();
+  };
+
   /* ----- hit-testing ----- */
 
   /**
    * The dock's single hit-test: its own elements under a client point,
    * topmost first. The floating window under a drag is skipped, so a drop can
    * target the stack beneath it even before its transparency has rendered.
+   * So is whatever a maximise hides (#507 S1, S2).
    */
   const elementsAt = (x: number, y: number): HTMLElement[] => {
     const dragged =
@@ -930,7 +1167,10 @@ function attachDock(api: Api): () => void {
     const found = typeof doc.elementsFromPoint === 'function' ? doc.elementsFromPoint(x, y) : [];
     return found.filter(
       (el): el is HTMLElement =>
-        el instanceof HTMLElement && own(el) && (draggedPath === null || el.closest<HTMLElement>('.dock-floating')?.dataset['path'] !== draggedPath),
+        el instanceof HTMLElement &&
+        own(el) &&
+        (draggedPath === null || el.closest<HTMLElement>('.dock-floating')?.dataset['path'] !== draggedPath) &&
+        !hiddenByMaximize(el),
     );
   };
 
@@ -1402,6 +1642,39 @@ function attachDock(api: Api): () => void {
   /** Every pane in a window may move: else the window stays put. */
   const windowMovable = (index: number) => collectPaneNames(work.floating[index]?.root ?? null).every((pane) => allows(pane, 'movable'));
 
+  /** Raise window `index` when another stands at or above it. Whether it moved. */
+  const raiseWindow = (index: number): boolean => {
+    const window = work.floating[index];
+    if (!window) return false;
+    const z = floatingZIndex(window, index);
+    if (!work.floating.some((other, i) => i !== index && floatingZIndex(other, i) >= z)) return false;
+    promoteFloating(index);
+    return true;
+  };
+
+  /**
+   * A maximised window's caption dragged past the threshold (#507 D10, S3): it is restored under the pointer, at the
+   * same place across its caption, and the drag goes on as the window's. The box it restores to is `floatingBox`: its
+   * bounds, an auto axis at the size measured before it was maximised (`measureSizes` skips a maximised window).
+   */
+  const dragMaximizedWindow = (event: PointerEvent, press: { x: number; y: number }, index: number, chrome: HTMLElement) => {
+    const window = work.floating[index];
+    const box = floatingBox(index);
+    if (!window?.maximized || !box || interacting() || !windowMovable(index)) return;
+    // Where the press was on the window, not where the threshold was crossed: the window then sits under the pointer
+    // as the press held it.
+    const rect = (chrome.closest<HTMLElement>('.dock-floating') ?? chrome).getBoundingClientRect();
+    const host = hostRect();
+    const across = rect.width > 0 ? Math.min(1, Math.max(0, (press.x - rect.left) / rect.width)) : 0.5;
+    const down = Math.min(Math.max(0, press.y - rect.top), box.height);
+    delete window.maximized;
+    setFloatingBox(index, clampBoundsToHost({ ...box, left: event.clientX - host.left - across * box.width, top: event.clientY - host.top - down }, hostSize()));
+    commit();
+    // Its click is no press on the caption (#486).
+    windowMoved = true;
+    beginFloatingDrag(event, index, chrome);
+  };
+
   /** Drag window `index` by `handle`, which takes the pointer capture. */
   const beginFloatingDrag = (event: PointerEvent, index: number, handle: HTMLElement) => {
     const box = floatingBox(index);
@@ -1489,6 +1762,7 @@ function attachDock(api: Api): () => void {
     if (!window?.root) return false;
     const size = floatingBox(index);
     const node = cloneLayoutNode(window.root);
+    uncoverDocking();
     removeFloatingAt(index);
     dockAtEdge(node, side, size);
     normalize();
@@ -1945,11 +2219,20 @@ function attachDock(api: Api): () => void {
     const panes = location ? [...location.node.panes] : [];
     if (!location || panes.length === 0 || !panes.every((pane) => allows(pane, 'movable') && allows(pane, 'floatable'))) return;
     const host = hostRect();
-    const rect = stackEl(path)?.getBoundingClientRect();
+    const stack = stackEl(path);
+    const rect = placeOf(stack)?.getBoundingClientRect();
+    // Torn off a maximised stack, it comes away under the pointer, at the same place across its caption (#507 S3).
+    const shown = stack?.hasAttribute('data-maximized') ? stack.getBoundingClientRect() : null;
+    const across = shown && shown.width > 0 ? (event.clientX - shown.left) / shown.width : null;
     const box = clampBoundsToHost(
       {
-        left: rect ? rect.left - host.left - FLOATING_BORDER : event.clientX - host.left,
-        top: rect ? rect.top - host.top - FLOATING_BORDER : event.clientY - host.top,
+        left:
+          rect && across !== null
+            ? event.clientX - host.left - across * rect.width
+            : rect
+              ? rect.left - host.left - FLOATING_BORDER
+              : event.clientX - host.left,
+        top: shown ? shown.top - host.top - FLOATING_BORDER : rect ? rect.top - host.top - FLOATING_BORDER : event.clientY - host.top,
         width: rect && rect.width > 0 ? rect.width : 320,
         height: rect && rect.height > 0 ? rect.height : 240,
       },
@@ -1957,6 +2240,7 @@ function attachDock(api: Api): () => void {
     );
     const active = location.node.activePane && panes.includes(location.node.activePane) ? location.node.activePane : panes[0];
     const recent = location.node.recent;
+    if (location.context === 'docked') leaveMaximized(location.node);
     panes.forEach((pane) => removePaneFromLocation(location, pane));
     work.floating.push({ bounds: box, root: { kind: 'stack', panes, activePane: active, ...(recent ? { recent } : {}) }, activePane: active });
     const added = work.floating.length - 1;
@@ -1990,13 +2274,20 @@ function attachDock(api: Api): () => void {
     }
     const host = hostRect();
     const rect = stack.getBoundingClientRect();
+    // A tab of a maximised stack tears off at the size of the stack's place in the tree, under the pointer at the same
+    // place across the stack (#507 S1, S3).
+    const placeEl = placeOf(stack);
+    const lifted = !!placeEl && placeEl !== stack;
+    const place = lifted ? placeEl.getBoundingClientRect() : rect;
+    const pointerOffsetX = lifted && rect.width > 0 ? ((event.clientX - rect.left) / rect.width) * place.width : event.clientX - rect.left;
+    const pointerOffsetY = event.clientY - rect.top;
     pendingMetrics = {
-      pointerOffsetX: event.clientX - rect.left,
-      pointerOffsetY: event.clientY - rect.top,
-      left: rect.left - host.left,
+      pointerOffsetX,
+      pointerOffsetY,
+      left: lifted ? event.clientX - host.left - pointerOffsetX : rect.left - host.left,
       top: rect.top - host.top,
-      width: Number.isFinite(rect.width) ? rect.width : 0,
-      height: Number.isFinite(rect.height) ? rect.height : 0,
+      width: Number.isFinite(place.width) ? place.width : 0,
+      height: Number.isFinite(place.height) ? place.height : 0,
       startClientX: event.clientX,
       startClientY: event.clientY,
     };
@@ -2274,7 +2565,7 @@ function attachDock(api: Api): () => void {
     const location = resolveStackLocation(state.sourcePath);
     if (!location) return;
     const host = hostRect();
-    const stackRect = stackEl(state.sourcePath)?.getBoundingClientRect() ?? null;
+    const stackRect = placeOf(stackEl(state.sourcePath))?.getBoundingClientRect() ?? null;
     const metrics = pendingMetrics;
     const width = metrics && metrics.width > 0 ? metrics.width : stackRect && stackRect.width > 0 ? stackRect.width : 320;
     const height = metrics && metrics.height > 0 ? metrics.height : stackRect && stackRect.height > 0 ? stackRect.height : 240;
@@ -2289,6 +2580,7 @@ function attachDock(api: Api): () => void {
       },
       hostSize(),
     );
+    if (location.context === 'docked') leaveMaximized(location.node);
     removePaneFromLocation(location, state.pane);
     work.floating.push({ bounds, root: { kind: 'stack', panes: [state.pane], activePane: state.pane }, activePane: state.pane });
     const index = work.floating.length - 1;
@@ -2376,6 +2668,7 @@ function attachDock(api: Api): () => void {
     const { pane, sourcePath, sourceSize } = drag;
     const source = resolveStackLocation(sourcePath);
     if (!source) return;
+    uncoverDocking();
     removePaneFromLocation(source, pane);
     normalize();
     dockAtEdge({ kind: 'stack', panes: [pane], activePane: pane }, side, sourceSize);
@@ -2424,12 +2717,19 @@ function attachDock(api: Api): () => void {
     // The empty main area takes the pane as its only stack.
     if (!target && targetPath.type === 'docked' && !work.root) {
       if (!source) return;
+      uncoverDocking();
       removePaneFromLocation(source, pane);
       work.root = { kind: 'stack', panes: [pane], activePane: pane };
       done();
       return;
     }
     if (!source || !target) return;
+    // Docking shows where it lands, and leaving the maximised stack restores it (#507 D9, Q9). A drop in that
+    // stack's own middle, or in a window, keeps it.
+    if (!(zone === 'center' && pathsEqual(sourcePath, targetPath))) {
+      if (source.context === 'docked') leaveMaximized(source.node);
+      if (target.context === 'docked') uncoverDocking(zone === 'center' ? target.node : null);
+    }
     if (zone === 'center' && pathsEqual(sourcePath, targetPath)) {
       if (!source.node.panes.includes(pane)) return;
       reorderPaneInLocation(source, pane);
@@ -2516,10 +2816,13 @@ function attachDock(api: Api): () => void {
       return true;
     };
     if (!target && targetPath.type === 'docked' && !work.root) {
+      uncoverDocking();
       work.root = cloneLayoutNode(sourceRoot);
       return finish();
     }
     if (!target || (target.context === 'floating' && target.index === sourceIndex)) return false;
+    // Docking shows where it lands (#507 D9, Q9).
+    if (target.context === 'docked') uncoverDocking(zone === 'center' ? target.node : null);
     if (zone === 'center') {
       const panes = collectPaneNames(sourceRoot);
       if (panes.length === 0) return false;
@@ -2610,10 +2913,18 @@ function attachDock(api: Api): () => void {
       forEachStack(node, (stack, segments) => found.push({ pathStr: formatPath(at(segments)), targetTitles: titles(stack.panes) }));
       return found;
     };
+    // Only what can be seen (#507 D9): under a maximised window nothing docked, nor a window below it; under a
+    // maximised stack, that stack alone of the docked ones.
+    const covered = dockCoveringWindow(work) !== null;
+    const maximized = dockMaximizedStack(work);
+    const maximizedPath = maximized ? layoutPathOf(maximized.panes[0]) : null;
+    const shown = maximizedPath ? formatPath(maximizedPath) : null;
     const stacks = [
-      ...stacksOf(work.root, (segments) => ({ type: 'docked', segments })),
+      ...(covered ? [] : stacksOf(work.root, (segments) => ({ type: 'docked', segments })).filter(({ pathStr }) => shown === null || pathStr === shown)),
       ...work.floating.flatMap((window, index) =>
-        isToolbarWindow(window, paneOptions()) ? [] : stacksOf(window.root, (segments) => ({ type: 'floating', index, segments })),
+        isToolbarWindow(window, paneOptions()) || isDockWindowCovered(work, index)
+          ? []
+          : stacksOf(window.root, (segments) => ({ type: 'floating', index, segments })),
       ),
     ].filter(({ pathStr }) => pathStr !== sourcePathStr);
     const float: PaneMoveCandidate[] = paneMove && allows(paneMove.paneName, 'floatable') ? [{ pathStr: null, zone: 'float', targetTitles: '' }] : [];
@@ -2667,7 +2978,7 @@ function attachDock(api: Api): () => void {
       headerBounds: null,
       startClientX: 0,
       startClientY: 0,
-      sourceSize: sizeOf(stackEl(move.sourcePath)),
+      sourceSize: sizeOf(placeOf(stackEl(move.sourcePath))),
       edge: null,
     };
     handleDrop(targetPath ?? move.sourcePath, zone);
@@ -2688,7 +2999,8 @@ function attachDock(api: Api): () => void {
       clearPaneMove();
       return;
     }
-    const size = sizeOf(stackEl(move.sourcePath));
+    const size = sizeOf(placeOf(stackEl(move.sourcePath)));
+    uncoverDocking();
     removePaneFromLocation(source, move.paneName);
     normalize();
     dockAtEdge({ kind: 'stack', panes: [move.paneName], activePane: move.paneName }, side, size);
@@ -2708,6 +3020,7 @@ function attachDock(api: Api): () => void {
       announce(dockLabel(labels().moveFailed, { title: title(move.paneName) }));
       return;
     }
+    if (source.context === 'docked') leaveMaximized(source.node);
     removePaneFromLocation(source, move.paneName);
     const offset = KEYBOARD_FLOAT_ORIGIN + work.floating.length * 24;
     // A tool pane takes its content's size (#474 D16); a document gets the classic window.
@@ -2718,6 +3031,8 @@ function attachDock(api: Api): () => void {
       activePane: move.paneName,
     });
     normalize();
+    // A window floated out of a maximised one comes up above it (#507 Q9).
+    uncoverDockPane(work, move.paneName);
     commit();
     clearPaneMove();
     focusOn(move.paneName);
@@ -2769,6 +3084,17 @@ function attachDock(api: Api): () => void {
 
   const beginPaneMove = (pane: string, path: DockPath) => {
     if (!allows(pane, 'movable')) return;
+    // Move mode from the maximised stack or a maximised window restores it first, as a drag of its caption does: what
+    // it can reach is then on screen (#507 D9). Its targets leave out only what something else still hides.
+    const window = path.type === 'floating' ? work.floating[path.index] : undefined;
+    const source = path.type === 'docked' ? resolveStackLocation(path) : null;
+    if (window?.maximized) {
+      delete window.maximized;
+      commit();
+    } else if (source && dockMaximizedStack(work) === source.node) {
+      delete work.maximized;
+      commit();
+    }
     paneMove = { paneName: pane, sourcePath: path };
     paneMoveIndex = null;
     focusOn(pane);
@@ -2800,7 +3126,10 @@ function attachDock(api: Api): () => void {
     const target = event.target;
     captionPress = null;
     windowMoved = false;
-    if (closestOwn(target, '.dock-floating__close, .dock-caption__close, .dock-caption__pin, .dock-tab__close')) {
+    pressType = event.pointerType;
+    // Nothing in the menu starts a drag (#507 S5).
+    if (closestOwn(target, '.dock-menu')) return;
+    if (closestOwn(target, '.dock-floating__close, .dock-caption__close, .dock-caption__pin, .dock-tab__close, .dock-maximize')) {
       // The chrome or caption would otherwise start a drag on the close button.
       event.stopPropagation();
       return;
@@ -2826,12 +3155,20 @@ function attachDock(api: Api): () => void {
     }
     const chrome = closestOwn(target, '.dock-floating__chrome');
     if (chrome) {
+      // A right press opens the menu (#507 D8): it drags nothing.
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
       const index = floatingIndexOf(chrome);
       const toolbar = index >= 0 ? toolbarOfWindow(index) : null;
       if (toolbar) {
         event.stopPropagation();
         captionPress = toolbar;
         startToolbarDrag(event, toolbar);
+      } else if (index >= 0 && work.floating[index]?.maximized) {
+        // A maximised window stays put until the press travels (#507 D10, S3): a double-click moves nothing.
+        event.stopPropagation();
+        if (raiseWindow(index)) commit();
+        const press = { x: event.clientX, y: event.clientY };
+        armDrag(event, (ev) => dragMaximizedWindow(ev, press, index, chrome));
       } else if (index >= 0) beginFloatingDrag(event, index, chrome);
       return;
     }
@@ -2867,6 +3204,18 @@ function attachDock(api: Api): () => void {
   };
 
   const onClick = (event: MouseEvent) => {
+    // The context menu's items, and the maximise buttons (#507).
+    const item = closestOwn(event.target, '.dock-menu__item[data-command]');
+    if (item) {
+      runMenuCommand(item.dataset['command'] as DockMenuCommand);
+      return;
+    }
+    const maximize = closestOwn(event.target, '.dock-maximize[data-pane]');
+    if (maximize) {
+      event.stopPropagation();
+      toggleMaximize(maximize.dataset['pane'] ?? '');
+      return;
+    }
     const close = closestOwn(event.target, '.dock-floating__close');
     if (close) {
       event.stopPropagation();
@@ -2934,7 +3283,15 @@ function attachDock(api: Api): () => void {
     // A toolbar window's caption: its dblclick arrives on the root (see captionPress).
     const chrome = closestOwn(event.target, '.dock-floating__chrome');
     const index = chrome ? floatingIndexOf(chrome) : event.target === root && captionPress ? toolbarWindowIndex(captionPress) : -1;
-    if (index >= 0 && toolbarOfWindow(index)) dockToolbarBack(index);
+    if (index >= 0 && toolbarOfWindow(index)) {
+      dockToolbarBack(index);
+      return;
+    }
+    // A tab, a tool caption's title or a window's caption maximises or restores its stack or window (#507 D8). The
+    // menu target is the same set of places, and the buttons in them are no part of it.
+    // A window whose second press dragged it moved; it did not ask for that.
+    const found = menuTargetOf(event.target);
+    if (found && !windowMoved) toggleMaximize(found.pane);
   };
 
   const isMoveKey = (event: KeyboardEvent, enter: boolean) =>
@@ -2955,6 +3312,22 @@ function attachDock(api: Api): () => void {
       event.preventDefault();
       event.stopPropagation();
     };
+    // The context menu's own keys (#507 S5).
+    const item = closestOwn(target, '.dock-menu__item');
+    if (item) {
+      onMenuKey(event, item);
+      return;
+    }
+    // Shift+F10 or the ContextMenu key on a tab or caption opens its menu, under the control (#507 D8).
+    if (((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const found = focusedPaneOrigin(target) ? menuTargetOf(target) : null;
+      if (found) {
+        const host = hostRect();
+        const rect = found.anchor.getBoundingClientRect();
+        if (openMenu(found.pane, found.origin, rect.left - host.left, rect.bottom - host.top, true)) consume();
+        return;
+      }
+    }
     // Enter, Space or M on a toolbar's thumb (#474 D11).
     const thumb = closestOwn(target, '.dock-toolbar__thumb[data-pane]');
     if (thumb && thumb === target && isMoveKey(event, true)) {
@@ -3054,6 +3427,18 @@ function attachDock(api: Api): () => void {
 
   const enabled = (el: HTMLElement) => !el.hasAttribute('disabled');
 
+  /** The control of what a maximise shows (#507 D11): the topmost maximised window's pane, else the maximised stack's. */
+  const coverFocusKey = (): FocusKey | null => {
+    const cover = dockCoveringWindow(work);
+    const window = cover ? work.floating[cover.index] : undefined;
+    const pane = window ? (window.activePane ?? findFirstPaneName(window.root)) : frontOfMaximized();
+    return pane ? { cls: 'dock-tab', pane } : null;
+  };
+  const frontOfMaximized = (): string | null => {
+    const stack = dockMaximizedStack(work);
+    return stack ? frontOf(stack) : null;
+  };
+
   /**
    * Focus follows its pane through a re-render: the same control if it is
    * still there, else another one for that pane (a tab that became a caption).
@@ -3067,13 +3452,24 @@ function attachDock(api: Api): () => void {
       slideOut.focus();
       return;
     }
+    // A menu just opened takes the focus once it is there (#507 S5).
+    const menu = api.state().visual.menu;
+    const menuItem = focusMenu && menu ? menuItems()[menu.active] : undefined;
+    if (menuItem) {
+      focusMenu = false;
+      menuItem.focus();
+      return;
+    }
     const active = doc.activeElement;
+    // Focus in a part a maximise now hides moves into what covers it (#507 D11): no hidden element holds it.
+    const covered = !!active && root.contains(active) && hiddenByMaximize(active);
+    if (covered) focusKey = coverFocusKey() ?? focusKey;
     // Focus in a host that was just hidden is about to be lost: the browser takes it away a frame later.
-    if (active && active !== doc.body && ![...hosts.values()].some((host) => host.hidden && host.contains(active))) return;
+    if (active && active !== doc.body && !covered && ![...hosts.values()].some((host) => host.hidden && host.contains(active))) return;
     const key = focusKey;
     const found = key
       ? [key.cls, ...FOCUS_CLASSES.filter((cls) => cls !== key.cls)]
-          .map((cls) => ownAll(`.${cls}[data-pane]`).find((el) => el.dataset['pane'] === key.pane && enabled(el)))
+          .map((cls) => ownAll(`.${cls}[data-pane]`).find((el) => el.dataset['pane'] === key.pane && enabled(el) && !hiddenByMaximize(el)))
           .find((el): el is HTMLElement => !!el)
       : undefined;
     const fallback =
@@ -3084,25 +3480,41 @@ function attachDock(api: Api): () => void {
     (found ?? fallback)?.focus();
   };
 
-  /** Every pane in the layout is on screen: as a tab, a shown panel, a toolbar or a strip tab. */
-  const verifyIntegrity = () => {
-    if (!api.inputs().debugLayoutIntegrity || drag) return;
+  /** A pane of the layout that is not on screen: as a tab, a shown panel, a toolbar or a strip tab. */
+  const unrenderedPane = (): string | undefined => {
     const rendered = new Set([
       ...ownAll('.dock-tab[data-pane], .dock-toolbar[data-pane], .dock-strip__tab[data-pane]').map((el) => el.dataset['pane']),
       ...ownAll('[data-dock-pane-body]').map((el) => el.dataset['dockPaneBody']),
     ]);
-    const missing = dockPaneNames(work).find((pane) => !rendered.has(pane));
-    if (missing) {
-      throw new Error(
-        `mp-dock-manager: pane "${missing}" is not rendered. The layout tree got into a state the renderer can't display — likely a missing normalize() or a render bug.`,
-      );
-    }
+    return dockPaneNames(work).find((pane) => !rendered.has(pane));
+  };
+  /** A pane found missing, waiting for the frame that confirms it. */
+  let integrityFrame: number | null = null;
+  /**
+   * Every pane in the layout is on screen. A front may render in several passes (Lit renders each nested element in
+   * a microtask of its own, and the observer can wake between them), so a pane missing now is only an error when it
+   * is still missing a frame later; the next pass that brings it wakes the observer again.
+   */
+  const verifyIntegrity = () => {
+    if (!api.inputs().debugLayoutIntegrity || drag || integrityFrame !== null || !unrenderedPane()) return;
+    integrityFrame = frame(() => {
+      integrityFrame = null;
+      const missing = api.inputs().debugLayoutIntegrity && !drag ? unrenderedPane() : undefined;
+      if (missing) {
+        throw new Error(
+          `mp-dock-manager: pane "${missing}" is not rendered. The layout tree got into a state the renderer can't display — likely a missing normalize() or a render bug.`,
+        );
+      }
+    }) as number;
   };
 
   /* ----- measured sizes: floating windows (#474 D16) and full tray rows (D10) ----- */
 
   const measureSizes = () => {
+    const before = api.state().visual.floatingSizes;
     const floatingSizes = work.floating.map((window, index) => {
+      // A maximised window is as large as the docked area: it keeps the size it restores to (#507 S2, S3).
+      if (window.maximized) return before[index] ?? null;
       const el = byPath('.dock-floating', formatPath({ type: 'floating', index, segments: [] }));
       return el ? { width: el.offsetWidth, height: el.offsetHeight, panes: measuredPanes(window) } : null;
     });
@@ -3217,6 +3629,8 @@ function attachDock(api: Api): () => void {
   root.addEventListener(DRAG_HOLD_EVENT, onDragHold);
   root.addEventListener('keydown', onKeyDown, { capture: true });
   root.addEventListener('keydown', onSlideOutEscape);
+  root.addEventListener('keydown', onMaximizeKey);
+  root.addEventListener('contextmenu', onContextMenu);
   root.addEventListener('focusin', onFocusIn);
   root.addEventListener('focusout', onFocusOut);
 
@@ -3302,9 +3716,12 @@ function attachDock(api: Api): () => void {
     root.removeEventListener(DRAG_HOLD_EVENT, onDragHold);
     root.removeEventListener('keydown', onKeyDown, { capture: true });
     root.removeEventListener('keydown', onSlideOutEscape);
+    root.removeEventListener('keydown', onMaximizeKey);
+    root.removeEventListener('contextmenu', onContextMenu);
     root.removeEventListener('focusin', onFocusIn);
     root.removeEventListener('focusout', onFocusOut);
     watchOutside(false);
+    watchMenu(false);
     endSwallow();
     endSlideOutResize();
     [...cleanups].forEach((cleanup) => cleanup());
@@ -3315,8 +3732,21 @@ function attachDock(api: Api): () => void {
     // A gesture in progress goes with this attach: its guides, ghost, joystick and live bounds too (a re-attach
     // would keep them on screen with nothing left to end them).
     const v = api.state().visual;
-    if (v.headerDrag || v.indicator || v.joystick || v.draggingFloating !== null || v.floatingLive || v.edgeGuides || v.edgeSide || v.resizingIntersection || v.resizingFloating)
+    // An open context menu too (#507): nothing would be left to close it.
+    if (
+      v.headerDrag ||
+      v.indicator ||
+      v.joystick ||
+      v.draggingFloating !== null ||
+      v.floatingLive ||
+      v.edgeGuides ||
+      v.edgeSide ||
+      v.resizingIntersection ||
+      v.resizingFloating ||
+      v.menu
+    )
       visual({
+        menu: null,
         headerDrag: null,
         indicator: null,
         joystick: null,

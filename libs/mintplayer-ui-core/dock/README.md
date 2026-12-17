@@ -37,6 +37,8 @@ const layout: DockLayoutInput = {
 | `size` | a share | where the pane starts along the split it joins: `'auto'` (its content's extent) or pixels |
 | `minWidth`, `maxWidth`, `minHeight`, `maxHeight` | `minPaneSize`, none | bounds in pixels, wherever the pane is docked |
 | `canAutoHide` | `true` for a tool | `false` keeps a tool pinned: its caption has no pin button (below) |
+| `maximizable` | `true` | `false` keeps the pane's stack or window from filling the dock (below) |
+| `maximizeButton` | `false` | `true` puts a maximise button in the pane's caption or at the end of its tabs |
 
 The dock's `minPaneSize` input (default 48) is the floor every pane keeps.
 
@@ -133,6 +135,55 @@ where it stood.
   Properties") whose value is the share in percent, from 5 to 95. The pin buttons are named for what a press
   does ("Auto-hide Draw", "Pin Draw"), with no pressed state. Before the dock is live, the strips render with
   their tabs disabled and no role.
+
+## Maximise and restore
+
+A docked stack or a floating window can fill the dock for a while, and come back exactly as it was (#507).
+
+- **What fills what.** A docked stack fills the docked area beside the auto-hide strips, and the rest of the tree
+  is hidden. One docked stack at a time is maximised: maximising another moves it there. A floating window fills
+  the docked area, strips included, but never the toolbar trays. Each window maximises on its own, and the
+  topmost maximised window covers the docked area and every window below it. A toolbar, a stack that is the whole
+  tree, and a stack or window holding a pane with `maximizable: false` do not maximise.
+- **How.** A double-click on a tab, a tool caption's title or a window's caption; Shift+Alt+Enter with the
+  focus anywhere in the pane; the pane menu; and, where the app sets `maximizeButton: true` on the front pane, a
+  button in the tool caption, at the end of a document stack's tabs or in the window's caption. The same gesture
+  restores. Dragging a maximised window's caption restores it under the pointer, at the same place across its
+  caption, and the drag goes on.
+- **The layout keeps it.** A docked maximise is `maximized: '<pane>'`, naming a pane in the stack; a window's is
+  `maximized: true` on that window. Nothing else changes: the tree, its weights and the window's `bounds` are what
+  it restores to. An app can start maximised by writing either, or use the pure functions:
+
+  ```ts
+  maximizeDockPane(layout, 'draw', panes);   // the stack or window holding Draw
+  restoreDockPane(layout, 'draw', panes);
+  restoreDockLayout(layout, panes);          // everything
+  isDockPaneMaximized(layout, 'draw');
+  dockMaximizedPane(layout);                 // the docked one, or null
+  ```
+
+- **What restores it.**
+  - Closing one tab of a maximised stack keeps the maximise on the tab that comes forward. Closing its last pane,
+    auto-hiding it or moving every pane out of it ends it.
+  - A drag or a move that takes a pane out of the maximised stack restores it; a reorder of its tabs does not.
+    Move mode (M) on a maximised stack or window restores it first.
+  - A drop or a keyboard move that docks into the tree restores what would hide it. A drop in the middle of the
+    maximised stack joins it and keeps the maximise.
+  - `showDockPane`, `openDockPane`, Back and Forward restore what covers the pane they bring forward: the
+    docked maximise for a pane docked elsewhere, and every maximised window for a docked or auto-hidden pane. A
+    floating pane's window is raised above a maximised one instead.
+  - A slide-out opens over a maximised stack, and a maximised window covers the strips.
+- **What is hidden is out of both trees.** The rest of the tree is `visibility: hidden` under a maximised stack,
+  and what a maximised window covers is `inert`. Focus in a part that gets hidden moves into what now fills the
+  dock. The dividers and the intersection handles are gone while something is maximised, and drops reach only
+  what can be seen.
+- **The pane menu.** A right-click on a tab, a tool caption's title or a window's caption, or Shift+F10 or the
+  ContextMenu key on a tab or caption, opens a menu of what the pane allows: Maximize or Restore, Move, Float,
+  Auto-hide and Close. A touch long press stays a drag. It is a `menu` named by the pane's title; the arrows, Home
+  and End move through its items, Enter or Space runs one, Escape and Tab close it and return the focus.
+- **Accessibility.** The maximise buttons are named for what a press does ("Maximize Draw", "Restore Draw"), with
+  no pressed state, and are disabled until the dock is live. Each maximise and restore is announced ("Draw
+  maximized.", "Draw restored."); all of these words are `labels`.
 
 ## The pane slot
 
@@ -249,6 +300,9 @@ still true while the content is wider than the toolbar.
   between its tabs; Enter or Space slides the pane out and moves the focus in, and again slides it back.
   In the slide-out, Escape slides it back to its tab, and its resizer takes the arrows (Shift for bigger
   steps), Home and End.
+- **Shift+Alt+Enter anywhere in a pane:** maximises or restores its stack or window. The dock hears it in the
+  bubble phase, so pane content that handles the chord and calls `preventDefault()` keeps it. Not in move mode.
+- **Shift+F10 or the ContextMenu key on a tab or caption:** the pane menu (above).
 
 ## Dragging something else onto a tab
 

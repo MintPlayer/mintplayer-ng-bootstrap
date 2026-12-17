@@ -20,6 +20,7 @@ import {
   forEachStack,
   getNodeAtPath,
 } from './layout-tree';
+import { uncoverDockPane } from './maximize';
 import { dockPaneKind, dockPaneOptions } from './panes';
 import { normalizeSizesArray } from './sizes';
 import { cloneDockSnapshot, normalizeDockSnapshot, toDockSnapshot, type DockLayoutLike } from './snapshot';
@@ -170,6 +171,8 @@ export function pinDockPane(layout: DockLayoutLike, pane: string, panes?: DockPa
   if (!group.at.some((anchor) => placeStackAt(snapshot, stack, anchor))) {
     snapshot.root = dockNodeAtEdge(snapshot.root, stack, group.side, group.share ?? 0.25);
   }
+  // Back in the tree, where a maximise would hide it (#507 D9, Q9).
+  uncoverDockPane(snapshot, stack.panes[0]);
   return normalizeDockSnapshot(snapshot, panes);
 }
 

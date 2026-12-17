@@ -359,3 +359,92 @@ describe('auto-hide (#494 §5.4)', () => {
     expect(announcement()).toBe('Draw pinned.');
   });
 });
+
+describe('maximise and restore (#507 §5.6)', () => {
+  /** The app asks for the button on Draw and on a document; Modify has none, and keeps the gestures. */
+  const WITH_BUTTONS: Record<string, DockPaneOptions> = {
+    ...PANES,
+    draw: { ...PANES['draw'], maximizeButton: true },
+    notes: { title: 'Notes', maximizeButton: true },
+    readme: { title: 'Readme' },
+  };
+  const TREE: DockLayout = {
+    root: {
+      kind: 'split',
+      direction: 'horizontal',
+      children: [
+        { kind: 'stack', panes: ['draw'] },
+        { kind: 'stack', panes: ['notes', 'readme'], activePane: 'notes' },
+        { kind: 'stack', panes: ['modify'] },
+      ],
+    },
+    floating: [{ bounds: { left: 10, top: 10, width: 200, height: 150 }, root: { kind: 'stack', panes: ['organise'] } }],
+    toolbars: { top: [{ panes: ['standard'] }] },
+  };
+  const mountTree = async (layout: DockLayout = structuredClone(TREE)) => {
+    await mount(layout);
+    dock.panes = WITH_BUTTONS;
+    await settle();
+  };
+  const buttonOf = (scope: Element) => scope.querySelector<HTMLButtonElement>('.dock-maximize');
+
+  it('names the button for what a press does, with no pressed state, where the app asks for it', async () => {
+    await mountTree();
+    const button = buttonOf(stackOf('draw').querySelector('.dock-caption')!)!;
+    expect(button.getAttribute('aria-label')).toBe('Maximize Draw');
+    expect(button.hasAttribute('aria-pressed')).toBe(false);
+    expect(button.disabled).toBe(false);
+    // A document's button sits at the strip's end, outside the tablist.
+    const strip = buttonOf(stackOf('notes'))!;
+    expect(strip.classList).toContain('dock-stack__maximize');
+    expect(strip.closest('[role="tablist"]')).toBeNull();
+    expect(strip.getAttribute('aria-label')).toBe('Maximize Notes');
+    expect(buttonOf(stackOf('modify'))).toBeNull();
+    button.click();
+    await settle();
+    expect(buttonOf(stackOf('draw').querySelector('.dock-caption')!)!.getAttribute('aria-label')).toBe('Restore Draw');
+    expect(announcement()).toBe('Draw maximized.');
+  });
+
+  it('marks the docked area and the maximised stack, which the sheet keys on to hide the rest', async () => {
+    await mountTree();
+    buttonOf(stackOf('notes'))!.click();
+    await settle();
+    expect(dock.querySelector('.dock-docked')!.getAttribute('data-maximized')).toBe('true');
+    expect(stackOf('notes').getAttribute('data-maximized')).toBe('true');
+    expect(stackOf('draw').hasAttribute('data-maximized')).toBe(false);
+  });
+
+  it('takes what a maximised window covers out of both trees with inert, never the window itself', async () => {
+    await mountTree();
+    const window = dock.querySelector<HTMLElement>('.dock-floating')!;
+    window.querySelector<HTMLElement>('.dock-floating__chrome')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(window.getAttribute('data-maximized')).toBe('true');
+    expect(window.hasAttribute('inert')).toBe(false);
+    expect(dock.querySelector('.dock-docked')!.hasAttribute('inert')).toBe(true);
+    expect(dock.querySelector('.dock-tray[data-side="top"]')!.closest('[inert]')).toBeNull();
+  });
+
+  it('renders the pane menu as a named menu of menu items with one tab stop, and returns focus on Escape', async () => {
+    await mountTree();
+    const tab = dock.querySelector<HTMLElement>('.dock-tab[data-pane="readme"]')!;
+    tab.focus();
+    key(tab, 'F10', { shiftKey: true });
+    await settle();
+    const menu = dock.querySelector<HTMLElement>('.dock-menu')!;
+    expect(menu.getAttribute('role')).toBe('menu');
+    expect(menu.getAttribute('aria-label')).toBe('Readme');
+    const items = [...menu.querySelectorAll<HTMLElement>('.dock-menu__item')];
+    expect(items.every((item) => item.getAttribute('role') === 'menuitem')).toBe(true);
+    expect(items.map((item) => item.tabIndex)).toEqual([0, ...items.slice(1).map(() => -1)]);
+    expect(document.activeElement).toBe(items[0]);
+    key(items[0], 'End');
+    await settle();
+    expect(document.activeElement).toBe(items.at(-1));
+    key(items.at(-1)!, 'Escape');
+    await settle();
+    expect(dock.querySelector('.dock-menu')).toBeNull();
+    expect(document.activeElement).toBe(tab);
+  });
+});

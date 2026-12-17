@@ -42,14 +42,15 @@ const history = ref({ back: false, forward: false });
 const panes: DockPanesOptions = {
   'panel-1': { title: 'Panel 1', closable: false },
   'panel-2': { title: 'Panel 2' },
-  'panel-3': { title: 'Panel 3' },
+  // A maximise button at the end of its tab strip (#507); every other stack maximises by the gestures.
+  'panel-3': { title: 'Panel 3', maximizeButton: true },
 };
 
 /* ----- a CAD-like shell: trays, palettes, a locked drawing (#474) ----- */
 
 const cadPanes: DockPanesOptions = {
   drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
-  draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+  draw: { title: 'Draw', kind: 'tool', size: 'auto', maximizeButton: true },
   modify: { title: 'Modify', kind: 'tool', size: 'auto' },
   properties: { title: 'Properties', kind: 'tool' },
   standard: { title: 'Standard', kind: 'toolbar' },
@@ -195,7 +196,7 @@ const SOURCE = `<!-- dock: a template ref; history: ref({ back: false, forward: 
   </template>
 </BsDockManager>`;
 
-const TOOLS_SOURCE = `<!-- panes: { draw: { title: 'Draw', kind: 'tool', size: 'auto' }, (starts at its content's size; resizable)
+const TOOLS_SOURCE = `<!-- panes: { draw: { title: 'Draw', kind: 'tool', size: 'auto', maximizeButton: true }, (starts at its content's size; resizable; a maximise button in its caption)
             properties: { title: 'Properties', kind: 'tool' }, (beside the documents: a pin button auto-hides it)
             standard: { title: 'Standard', kind: 'toolbar' }, … } -->
 <!-- layout: { …, autoHidden: [{ side: 'right', panes: ['properties'], at: [], share: 0.22 }] }: a tab on the right strip -->
@@ -240,6 +241,8 @@ layout.value = isDockPaneOpen(layout.value, pane)
         <li>In move mode: <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> dock the pane to the top / right / bottom / left of the current stack · <kbd>Shift</kbd> with <kbd>T</kbd> / <kbd>R</kbd> / <kbd>B</kbd> / <kbd>L</kbd> docks it along that outer edge of the whole dock · <kbd>F</kbd> tears it off into a floating window · <kbd>Esc</kbd> cancels</li>
         <li>In move mode, to reach a stack other than the current one: <kbd>→</kbd> / <kbd>↓</kbd> and <kbd>←</kbd> / <kbd>↑</kbd> cycle forward and backward through every drop target — the middle (join it as a tab) and the four sides of each other stack, docked ones first, then those of the floating windows, then “float” — announcing “<em>Center</em> or <em>side</em> of <em>pane names</em>, option N of M” and outlining the target. <kbd>Enter</kbd> commits the highlighted target; it lands exactly where the equivalent mouse drop would.</li>
         <li>Move mode stays armed while focus moves around inside the dock and cancels once focus leaves it; the commit always applies to the pane that was focused when <kbd>M</kbd> was pressed. Letters typed into an <code>input</code>, <code>textarea</code>, <code>select</code> or <code>contenteditable</code> inside a pane stay text and commit nothing.</li>
+        <li>Maximise: double-click a tab or a window's caption, or press <kbd>Shift+Alt+Enter</kbd> with the focus in a pane. The stack, or the window, fills the dock; the same again restores it. Panel 3's stack has a button for it at the end of its tabs.</li>
+        <li>The pane menu: right-click a tab or a caption, or press <kbd>Shift+F10</kbd> (or the menu key) on it. It holds Maximize or Restore, Move, Float, Auto-hide and Close, where the pane allows them. <kbd>↑</kbd> / <kbd>↓</kbd> / <kbd>Home</kbd> / <kbd>End</kbd> move through it, <kbd>Esc</kbd> closes it.</li>
         <li>While dragging a pane or a window, four edge guides appear at the dock's edges: dropping on one docks it along that whole edge.</li>
       </ul>
     </details>
@@ -303,6 +306,7 @@ layout.value = isDockPaneOpen(layout.value, pane)
           <li>Auto-hide: the pin button in a palette's caption sends the palette to the strip on its side. Only a palette beside the drawing has one.</li>
           <li>On a strip: <kbd>Tab</kbd> reaches it once, <kbd>↑</kbd> / <kbd>↓</kbd> (<kbd>←</kbd> / <kbd>→</kbd> on a top or bottom strip) and <kbd>Home</kbd> / <kbd>End</kbd> move along its tabs, <kbd>Enter</kbd> / <kbd>Space</kbd> slides the pane out and moves the focus into it, and the same keys on that tab slide it back. <kbd>Shift</kbd> + click pins the pane.</li>
           <li>In the slide-out: <kbd>Esc</kbd> slides it back and returns to its tab, and so does moving the focus or pressing outside it. Its pin button puts the palette back where it stood. On its inner edge, the arrow keys resize it (<kbd>Shift</kbd>: bigger steps), and <kbd>Home</kbd> / <kbd>End</kbd> go to its limits.</li>
+          <li>Maximise: the button in Draw's caption, a double-click on a palette's caption or on Modify's window, <kbd>Shift+Alt+Enter</kbd>, or the pane menu (right-click, <kbd>Shift+F10</kbd>). A maximised palette fills the space beside the strips; a maximised window covers the strips too, never the toolbars. Drag a maximised window's caption to restore it under the pointer.</li>
         </ul>
       </details>
       <div class="dock-demo__windows" role="group" aria-label="Windows">

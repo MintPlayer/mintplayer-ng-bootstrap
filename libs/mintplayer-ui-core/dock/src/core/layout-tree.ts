@@ -495,5 +495,7 @@ export function normalizeFloatingLayout(
     activePane: layout.activePane,
   };
   if (layout.tray) result.tray = { side: layout.tray.side, row: layout.tray.row, index: layout.tray.index };
+  // Only `true` means maximised (#507 D1): a restored window carries no flag at all.
+  if (layout.maximized === true) result.maximized = true;
   return result;
 }
