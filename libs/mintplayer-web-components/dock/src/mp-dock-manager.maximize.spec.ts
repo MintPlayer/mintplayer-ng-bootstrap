@@ -54,11 +54,10 @@ async function mount(layout: DockLayout = structuredClone(LAYOUT)): Promise<MpDo
   dock = document.createElement('mp-dock-manager') as MpDockManager;
   dock.layout = layout;
   dock.panes = PANES;
+  // On from the start: a pane the front has not rendered yet is only an error when a frame later it still is not.
+  dock.debugLayoutIntegrity = true;
   dock.paneRenderer = ({ pane }) => html`<input class="content" data-content=${pane} />`;
   document.body.appendChild(dock);
-  await settle();
-  // On once the dock is up: at attach it checks before the first render (see the main spec).
-  dock.debugLayoutIntegrity = true;
   await settle();
   return dock;
 }
@@ -187,6 +186,47 @@ describe('maximise and restore a docked stack (#507)', () => {
     key(title, 'Escape');
     expect(seen.some((text) => text.includes('Editor'))).toBe(true);
     expect(seen.some((text) => text.includes('Draw'))).toBe(false);
+  });
+
+  it('keeps the maximise on a move into the middle of the maximised stack, and restores it on one beside it (Q7)', async () => {
+    await mount();
+    dblclick(tab('editor'));
+    await settle();
+    const titleOf = (pane: string) => windowOf(pane).querySelector<HTMLElement>('.dock-floating__title')!;
+    titleOf('props').focus();
+    key(titleOf('props'), 'm');
+    key(titleOf('props'), 'ArrowRight');
+    await settle();
+    expect(status()).toContain('Center of Editor');
+    key(titleOf('props'), 'Enter');
+    await settle();
+    expect(dock.captureLayout().maximized).toBe('editor');
+    expect(stackOf('props').dataset['maximized']).toBe('true');
+
+    titleOf('output').focus();
+    key(titleOf('output'), 'm');
+    key(titleOf('output'), 'ArrowRight');
+    key(titleOf('output'), 'ArrowRight');
+    await settle();
+    expect(status()).toMatch(/^(Top|Right|Bottom|Left) of /);
+    key(titleOf('output'), 'Enter');
+    await settle();
+    expect(dock.captureLayout().maximized).toBeUndefined();
+    expect(docked().hasAttribute('data-maximized')).toBe(false);
+  });
+
+  it('restores first when move mode docks a pane along an outer edge (Shift+L)', async () => {
+    await mount();
+    dblclick(tab('editor'));
+    await settle();
+    const title = windowOf('props').querySelector<HTMLElement>('.dock-floating__title')!;
+    title.focus();
+    key(title, 'm');
+    key(title, 'L', { shiftKey: true });
+    await settle();
+    const layout = dock.captureLayout();
+    expect(layout.maximized).toBeUndefined();
+    expect(JSON.stringify(layout.root)).toContain('"props"');
   });
 });
 

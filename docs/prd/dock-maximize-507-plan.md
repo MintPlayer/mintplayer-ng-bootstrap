@@ -2,8 +2,9 @@
 
 PRD: [dock-maximize-507.md](./dock-maximize-507.md)
 
-Status: **M0 done, 2026-12-17** (Q1–Q9). Branch `feat/507-dock-maximize`, from `master` at `05ec7241f` (after #506). One pull
-request here, then one in MintPlayer.Spark (M9).
+Status: **M0–M8 done, 2026-12-17**: PR #508. M9 waits for the release. Branch `feat/507-dock-maximize`, from `master`
+at `05ec7241f` (after #506). One pull request here, then one in MintPlayer.Spark (M9). Where the build differs from
+this plan, the milestone says so; the PRD's §9 has the reasons.
 
 Spike notes go in `docs/prd/spikes/issue-507/`, one short `S<n>-*.md` each: what was measured, where, and what it
 settles. Browser checks use the `playwright_node` MCP against the running demos; a spike that needs a static page keeps
@@ -18,16 +19,16 @@ M8. Push once, at the end of M8.
 | Milestone | Scope |
 |---|---|
 | M0 | Grill: the owner answers the PRD's §8. **Done 2026-12-17**; a spike that contradicts an answer goes back to the owner |
-| S1–S5 | Spikes (below) |
-| M1 | Specs (red) |
-| M2 | The layout model and the pure functions (D1–D5, D12) |
-| M3 | Views, templates and the sheet (D6, D7, the button) |
-| M4 | Behaviour: gestures, restore rules, drags (D8–D11) |
-| M5 | Keyboard, context menu, ARIA and announcements (§5.4, §5.6) |
-| M6 | Demos (ng, React, Vue) |
-| M7 | Docs |
-| M8 | One verification sweep; push once; open the PR |
-| M9 | MintPlayer.Spark: Mercator adopts the release |
+| S1–S5 | Spikes (below). **Done**: notes in `docs/prd/spikes/issue-507/` |
+| M1 | Specs (red). **Done** |
+| M2 | The layout model and the pure functions (D1–D5, D12). **Done** |
+| M3 | Views, templates and the sheet (D6, D7, the button). **Done** |
+| M4 | Behaviour: gestures, restore rules, drags (D8–D11). **Done** |
+| M5 | Keyboard, context menu, ARIA and announcements (§5.4, §5.6). **Done** |
+| M6 | Demos (ng, React, Vue). **Done** |
+| M7 | Docs. **Done** |
+| M8 | One verification sweep; push once; open the PR. **Done**: PR #508 |
+| M9 | MintPlayer.Spark: Mercator adopts the release. **After the release** |
 
 ## Spikes
 
@@ -120,11 +121,19 @@ demo. None of it is committed as product code.
     leave `root`, `sizes`, active tabs and `bounds` deep-equal to the start; a second docked maximise moves it;
     floating windows independently; `maximizable: false` anywhere in the stack refuses; a toolbar refuses.
   - `closing.spec.ts` and `showing.spec.ts`: D9's table, row by row, the Q9 rows included (a show or a docking drop
-    under a maximised floating window restores the windows covering it).
+    under a maximised floating window restores the windows covering it). **As built**, these rows sit in
+    `core/maximize.spec.ts` ("closing and auto-hiding the maximised stack", "showing and opening while maximised"),
+    beside the model's own. Drops live in the core, so the Lit spec drives the docking rows through move mode: a move
+    into the maximised stack's middle keeps the maximise, one beside it or along an outer edge restores it. Pointer
+    drops go through the same paths.
+  - **As built:** the pure specs were recorded red (17 of 30 failing against a stub). The Lit and e2e specs were
+    written after M4, against the built behaviour.
 - **Lit front spec:** `data-maximized` on the docked area; the tree hidden, the stack shown; the button with its
   label, disabled before hydration; the intersection handles gone; a maximised floating window's box (S2's way) and
   `inert` on what it covers (the docked area, the windows below it, never a tray or a window above); the
-  double-click on a tab and a caption; the shortcut; `verifyIntegrity` holds.
+  double-click on a tab and a caption; the shortcut; `verifyIntegrity` holds. **As built:** a new
+  `mp-dock-manager.maximize.spec.ts` (the gestures, the menu, `debugLayoutIntegrity` on), and a maximise block in
+  `mp-dock-manager.aria.spec.ts`. jsdom lays nothing out, so the boxes and the hidden intersection handles are e2e's.
 - **ng e2e** (`dock-maximize.spec.ts`): maximise and restore by button, double-click, context menu and keyboard; the
   slide-out opens over a maximised pane; opening a pane docked elsewhere restores; a maximised floating window stays
   inside the trays on a resize; dragging it restores it under the pointer.
@@ -132,7 +141,8 @@ demo. None of it is committed as product code.
 ### M2: the layout model
 - **D1:** `maximized` in `dock-layout.ts` (both interfaces); intake in `core/snapshot.ts` and
   `core/layout-tree.ts`.
-- **D5:** `maximizable` and `maximizeButton` in `DockPaneOptions`; `dockPaneAllows` learns `maximizable`.
+- **D5:** `maximizable` and `maximizeButton` in `DockPaneOptions`; `dockPaneAllows` learns `maximizable`. **As
+  built:** its own helper, `dockPaneCanMaximize` (`core/panes.ts`), as `canAutoHide` has.
 - **D9:** `openDockPane`, `showDockPane` and `closeDockPanes` apply the table (a closed tab's `maximized` moves to a
   stack-mate).
 - **D12:** the pure functions in a new `core/maximize.ts`, exported from the dock entry.
@@ -150,7 +160,9 @@ demo. None of it is committed as product code.
   captions and tool or document windows (the toolbar's rule first); D10's armed drag for a maximised window and its
   restore under the pointer; a drag from the maximised stack restoring at its start; a drop that docks restoring
   first; move mode on the maximised stack restoring first; D11's focus rule; `FOCUS_CLASSES` for the button.
-- **Observe `.dock-docked`** for a measured box, if S2 takes the fallback.
+  **As built:** a pointer drag restores when the pane leaves the stack (PRD §9). `FOCUS_CLASSES` is unchanged: the
+  button is the same element in both states, so the focus stays on it (the e2e checks it).
+- **Observe `.dock-docked`** for a measured box, if S2 takes the fallback. **Not needed:** S2 took the CSS route.
 
 ### M5: keyboard, context menu, ARIA and announcements
 - The shortcut, as S4 settles it. The context menu, as S5 settles it, with Q6's items.
@@ -168,7 +180,8 @@ demo. None of it is committed as product code.
 - **The dock README:** maximise and restore, where it works, `maximizable`, `maximizeButton`, the layout's two
   `maximized` fields, the pure functions, the restore rules, the keymap, touch.
 - **CHANGELOG:** a new feature; nothing breaking.
-- **Versions.**
+- **Versions.** **As built:** none bumped. The entry goes under the CHANGELOG's Unreleased section, as #494's and
+  #504's did; the release sets the versions.
 - **The PRD's §9 "As built"**, where the build differs from the design.
 
 ### M8: the one verification sweep
@@ -202,3 +215,16 @@ demo. None of it is committed as product code.
 - `dockAutoHiddenGroup` returns a sanitized copy (#494 As built): edit the working layout, never a returned copy. The
   same will hold for anything `core/maximize.ts` returns.
 - Spark's local checkout may lag its remote. Fetch it, and work against `origin/master` in a worktree.
+
+Found while building it:
+
+- Stopping a background `nx serve` task leaves its `nx.js serve` tree listening on :4200, and the e2e then reuses
+  that dev-mode server. Stop the tree by its PID before the e2e.
+- `debugLayoutIntegrity` threw "pane X is not rendered" on a Lit dock at attach, and after a keyboard move from a
+  window into a docked stack: Lit renders each nested element in a microtask of its own, and the observer woke
+  between them. Not #507's (the same move with nothing maximised threw too). Fixed here: a missing pane is an error
+  only when a frame later it is still missing.
+- `armDrag`'s callback gets the event that crossed the threshold, not the press. Keep the press point in the
+  closure when the drag must start from where the press was.
+- A background Firefox window in the Playwright MCP runs no `requestAnimationFrame`, so an evaluate that awaits a
+  frame hangs. Measure synchronously.

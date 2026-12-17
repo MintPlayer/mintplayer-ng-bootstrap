@@ -3480,19 +3480,32 @@ function attachDock(api: Api): () => void {
     (found ?? fallback)?.focus();
   };
 
-  /** Every pane in the layout is on screen: as a tab, a shown panel, a toolbar or a strip tab. */
-  const verifyIntegrity = () => {
-    if (!api.inputs().debugLayoutIntegrity || drag) return;
+  /** A pane of the layout that is not on screen: as a tab, a shown panel, a toolbar or a strip tab. */
+  const unrenderedPane = (): string | undefined => {
     const rendered = new Set([
       ...ownAll('.dock-tab[data-pane], .dock-toolbar[data-pane], .dock-strip__tab[data-pane]').map((el) => el.dataset['pane']),
       ...ownAll('[data-dock-pane-body]').map((el) => el.dataset['dockPaneBody']),
     ]);
-    const missing = dockPaneNames(work).find((pane) => !rendered.has(pane));
-    if (missing) {
-      throw new Error(
-        `mp-dock-manager: pane "${missing}" is not rendered. The layout tree got into a state the renderer can't display — likely a missing normalize() or a render bug.`,
-      );
-    }
+    return dockPaneNames(work).find((pane) => !rendered.has(pane));
+  };
+  /** A pane found missing, waiting for the frame that confirms it. */
+  let integrityFrame: number | null = null;
+  /**
+   * Every pane in the layout is on screen. A front may render in several passes (Lit renders each nested element in
+   * a microtask of its own, and the observer can wake between them), so a pane missing now is only an error when it
+   * is still missing a frame later; the next pass that brings it wakes the observer again.
+   */
+  const verifyIntegrity = () => {
+    if (!api.inputs().debugLayoutIntegrity || drag || integrityFrame !== null || !unrenderedPane()) return;
+    integrityFrame = frame(() => {
+      integrityFrame = null;
+      const missing = api.inputs().debugLayoutIntegrity && !drag ? unrenderedPane() : undefined;
+      if (missing) {
+        throw new Error(
+          `mp-dock-manager: pane "${missing}" is not rendered. The layout tree got into a state the renderer can't display — likely a missing normalize() or a render bug.`,
+        );
+      }
+    }) as number;
   };
 
   /* ----- measured sizes: floating windows (#474 D16) and full tray rows (D10) ----- */

@@ -37,6 +37,10 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Fixed
 
+- **Dock: `debugLayoutIntegrity` no longer reports a pane the Lit front is still rendering (found in #507).** Lit
+  renders each nested element in a microtask of its own, and the check could run between them, at attach or after
+  a keyboard move from a window into a docked stack. A missing pane is now an error only when a frame later it is
+  still missing.
 - **Dock: a floating window sized by its content scrolls, and never collapses (issue #492).** A window without a
   height of its own stops at the dock's height, and its pane now scrolls the rest instead of cutting it off. A
   window whose root is a split always has a size: a move that splits a window sized by its content grows it by the

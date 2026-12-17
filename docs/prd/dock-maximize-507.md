@@ -6,6 +6,7 @@ Issue: [#507](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/507) 
 layout model and its pure functions, one at the rendering (the docked area, the floating layer, the sheet), and one at
 the behaviour (clicks, keys, drags, the announcer). The MintPlayer.Spark session proposed where maximise is offered.
 **Grilled 2026-12-17:** the owner answered Q1–Q9 (§8). Spikes S1–S5 settle what can only be measured.
+**Built 2026-12-17** (PR #508): §9 records what the spikes chose and where the build differs from this design.
 
 Builds on [#494](./dock-auto-hide-494.md) (auto-hide: the strips stay over a maximised pane, and the slide-out opens
 over it) and on [#493](./dock-tool-window-sizing-493.md) and [#498](./dock-late-layout-fit-498.md) (the fit, which a
@@ -139,7 +140,7 @@ may be docked tomorrow), so the gesture works wherever it is.
 - `.dock-docked` carries `data-maximized`; the tree is `visibility: hidden` (out of the tab order, the accessibility
   tree and `elementsFromPoint`, while still laid out at its real sizes); the maximised stack is visible and fills
   the tree cell.
-- **S1 picks how the stack fills it:** lifted in place (absolute against the tree root, its ancestors' `position`
+- **S1 picks how the stack fills it** (it chose in place, §9): lifted in place (absolute against the tree root, its ancestors' `position`
   overridden) or shown in a maximise layer like the slide-out (its host moved there). The test is the same for both:
   every weight and every panel size is unchanged after maximise, browser resize and restore, including a
   `size: 'auto'` pane and a layout that arrives late (#498); scroll, focus, an iframe and a canvas keep their state;
@@ -153,7 +154,7 @@ may be docked tomorrow), so the gesture works wherever it is.
 **D7. A maximised floating window fills the docked area.**
 - Its box is `.dock-docked`'s: inside the trays, never over one, and over the strips (Q4). It follows the docked area
   when the browser window is resized or a tray appears or empties.
-- **S2 picks how:** pure CSS (the floating layer laid on the root's grid, so a maximised window takes the `docked`
+- **S2 picks how** (it chose CSS, §9): pure CSS (the floating layer laid on the root's grid, so a maximised window takes the `docked`
   area; correct on the server's first paint) or a measured box in visual state, emitted as custom properties.
 - Its resize handles are not rendered while maximised. Its stored `bounds` are untouched; restore shows them.
 - **What it covers is `inert`** (Q9): the docked area (tree, strips, pane content) and every floating window below it
@@ -168,7 +169,7 @@ may be docked tomorrow), so the gesture works wherever it is.
 |---|---|---|
 | **Button** (opt-in, D5) | Tool caption, beside the pin and ×; floating caption, before the ×; a document stack, at the end of its tab row, outside the strip that scrolls (Q2) | Drawn by a `::before` mask, as the pin is. Joins `onPointerDown`'s no-drag list |
 | **Double-click** | A document tab, a tool tab, a tool caption's title, a floating tool or document window's caption | Not a floating **toolbar**'s caption: that still docks it back. S3 checks it against the drag arming and touch |
-| **Context menu** | Every tab, a tool caption's title, a floating tool or document window's caption: right-click, Shift+F10, the ContextMenu key | Maximize or Restore, Move, Float, Auto-hide, Close, each where the dock allows it today (Q6). **Move** starts keyboard move mode on the pane, with focus back on its tab or caption. **Float** does what move mode's F does: a cascade from the dock's top-left, a tool at its content's size, a document at 320×200 (`dock.core.ts:2712-2716`). S5 picks how it is built |
+| **Context menu** | Every tab, a tool caption's title, a floating tool or document window's caption: right-click, Shift+F10, the ContextMenu key | Maximize or Restore, Move, Float, Auto-hide, Close, each where the dock allows it today (Q6). **Move** starts keyboard move mode on the pane, with focus back on its tab or caption. **Float** does what move mode's F does: a cascade from the dock's top-left, a tool at its content's size, a document at 320×200 (`dock.core.ts:2712-2716`). S5 picks how it is built (a dock-owned menu, §9) |
 | **Shortcut** Shift+Alt+Enter | The focused pane: anywhere in a docked stack or a floating window | Visual Studio's full-screen key. Handled in the **bubble** phase and skipped when `defaultPrevented`, so an app's own binding wins (S4). Not in move mode, where Enter commits |
 | **No Escape** (Q5) | | Pane content owns Escape: Mercator cancels a drawing command with it |
 
@@ -183,7 +184,7 @@ may be docked tomorrow), so the gesture works wherever it is.
 | Closing the stack's last pane, auto-hiding it, or it leaving the tree | Dropped (normalize) | Dropped with the window |
 | `openDockPane` / `showDockPane` of a pane docked **outside** the maximised stack | Restores first, so the pane shows where it belongs | Restored when it covers the pane (Q9) |
 | The same, for a pane **in** the maximised stack, a floating pane or an auto-hidden pane | Kept (the slide-out opens over it) | Restored when it covers the pane, its window or its strip (Q9); else kept |
-| A drag that starts on the maximised stack (tab or caption, pointer or move mode) | Restores when the drag starts, past its threshold | Restores past the threshold; the window comes back under the pointer at the same place in its caption, as on the desktop |
+| A drag that starts on the maximised stack (tab or caption, pointer or move mode) | Restores when the drag starts, past its threshold. **As built** (§9): move mode restores at its start; a pointer drag restores when the pane leaves the stack, so a reorder of its tabs keeps it | Restores past the threshold; the window comes back under the pointer at the same place in its caption, as on the desktop |
 | A drag that starts elsewhere | Kept while it moves; **a drop that docks into the tree restores first** (Q7) | Kept while it moves; a drop that docks into the tree restores every window covering it (Q9) |
 | A layout the app hands in | Whatever it says | Whatever it says |
 
@@ -213,7 +214,8 @@ hold it. Restoring leaves focus alone.
 - **The maximised stack** keeps its `region` and its name. A maximised floating window keeps `role="dialog"`.
 - **Announcements**, one channel each: "{title} maximized.", "{title} restored." Only a gesture announces; a restore
   that an open or a drop causes says nothing of its own. The announcement does not name the restore key (Q5).
-- **Labels** are `DockLabels` entries (`maximize`, `restore`, `maximized`, `restored`), localizable like the rest.
+- **Labels** are `DockLabels` entries (`maximize`, `restore`, `maximized`, `restored`, and for the menu `paneMenu`,
+  `menuMaximize`, `menuRestore`, `menuMove`, `menuFloat`, `menuAutoHide`, `menuClose`), localizable like the rest.
   The defaults use the platform's spelling ("Maximize"), as the API's names do.
 - **The keymap** goes in the README and on the demo page.
 
@@ -239,7 +241,7 @@ own button reads its state from there. #494 Q7 decided the same for auto-hide.
 - **Fronts.** New markup in `templates/dock-manager.view.vue` and `templates/dock-node.view.vue`; the compiler
   generates all four fronts.
 - **Zoneless** (#498): anything that measures after a maximise waits on the render (a ResizeObserver on
-  `.dock-docked`), never on a frame.
+  `.dock-docked`), never on a frame. As built, nothing measures: S1 and S2 are pure CSS.
 
 ## 6. Decisions
 
@@ -324,4 +326,16 @@ Where the build picks between the options above, or differs from them.
   maximised stack's front pane (its tab, caption or title, whichever it has).
 - **The menu** is built in the dock (S5): a `menu` of `menuitem` buttons with a roving tab stop, opened at the
   pointer or under the control, closed by Escape, Tab, a press or focus outside it. The browser's own menu stays
-  away on a right-click over a tab or caption, and on the event that follows Shift+F10.
+  away on a right-click over a tab or caption, and on the event that follows Shift+F10. Its items are derived in the
+  view (`dockMenuCommands`), so the visual state holds only `{ pane, x, y, active }`.
+- **The menu's Float** is offered for a docked pane and for a pane in a window with other panes (S5 said docked
+  only): both are what move mode's F does. A window's only pane has nowhere new to float to.
+- **The maximised window's drag** (S3) keeps the place the *press* had on the window, not the place where the
+  threshold was crossed; otherwise the window lands offset by the threshold's travel.
+- **`maximizable` has its own helper**, `dockPaneCanMaximize` (`core/panes.ts`), as `canAutoHide` has, instead of
+  joining `dockPaneAllows`: the gate holds for a whole stack or window, never for one pane's gesture.
+- **The pure functions** of D12 are exported from every front's `dock` entry, beside the auto-hide ones.
+- **A fix found on the way:** `debugLayoutIntegrity` reported a pane a Lit front had not rendered yet (at attach,
+  and after a keyboard move from a window into a docked stack), because Lit renders each nested element in a
+  microtask of its own and the dock's observer woke between them. A missing pane is now an error only when a frame
+  later it is still missing.
