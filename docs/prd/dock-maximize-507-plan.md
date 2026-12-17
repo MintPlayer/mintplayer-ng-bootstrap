@@ -2,7 +2,7 @@
 
 PRD: [dock-maximize-507.md](./dock-maximize-507.md)
 
-Status: **Draft, 2026-12-17.** Branch `feat/507-dock-maximize`, from `master` at `05ec7241f` (after #506). One pull
+Status: **M0 done, 2026-12-17** (Q1–Q3, Q5–Q8; Q4 after S2). Branch `feat/507-dock-maximize`, from `master` at `05ec7241f` (after #506). One pull
 request here, then one in MintPlayer.Spark (M9).
 
 Spike notes go in `docs/prd/spikes/issue-507/`, one short `S<n>-*.md` each: what was measured, where, and what it
@@ -17,7 +17,7 @@ M8. Push once, at the end of M8.
 
 | Milestone | Scope |
 |---|---|
-| M0 | Grill: the owner answers the PRD's §8. Before the spikes; a spike that contradicts an answer goes back to the owner |
+| M0 | Grill: the owner answers the PRD's §8. **Done 2026-12-17**, except Q4, which S2's measurement decides first; a spike that contradicts an answer goes back to the owner |
 | S1–S5 | Spikes (below) |
 | M1 | Specs (red) |
 | M2 | The layout model and the pure functions (D1–D5, D12) |
@@ -65,6 +65,9 @@ demo. None of it is committed as product code.
   - The box: inside the trays at every side, over the strips; follows a browser resize, a tray that appears (a toolbar
     docked into an empty tray) and one that empties.
   - The server's first paint of a stored maximised window (CSS: right at once; measured: one frame wrong?).
+  - **For Q4:** the window over `.dock-docked` (strips covered) against the tree cell only (strips free). With the
+    strips free, can an open slide-out rise above a maximised window without lifting it above every floating window?
+    Take the answer back to the owner.
   - Every other floating window unchanged: position, the clamp, a drag, the #485 measuring rule (`--dock-host-*`),
     z-order, pointer-events through the layer.
 - **Decides:** D7's how.

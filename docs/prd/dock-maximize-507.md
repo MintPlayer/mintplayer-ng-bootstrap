@@ -4,8 +4,9 @@ Issue: [#507](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/507) 
 [dock-maximize-507-plan.md](./dock-maximize-507-plan.md) · Spikes: `docs/prd/spikes/issue-507/` · Status:
 **Draft, 2026-12-17** (branch `feat/507-dock-maximize`). Three read-only investigators looked into it: one at the
 layout model and its pure functions, one at the rendering (the docked area, the floating layer, the sheet), and one at
-the behaviour (clicks, keys, drags, the announcer). The MintPlayer.Spark session answered where maximise is offered
-(§8, Q1). The owner has not answered §8 yet; spikes S1–S5 settle what can only be measured.
+the behaviour (clicks, keys, drags, the announcer). The MintPlayer.Spark session proposed where maximise is offered.
+**Grilled 2026-12-17:** the owner answered Q1–Q3 and Q5–Q8 (§8). Q4 waits for S2, which measures what it hangs on.
+Spikes S1–S5 settle what can only be measured.
 
 Builds on [#494](./dock-auto-hide-494.md) (auto-hide: the strips stay over a maximised pane, and the slide-out opens
 over it) and on [#493](./dock-tool-window-sizing-493.md) and [#498](./dock-late-layout-fit-498.md) (the fit, which a
@@ -163,9 +164,9 @@ may be docked tomorrow), so the gesture works wherever it is.
 
 | Gesture | Where | Notes |
 |---|---|---|
-| **Button** (opt-in, D5) | Tool caption, beside the pin and ×; floating caption, before the ×; a document stack, at the end of its tab strip (Q2) | Drawn by a `::before` mask, as the pin is. Joins `onPointerDown`'s no-drag list |
+| **Button** (opt-in, D5) | Tool caption, beside the pin and ×; floating caption, before the ×; a document stack, at the end of its tab row, outside the strip that scrolls (Q2) | Drawn by a `::before` mask, as the pin is. Joins `onPointerDown`'s no-drag list |
 | **Double-click** | A document tab, a tool tab, a tool caption's title, a floating tool or document window's caption | Not a floating **toolbar**'s caption: that still docks it back. S3 checks it against the drag arming and touch |
-| **Context menu** | Every tab and tool caption title: right-click, Shift+F10, the ContextMenu key | Maximise or Restore, then the commands the pane already has: Float, Auto-hide, Close, each when allowed (Q6). S5 picks how it is built |
+| **Context menu** | Every tab, a tool caption's title, a floating tool or document window's caption: right-click, Shift+F10, the ContextMenu key | Maximize or Restore, Move, Float, Auto-hide, Close, each where the dock allows it today (Q6). **Move** starts keyboard move mode on the pane, with focus back on its tab or caption. **Float** does what move mode's F does: a cascade from the dock's top-left, a tool at its content's size, a document at 320×200 (`dock.core.ts:2712-2716`). S5 picks how it is built |
 | **Shortcut** Shift+Alt+Enter | The focused pane: anywhere in a docked stack or a floating window | Visual Studio's full-screen key. Handled in the **bubble** phase and skipped when `defaultPrevented`, so an app's own binding wins (S4). Not in move mode, where Enter commits |
 | **No Escape** (Q5) | | Pane content owns Escape: Mercator cancels a drawing command with it |
 
@@ -184,6 +185,13 @@ may be docked tomorrow), so the gesture works wherever it is.
 | A drag that starts elsewhere | Kept while it moves; **a drop that docks into the tree restores first** (Q7) | Kept |
 | A layout the app hands in | Whatever it says | Whatever it says |
 
+The issue said "closing the maximised pane restores the layout". Q3 made the stack the unit, so that holds for the
+stack's last pane; closing one tab of several keeps the maximise, as in VS Code.
+
+**While a docked stack is maximised, a drag offers only what is visible** (Q7): the maximised stack's five zones and
+the edge guides. A drop in its centre joins it as a tab and keeps the maximise; any other drop that docks restores
+first, then docks. Keyboard move mode offers the same targets (S3 checks today's candidate list).
+
 **D10. A maximised floating window's caption arms its drag.** Today the window drag starts on the press (§2). For a
 maximised window it waits for the threshold (`MOUSE_DRAG_THRESHOLD_PX`, the touch slop on touch), so the second press
 of a double-click does not restore it and the double-click can.
@@ -200,7 +208,7 @@ hold it. Restoring leaves focus alone.
   over a focusable node.
 - **The maximised stack** keeps its `region` and its name. A maximised floating window keeps `role="dialog"`.
 - **Announcements**, one channel each: "{title} maximized.", "{title} restored." Only a gesture announces; a restore
-  that an open or a drop causes says nothing of its own.
+  that an open or a drop causes says nothing of its own. The announcement does not name the restore key (Q5).
 - **Labels** are `DockLabels` entries (`maximize`, `restore`, `maximized`, `restored`), localizable like the rest.
   The defaults use the platform's spelling ("Maximize"), as the API's names do.
 - **The keymap** goes in the README and on the demo page.
@@ -258,19 +266,25 @@ own button reads its state from there. #494 Q7 decided the same for auto-hide.
   in three engines.
 - **The context menu** brings an overlay into the dock: a body host outside the root, and #494's rule that focus
   leaving closes a slide-out (S5).
+- **Touch and the context menu.** A long-press on a tab starts a drag (#474's touch rule), and Android fires
+  `contextmenu` on the same long-press. If S3 and S5 find no clean split, touch reaches maximise through the button and
+  a double-tap only, and the README says so.
+- **Restoring by an invisible gesture** (Q5). With no Escape, a pane without the button restores by the double-click,
+  the menu or the shortcut only.
 - **Coverage.** The model is pure `core/*` functions with specs, where the gate sees them.
 
-## 8. Questions for the owner
+## 8. Questions answered (2026-12-17)
 
-Each has a recommendation. M0 is the grill; a spike that contradicts an answer goes back to the owner.
+Answered by the owner in a grill. The spikes settle how; Q4 hangs on a measurement, so it waits for S2. A spike that
+contradicts an answer goes back to the owner.
 
-| # | Question | Recommendation | Why |
+| # | Question | Answer | Why |
 |---|---|---|---|
-| Q1 | Where can a pane be maximised: the main region only; also docked tools; or docked and floating? | **Everywhere (Spark's D):** docked documents, docked tools and floating windows; not toolbars or a slide-out; the button only where a pane asks for it | The Spark session's answer (2026-12-17): where a pane sits is the user's choice. Owner to confirm |
-| Q2 | The button's option, and where a document stack's button goes | **`maximizeButton: true`** on the pane; a document stack's at the end of its tab strip | A separate option keeps `maximizable` a plain gate, like `closable`. Alternative: `maximizable: 'button'` |
-| Q3 | Closing a tab of a maximised stack that has others | **Keep the maximise** | The stack is the unit (D2), as in VS Code. The issue said "closing the maximised pane restores"; that holds for the stack's last pane |
-| Q4 | Does a maximised floating window cover the auto-hide strips? | **Yes**: it takes `.dock-docked`, the room inside the trays | The slide-out sits below the floating layer (#494 D7). Leaving the strips uncovered would offer tabs whose slide-out opens under the window |
-| Q5 | Does Escape restore? | **No** | Pane content owns Escape (Mercator cancels a drawing command with it). The restore button, the double-click and the shortcut restore |
-| Q6 | What does the tab context menu hold? | **Maximise/Restore, Float, Auto-hide, Close**, each when allowed | A one-item menu is odd; these are commands the dock already has. No app items (non-goal) |
-| Q7 | A drag from elsewhere while a docked stack is maximised | **Keep the maximise while dragging; restore before a drop that docks into the tree** | Moving the floating 3D view must not un-maximise the drawing under it |
-| Q8 | A new output, or `layoutChange` alone? (The issue left both open) | **`layoutChange` alone** (D13) | As #494 Q7 |
+| Q1 | Where can a pane be maximised: the main region only; also docked tools; all three; or all three with an opt-in button? | **All three, the button opt-in** (D4, D5): docked documents, docked tools and floating windows; never a toolbar or a slide-out | The MintPlayer.Spark session's proposal, taken by the owner. Where a pane sits is the user's choice: the 3D view floats today and may be docked tomorrow. A button on every caption crowds the small palettes |
+| Q2 | The button's option, and where a document stack's button goes | **`maximizeButton?: boolean`**, default `false`; `maximizable: false` wins. A document stack's button ends its tab row, outside the strip that scrolls (`dock.scoped.scss:550-559`) | A plain gate and a separate display choice. Rejected: `maximizable: 'button'` (`true` would read "yes" and mean "no button"); no button on documents (Mercator wants one on the drawing); always on floating windows (a floated palette would get one). Accepted cost: a new row around every document stack's strip, and a button that follows the active tab |
+| Q3 | The stack or the pane, and closing a tab | **The stack** (D2): switching tabs keeps the maximise; closing one tab of several keeps it, `maximized` moving to a stack-mate; closing the last restores | As VS Code's editor group. Rejected: restoring when the tab maximised from closes (depends on a tab the user can no longer see); the pane alone (no switching between two drawings while maximised) |
+| Q4 | Does a maximised floating window cover the auto-hide strips? | **Open: after S2.** Recommendation: yes, it takes `.dock-docked` | The slide-out sits below the floating layer (#494 D7). Leaving the strips uncovered offers tabs whose slide-out opens under the window, unless S2 finds a clean way to raise it |
+| Q5 | Does Escape restore? | **No** | Mercator uses Escape in its content (a lasso, the in-place text editor, the plot window pick, `drawing-viewer.component.ts:1407`, `:2707`, `:3249`), and the pick's handler on `document` calls no `preventDefault`. Rejected: Escape on the dock's own controls only (rarely used, a third Escape rule). The announcement does not name the restore key |
+| Q6 | What does the context menu hold? | **Maximize/Restore, Move, Float, Auto-hide, Close**, each where allowed (§5.4) | Shift+F10 is the only discoverable keyboard path on a pane without the button. Move makes keyboard move mode findable. Float does what move mode's F does |
+| Q7 | A drag from elsewhere while a docked stack is maximised | **Keep the maximise while dragging; only visible targets; a drop in the maximised stack's centre keeps it, any other docking drop restores first** (§5.5) | Moving the floating 3D view must not un-maximise the drawing under it. Accepted cost: no drop beside a hidden palette, and the layout reappears at the drop |
+| Q8 | A new output, or `layoutChange` alone? | **`layoutChange` alone** (D13) | One value, one channel, as #494 Q7. An output can be added later; removing one breaks consumers |
