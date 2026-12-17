@@ -6,7 +6,8 @@
 // active pane's host in it, so the pane's content survives every relayout. The
 // tablist owns the tabs by id and stands beside them, because a tab's × may not
 // be inside it (#487). A tool stack adds a caption bar and moves its tabs below
-// the panel (#474 D8).
+// the panel (#474 D8). A document stack's maximise button ends the tab row,
+// outside the strip, so it never scrolls away (#507 Q2).
 import type { DockNodeView } from '@mintplayer/ui-core/dock';
 
 defineProps<{ node: DockNodeView }>();
@@ -28,6 +29,7 @@ defineProps<{ node: DockNodeView }>();
     <template v-if="node.stack">
       <div v-if="node.stack.caption" v-bind="node.stack.caption.bag">
         <button v-bind="node.stack.caption.title">{{ node.stack.caption.titleText }}</button>
+        <button v-if="node.stack.caption.maximize" v-bind="node.stack.caption.maximize"></button>
         <button v-if="node.stack.caption.pin" v-bind="node.stack.caption.pin"></button>
         <button v-if="node.stack.caption.close" v-bind="node.stack.caption.close">×</button>
       </div>
@@ -41,6 +43,7 @@ defineProps<{ node: DockNodeView }>();
           </div>
         </template>
       </div>
+      <button v-if="node.stack.maximize" v-bind="node.stack.maximize"></button>
       <div v-bind="node.stack.body">{{ node.stack.empty }}</div>
     </template>
   </div>

@@ -1,4 +1,5 @@
 import type { DockLayoutSnapshot, DockPanesOptions, DockStackNode } from '../dock-layout';
+import { floatingZIndex } from './geometry';
 import { collectPaneNames, findStackContainingPane } from './layout-tree';
 import { dockPaneCanMaximize } from './panes';
 import { cloneDockSnapshot, isToolbarWindow, normalizeDockSnapshot, raiseFloatingWindow, toDockSnapshot, type DockLayoutLike } from './snapshot';
@@ -31,6 +32,27 @@ export function dockWindowCanMaximize(snapshot: DockLayoutSnapshot, index: numbe
   const window = snapshot.floating[index];
   if (!window?.root || isToolbarWindow(window, panes)) return false;
   return collectPaneNames(window.root).every((pane) => dockPaneCanMaximize(panes, pane));
+}
+
+/**
+ * The topmost maximised floating window, by stacking order then list order (#507 Q9): it covers the docked area and
+ * every window below it. Null while no window is maximised.
+ */
+export function dockCoveringWindow(snapshot: DockLayoutSnapshot): { readonly index: number; readonly z: number } | null {
+  return snapshot.floating.reduce<{ index: number; z: number } | null>((top, window, index) => {
+    if (window.maximized !== true) return top;
+    const z = floatingZIndex(window, index);
+    return !top || z > top.z || (z === top.z && index > top.index) ? { index, z } : top;
+  }, null);
+}
+
+/** Whether floating window `index` lies under the covering window (#507 Q9). */
+export function isDockWindowCovered(snapshot: DockLayoutSnapshot, index: number): boolean {
+  const cover = dockCoveringWindow(snapshot);
+  const window = snapshot.floating[index];
+  if (!cover || !window) return false;
+  const z = floatingZIndex(window, index);
+  return z < cover.z || (z === cover.z && index < cover.index);
 }
 
 /** The pane whose docked stack fills the docked area, or null. */

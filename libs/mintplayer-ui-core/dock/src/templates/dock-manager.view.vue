@@ -6,7 +6,9 @@
 // open slide-out over it (#494 D6, D7). The docked tree and every floating
 // window render through the DockNode partial; each pane's content is
 // teleported into the host element the core made for it, and the core seats
-// that host in the panel (or toolbar, or slide-out) showing the pane.
+// that host in the panel (or toolbar, or slide-out) showing the pane. A tab's
+// or caption's context menu renders inside the root too, never in a body host
+// (#507 S5).
 import type { DockView } from '@mintplayer/ui-core/dock';
 import DockNode from './dock-node.view.vue';
 import DockTray from './dock-tray.view.vue';
@@ -60,6 +62,7 @@ defineSlots<{
         <div v-bind="f.chrome">
           <button v-if="f.titleButton" v-bind="f.title">{{ f.titleText }}</button>
           <div v-else v-bind="f.title">{{ f.titleText }}</div>
+          <button v-if="f.maximize" v-bind="f.maximize"></button>
           <button v-if="f.close" v-bind="f.close">×</button>
         </div>
         <div v-bind="f.content">
@@ -84,6 +87,9 @@ defineSlots<{
         <button v-if="c.button" v-bind="c.bag">{{ c.glyph }}</button>
         <span v-else v-bind="c.bag"></span>
       </template>
+    </div>
+    <div v-if="view.menu" v-bind="view.menu.bag" :style="view.menu.style">
+      <button v-for="m in view.menu.items" :key="m.key" v-bind="m.bag">{{ m.text }}</button>
     </div>
     <div v-bind="view.live">{{ view.announcement }}</div>
     <div v-bind="view.parking"></div>
