@@ -8,7 +8,9 @@ export type {
   ButtonBarClick,
   ButtonBarCommand,
   ButtonBarDisplay,
+  ButtonBarFold,
   ButtonBarGroup,
+  ButtonBarList,
   ButtonBarMessages,
   ButtonBarMode,
   ButtonBarOrigin,
@@ -17,6 +19,7 @@ export { connectButtonBar, filterCommands } from './view';
 export type {
   ButtonBarButtonView,
   ButtonBarEntry,
+  ButtonBarFlyoutView,
   ButtonBarGroupView,
   ButtonBarInputs,
   ButtonBarLines,

@@ -10,6 +10,18 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Added
 
+- **Button bar: flyouts, and groups that fold under their names (issue #509).** A button with `flyout` holds several
+  commands, marked in its corner: a press runs the first one, always, and a right click, a hold by touch or pen,
+  <kbd>↓</kbd>, <kbd>Shift+F10</kbd> or the menu key lists them all. In More they stand among the others. In customize
+  mode a flyout is a list among its group's buttons: the user makes one of a button, moves buttons in and out by
+  dragging, by keyboard or with "Move to…", and takes it apart. In a `stack` bar, a group with `folded` set to `true`
+  or `false` shows its name as a button that folds it, and the new output `groupFold` reports the press.
+  `applyButtonBarChange` takes two new changes, `flyout-add` and `flyout-remove`, and the `list` of a button's change
+  may now be a flyout: the type is `ButtonBarList`, a `ButtonBarGroup` or a `ButtonBarButton`, so code that reads
+  `from.list` or `to.list` of a button's change as a group must narrow it first. New `messages`: `flyoutHint`,
+  `flyoutName`, `makeFlyout`, `removeFlyout`, `flyoutAdded` and `flyoutRemoved`. A bar without `flyout` and `folded`
+  behaves as before.
+
 - **Dock: maximise and restore a pane or a floating window (issue #507).** A double-click on a tab, a tool
   caption's title or a window's caption, <kbd>Shift+Alt+Enter</kbd> anywhere in a pane, or the new pane menu fills
   the dock with that stack or window; the same again restores it, exactly as it was. A docked stack fills the
@@ -36,6 +48,9 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
   (`canAutoHide: false` leaves it out).
 
 ### Fixed
+
+- **Sortable: focus follows an item that carries a connected list of its own (found in #509).** After a move by
+  keyboard to a later list that was drawn anew, the focus went to the first item of the carried list.
 
 - **Dock: `debugLayoutIntegrity` no longer reports a pane the Lit front is still rendering (found in #507).** Lit
   renders each nested element in a microtask of its own, and the check could run between them, at attach or after

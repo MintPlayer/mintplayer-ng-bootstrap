@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   applyButtonBarChange,
   BsButtonBar,
+  type ButtonBarButton,
   type ButtonBarChange,
   type ButtonBarClick,
   type ButtonBarCommand,
+  type ButtonBarFold,
   type ButtonBarGroup,
   type ButtonBarMode,
 } from '@mintplayer/react-bootstrap/button-bar';
@@ -87,6 +89,16 @@ const STACKED_WINDOW: ButtonBarGroup[] = [
   { label: 'View', buttons: VIEW.map((tool) => ({ command: tool.id })) },
 ];
 
+/** A tool window with fewer buttons (flyouts) and groups that fold under their names. */
+const flyout = (...commands: string[]): ButtonBarButton => ({ command: commands[0], flyout: commands.map((command) => ({ command })) });
+const FLYOUTS: ButtonBarGroup[] = [
+  { label: 'Draw', buttons: [flyout('line', 'polyline', 'spline'), { command: 'rectangle' }, flyout('circle', 'arc'), { command: 'text' }], folded: false },
+  { label: 'Modify', buttons: [flyout('move', 'rotate', 'mirror', 'scale'), flyout('trim', 'extend', 'break'), { command: 'erase' }], folded: false },
+  { label: 'View', buttons: [{ command: 'zoom-fit' }, { command: 'pan' }], folded: true },
+];
+/** The bar only says what a press on a name asks for. */
+const foldGroup = (groups: readonly ButtonBarGroup[], { group, folded }: ButtonBarFold) => groups.map((g) => (g === group ? { ...g, folded } : g));
+
 /** Three bars in the panes of a dock (#485): two are tabs of one window. */
 const DOCKED_BARS: Readonly<Record<string, readonly ButtonBarGroup[]>> = {
   draw: [{ label: 'Shapes', buttons: [{ command: 'line' }, { command: 'rectangle' }, { command: 'circle' }] }],
@@ -152,6 +164,8 @@ export function ButtonBarPage() {
   const changed = standard !== STANDARD || review !== REVIEW;
   const [mode, setMode] = useState<ButtonBarMode>('use');
   const [lastCommand, setLastCommand] = useState<string | null>(null);
+  const [flyouts, setFlyouts] = useState<readonly ButtonBarGroup[]>(FLYOUTS);
+  const [flyoutsMode, setFlyoutsMode] = useState<ButtonBarMode>('use');
   const [dockedLayout, setDockedLayout] = useState<DockLayoutInput>(DOCKED_LAYOUT);
   const [dockedBars, setDockedBars] = useState(DOCKED_BARS);
   const dockedCommands = useMemo(() => dockedCatalog(dockedBars), [dockedBars]);
@@ -187,6 +201,7 @@ export function ButtonBarPage() {
         <ul className="mb-0">
           <li><kbd>Tab</kbd> enters the bar; <kbd>←</kbd> / <kbd>→</kbd> move between its buttons, <kbd>Home</kbd> / <kbd>End</kbd> to either end.</li>
           <li><kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it; a toggle there keeps it open, <kbd>Escape</kbd> closes it.</li>
+          <li><kbd>↓</kbd> on a flyout opens its list (<kbd>→</kbd> in a vertical bar), as <kbd>Shift</kbd>+<kbd>F10</kbd> and the menu key do; <kbd>Enter</kbd> runs its first command.</li>
           <li>Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options (Move to…, Move with the arrow keys, Rename, Remove).</li>
           <li>Customize mode: <kbd>Alt</kbd>+arrows move the focused button or group; <kbd>Alt</kbd>+<kbd>Page Up</kbd> / <kbd>Page Down</kbd> to the previous or next group.</li>
           <li>Customize mode: <kbd>Delete</kbd> or <kbd>Backspace</kbd> removes the focused button, or the group when its name has the focus; a group with buttons asks first.</li>
@@ -251,6 +266,42 @@ export function ButtonBarPage() {
               iconTemplate={({ command }) => <span className="button-bar-demo__icon">{command.icon}</span>}
             />
           </div>
+        </div>
+      </section>
+
+      <section className="mt-4">
+        <h2>Flyouts and folding groups</h2>
+        <p>
+          With <code>flyout</code>, one button holds several commands, with a mark in its corner: a press runs the first, and a
+          right click, a hold by touch or <kbd>↓</kbd> lists them all. In a <code>stack</code> bar, a group with
+          <code>folded</code> set shows its name, and a press on it folds its buttons away.
+        </p>
+        <p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            data-testid="customize-flyouts"
+            aria-pressed={flyoutsMode === 'customize'}
+            onClick={() => setFlyoutsMode((m) => (m === 'customize' ? 'use' : 'customize'))}
+          >
+            Customize the tools
+          </button>
+        </p>
+        <div className="button-bar-demo__tool-window button-bar-demo__tool-window--dense">
+          <BsButtonBar
+            aria-label="Tools"
+            display="icon"
+            stack
+            commands={STACKED_TOOLS}
+            groups={flyouts}
+            mode={flyoutsMode}
+            onModeChange={setFlyoutsMode}
+            changed={flyouts !== FLYOUTS}
+            onButtonClick={run}
+            onGroupFold={(fold) => setFlyouts((groups) => foldGroup(groups, fold))}
+            onCustomizeChange={(change) => setFlyouts((groups) => (change.type === 'reset' ? FLYOUTS : applyButtonBarChange(groups, change)))}
+            iconTemplate={({ command }) => <span className="button-bar-demo__icon">{command.icon}</span>}
+          />
         </div>
       </section>
 
@@ -350,6 +401,8 @@ export function ButtonBarPage() {
         <ul>
           <li><code>commands</code> is your catalog. A command's <code>label</code> is always its accessible name, also when only the icon shows. Its <code>title</code> is its tooltip, in the bar and in More; without one an icon-only button shows its label. Set <code>pressed</code> to make it a toggle; a <code>disabled</code> command stays focusable and reports no click. A command's <code>note</code> shows beside it in the "Add a command" list and is part of its name there, for where it already stands, say. The filter does not search it.</li>
           <li><code>groups</code> places commands in the bar. A lower <code>priority</code> stays visible longer; buttons without one move into More first, from the end.</li>
+          <li><code>flyout</code> on a button holds placements of its own; the first is what a press runs. In More they all show. In customize mode a flyout is a box among the group's buttons: a button's options make one of it, and buttons go in and out like between groups.</li>
+          <li><code>folded</code> on a group (true or false) shows its name above its buttons in a <code>stack</code> bar, as a button that folds them. Your app sets it in its handler of <code>groupFold</code>.</li>
           <li><code>display</code> is <code>icon</code>, <code>text</code> or <code>icon-text</code>, <code>variant</code> a Bootstrap button variant, and <code>orientation</code> horizontal or vertical.</li>
           <li><code>wrap</code> takes more lines instead of moving buttons into More. A group wider than the bar wraps its own buttons too; a vertical bar wraps into columns.</li>
           <li><code>stack</code> wraps too, and puts each group on a line of its own with a rule between them. A vertical bar's groups are stacked already.</li>

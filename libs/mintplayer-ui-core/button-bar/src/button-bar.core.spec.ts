@@ -34,7 +34,10 @@ const inputs = (o: Partial<ButtonBarInputs> = {}): ButtonBarInputs => ({
   ...o,
 });
 
-const button = (b: ButtonBarButtonView) => el('button', b.root, b.iconBox && el('span', b.iconBox, b.icon ?? ''), b.text && el('span', b.text, b.label));
+const button = (b: ButtonBarButtonView): HTMLElement =>
+  b.flyout
+    ? el('div', b.flyout.root, el('button', b.flyout.options), el('div', b.flyout.box, ...b.flyout.buttons.map(button)), el('button', b.flyout.add, '+'))
+    : el('button', b.root, b.iconBox && el('span', b.iconBox, b.icon ?? ''), b.text && el('span', b.text, b.label));
 const group = (g: ButtonBarGroupView) =>
   el(
     'div',
@@ -374,6 +377,330 @@ describe('button bar: use mode', () => {
     h.api!.setState({ active: 'b:0:9' });
     const { view } = h.props();
     expect(view.groups[0].buttons[0].root['tabindex']).toBe('0');
+    h.dispose();
+  });
+});
+
+describe('button bar: flyouts', () => {
+  const FLYOUT: ButtonBarGroup[] = [
+    { label: 'Format', buttons: [{ command: 'bold', flyout: [{ command: 'bold' }, { command: 'italic' }, { command: 'underline' }] }, { command: 'save' }] },
+    { label: 'File', buttons: [{ command: 'open' }] },
+  ];
+  const flyout = (h: { q: (selector: string) => HTMLElement | null }) => h.q('.button-bar-strip [data-bb-flyout]')!;
+  const entries = () => [...document.querySelectorAll<HTMLElement>('#mp-test-panel [role^="menuitem"]')];
+  const pointer = (target: Element, type: string, o: { x?: number; y?: number; pointerType?: string } = {}) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: o.x ?? 0, clientY: o.y ?? 0 });
+    Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: o.pointerType ?? 'touch' }, isPrimary: { value: true } });
+    target.dispatchEvent(event);
+  };
+  /** The click a finger ends with. One no pointer made (a key, a screen reader) has `detail` 0. */
+  const lift = (target: Element) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  const rightClick = (target: Element) => {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('runs its first command on a press, with the group it stands in', async () => {
+    const h = mount({ groups: FLYOUT });
+    expect(strip(h)).toEqual(['BBold', 'Save', 'Open']);
+    await h.click(flyout(h));
+    expect(h.events('buttonClick').map((e) => [e.command.id, e.button, e.group])).toEqual([['bold', FLYOUT[0].buttons[0], FLYOUT[0]]]);
+    expect(h.state().phase).toBe('closed');
+    h.dispose();
+  });
+
+  it('lists its commands on a right click, in place of the browser’s menu, and runs the one chosen', async () => {
+    const h = mount({ groups: FLYOUT });
+    expect(rightClick(flyout(h)).defaultPrevented).toBe(true);
+    await h.settle();
+    expect(entries().map((entry) => entry.textContent)).toEqual(['Bold', 'Italic', 'Underline']);
+    await h.click(entries()[2]);
+    expect(h.events('buttonClick')).toEqual([]);
+    await h.click(entries()[1]);
+    expect(h.events('buttonClick').map((e) => [e.command.id, e.group])).toEqual([['italic', FLYOUT[0]]]);
+    h.dispose();
+  });
+
+  it('closes the list on a choice, also of a toggle, which More would stay open for', async () => {
+    const h = mount({ groups: FLYOUT });
+    rightClick(flyout(h));
+    await h.settle();
+    expect(entries()[1].getAttribute('role')).toBe('menuitemcheckbox');
+    await h.click(entries()[1]);
+    expect(h.state().phase).not.toBe('shown');
+    h.dispose();
+  });
+
+  it('leaves the browser’s menu to a button without a list', () => {
+    const h = mount({ groups: FLYOUT });
+    expect(rightClick(h.q('.button-bar-strip [data-bb-group="1"][data-bb-button="0"]')!).defaultPrevented).toBe(false);
+    expect(h.state().phase).toBe('closed');
+    h.dispose();
+  });
+
+  it('closes the list on a second right click, and on a press, which runs the default', async () => {
+    const h = mount({ groups: FLYOUT });
+    rightClick(flyout(h));
+    await h.settle();
+    rightClick(flyout(h));
+    await h.settle();
+    expect(h.state().phase).not.toBe('shown');
+    rightClick(flyout(h));
+    await h.settle();
+    await h.click(flyout(h));
+    expect(h.events('buttonClick').map((e) => e.command.id)).toEqual(['bold']);
+    expect(h.state().phase).not.toBe('shown');
+    h.dispose();
+  });
+
+  it('opens the list with the down arrow, and the right arrow in a vertical bar', async () => {
+    const h = mount({ groups: FLYOUT });
+    flyout(h).focus();
+    await h.key(flyout(h), 'ArrowDown');
+    expect(entries()).toHaveLength(3);
+    h.dispose();
+    document.body.replaceChildren();
+    const v = mount({ groups: FLYOUT, orientation: 'vertical' });
+    await v.key(flyout(v), 'ArrowRight');
+    expect(entries()).toHaveLength(3);
+    v.dispose();
+  });
+
+  describe('a hold by touch', () => {
+    const held = () => {
+      const h = mount({ groups: FLYOUT });
+      vi.useFakeTimers();
+      const target = flyout(h);
+      pointer(target, 'pointerdown');
+      return { h, target };
+    };
+
+    it('opens the list, and the click it ends with runs nothing', () => {
+      const { h, target } = held();
+      vi.advanceTimersByTime(499);
+      expect(h.state().menu).toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(h.state().menu).toMatchObject({ kind: 'flyout', group: 0, button: 0 });
+      pointer(target, 'pointerup');
+      lift(target);
+      expect(h.events('buttonClick')).toEqual([]);
+      // The next press is an ordinary one.
+      pointer(target, 'pointerdown');
+      pointer(target, 'pointerup');
+      lift(target);
+      expect(h.events('buttonClick').map((e) => e.command.id)).toEqual(['bold']);
+      h.dispose();
+    });
+
+    it.each([
+      ['before', 400],
+      ['after', 600],
+    ])('opens it once when the browser sends its own context menu %s the hold', (_, at) => {
+      const { h, target } = held();
+      vi.advanceTimersByTime(at);
+      expect(rightClick(target).defaultPrevented).toBe(true);
+      vi.advanceTimersByTime(1000);
+      expect(h.state().menu).toMatchObject({ kind: 'flyout' });
+      pointer(target, 'pointerup');
+      lift(target);
+      expect(h.events('buttonClick')).toEqual([]);
+      h.dispose();
+    });
+
+    it('leaves the next key and the next screen-reader press alone when its own click never comes', () => {
+      for (const press of [
+        (t: HTMLElement) => t.click(),
+        (t: HTMLElement) => {
+          t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          lift(t);
+        },
+      ]) {
+        const { h, target } = held();
+        vi.advanceTimersByTime(500);
+        pointer(target, 'pointerup');
+        press(target);
+        expect(h.events('buttonClick').map((e) => e.command.id)).toEqual(['bold']);
+        h.dispose();
+        document.body.replaceChildren();
+        vi.useRealTimers();
+      }
+    });
+
+    it('is none when the finger lifts early or strays, nor with the mouse', () => {
+      for (const end of [(t: Element) => pointer(t, 'pointerup'), (t: Element) => pointer(t, 'pointermove', { x: 12 }), (t: Element) => pointer(t, 'pointercancel')]) {
+        const { h, target } = held();
+        end(target);
+        vi.advanceTimersByTime(1000);
+        expect(h.state().menu).toBeNull();
+        h.dispose();
+        document.body.replaceChildren();
+        vi.useRealTimers();
+      }
+      const h = mount({ groups: FLYOUT });
+      vi.useFakeTimers();
+      pointer(flyout(h), 'pointerdown', { pointerType: 'mouse' });
+      vi.advanceTimersByTime(1000);
+      expect(h.state().menu).toBeNull();
+      h.dispose();
+    });
+  });
+
+  it('lists all of its commands in More', async () => {
+    const h = mount({ groups: FLYOUT });
+    await h.resize(80);
+    await h.click(h.q('[data-bb-action="more"]'));
+    expect(entries().map((entry) => entry.textContent)).toEqual(['Bold', 'Italic', 'Underline', 'Save', 'Open']);
+    await h.click(entries()[1]);
+    expect(h.events('buttonClick').map((e) => e.command.id)).toEqual(['italic']);
+    h.dispose();
+  });
+
+  describe('in customize mode', () => {
+    const customize = async () => {
+      const h = mount({ groups: FLYOUT });
+      h.setInputs({ mode: 'customize' });
+      await h.settle();
+      const at = (action: string, place: { g: number; b?: number; i?: number }) =>
+        [...h.host.querySelectorAll<HTMLElement>(`[data-bb-action="${action}"]`)].find(
+          (e) => e.getAttribute('data-bb-group') === String(place.g) && e.getAttribute('data-bb-button') === (place.b?.toString() ?? null) && e.getAttribute('data-bb-item') === (place.i?.toString() ?? null),
+        ) ?? null;
+      const choose = async (action: string, text = '') => h.click([...document.querySelectorAll(`#mp-test-panel [data-bb-action="${action}"]`)].find((e) => e.textContent!.includes(text)) ?? null);
+      /** What an app does with the last change. */
+      const apply = async () => {
+        h.setInputs({ groups: applyButtonBarChange(h.inputs().groups, h.events('customizeChange').at(-1) as ButtonBarChange) });
+        await h.settle();
+      };
+      const placements = () => h.inputs().groups.map((g) => g.buttons.map((b) => (b.flyout ? b.flyout.map((item) => item.command) : b.command)));
+      return { h, at, choose, apply, placements };
+    };
+
+    it('makes a flyout of a button, with the focus on its options', async () => {
+      const { h, at, choose, apply, placements } = await customize();
+      await h.click(at('button-menu', { g: 0, b: 1 }));
+      await choose('make-flyout');
+      expect(h.events('customizeChange')).toEqual([{ type: 'flyout-add', item: FLYOUT[0].buttons[1], from: { list: FLYOUT[0], index: 1 } }]);
+      await apply();
+      expect(placements()).toEqual([[['bold', 'italic', 'underline'], ['save']], ['open']]);
+      expect(document.activeElement).toBe(at('flyout-menu', { g: 0, b: 1 }));
+      h.dispose();
+    });
+
+    it('offers no flyout for a button in one', async () => {
+      const { h, at } = await customize();
+      await h.click(at('button-menu', { g: 0, b: 0, i: 1 }));
+      expect(entries().map((entry) => entry.getAttribute('data-bb-action'))).not.toContain('make-flyout');
+      h.dispose();
+    });
+
+    it('takes a flyout apart from its options, or with Delete', async () => {
+      const { h, at, choose, apply, placements } = await customize();
+      await h.click(at('flyout-menu', { g: 0, b: 0 }));
+      await choose('remove-flyout');
+      await apply();
+      expect(placements()).toEqual([['bold', 'italic', 'underline', 'save'], ['open']]);
+      expect(document.activeElement).toBe(at('button-menu', { g: 0, b: 0 }));
+      h.setInputs({ groups: FLYOUT });
+      await h.settle();
+      at('flyout-menu', { g: 0, b: 0 })!.focus();
+      await h.key(at('flyout-menu', { g: 0, b: 0 }), 'Delete');
+      expect(h.events('customizeChange').at(-1)).toEqual({ type: 'flyout-remove', item: FLYOUT[0].buttons[0], from: { list: FLYOUT[0], index: 0 } });
+      h.dispose();
+    });
+
+    it('"Move to…" puts a button into a flyout, and the focus follows it', async () => {
+      const { h, at, choose, apply, placements } = await customize();
+      await h.click(at('button-menu', { g: 1, b: 0 }));
+      expect(entries().map((entry) => entry.textContent).filter((text) => /Format|Bold/.test(text ?? ''))).toEqual(['Move to Format', 'Move to Bold and more']);
+      await choose('move-to', 'Bold and more');
+      await apply();
+      expect(placements()).toEqual([[['bold', 'italic', 'underline', 'open'], 'save'], []]);
+      expect(document.activeElement).toBe(at('button-menu', { g: 0, b: 0, i: 3 }));
+      h.dispose();
+    });
+
+    it('"Move to…" follows a flyout that moves up as the button before it leaves', async () => {
+      const { h, at, choose, apply } = await customize();
+      const groups: ButtonBarGroup[] = [{ label: 'Format', buttons: [{ command: 'save' }, FLYOUT[0].buttons[0]] }];
+      h.setInputs({ groups });
+      await h.settle();
+      await h.click(at('button-menu', { g: 0, b: 0 }));
+      await choose('move-to', 'Bold and more');
+      await apply();
+      expect(document.activeElement).toBe(at('button-menu', { g: 0, b: 0, i: 3 }));
+      h.dispose();
+    });
+
+    it('moves a button out of a flyout, and offers a flyout the groups only', async () => {
+      const { h, at, choose, apply, placements } = await customize();
+      await h.click(at('button-menu', { g: 0, b: 0, i: 0 }));
+      expect(entries().map((entry) => entry.textContent)).toContain('Move to Format');
+      await choose('move-to', 'File');
+      await apply();
+      expect(placements()).toEqual([[['italic', 'underline'], 'save'], ['open', 'bold']]);
+      await h.click(at('flyout-menu', { g: 0, b: 0 }));
+      expect(entries().filter((entry) => entry.getAttribute('data-bb-action') === 'move-to').map((entry) => entry.textContent)).toEqual(['Move to File']);
+      h.dispose();
+    });
+
+    it('Alt+Page Down and Page Up take a flyout to the next group, past every flyout’s list', async () => {
+      const { h, at, apply, placements } = await customize();
+      const other = { command: 'save', flyout: [{ command: 'save' }] };
+      h.setInputs({ groups: [{ label: 'Format', buttons: [FLYOUT[0].buttons[0], other] }, FLYOUT[1]] });
+      await h.settle();
+      const press = async (place: { g: number; b: number }, key: string) => {
+        const options = at('flyout-menu', place)!;
+        options.focus();
+        options.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true }));
+        await apply();
+      };
+      await press({ g: 0, b: 0 }, 'PageDown');
+      expect(placements()).toEqual([[['save']], [['bold', 'italic', 'underline'], 'open']]);
+      await press({ g: 1, b: 0 }, 'PageUp');
+      expect(placements()).toEqual([[['save'], ['bold', 'italic', 'underline']], ['open']]);
+      // A button still goes into the flyout next to it.
+      const button = at('button-menu', { g: 1, b: 0 })!;
+      button.focus();
+      button.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', altKey: true, bubbles: true, cancelable: true }));
+      await apply();
+      expect(placements()).toEqual([[['save'], ['bold', 'italic', 'underline', 'open']], []]);
+      h.dispose();
+    });
+
+    it('adds a command to a flyout, and removes one from it', async () => {
+      const { h, at, choose, apply, placements } = await customize();
+      await h.click(at('add-command', { g: 0, b: 0 }));
+      await h.click([...document.querySelectorAll('#mp-test-panel [role="option"]')].find((o) => o.textContent === 'Save') ?? null);
+      await apply();
+      expect(placements()[0][0]).toEqual(['bold', 'italic', 'underline', 'save']);
+      expect(document.activeElement).toBe(at('button-menu', { g: 0, b: 0, i: 3 }));
+      await h.click(at('button-menu', { g: 0, b: 0, i: 0 }));
+      await choose('remove-button');
+      await apply();
+      expect(placements()[0][0]).toEqual(['italic', 'underline', 'save']);
+      expect(document.activeElement).toBe(at('button-menu', { g: 0, b: 0, i: 0 }));
+      h.dispose();
+    });
+  });
+});
+
+describe('button bar: groups that fold', () => {
+  it('reports a press on the name, folds nothing itself, and keeps the focus there', async () => {
+    const before: ButtonBarGroup[] = [{ label: 'Format', buttons: [{ command: 'bold' }], folded: false }, { label: 'File', buttons: [{ command: 'save' }] }];
+    const h = mount({ stack: true, groups: before });
+    await h.settle();
+    const name = () => h.q('[data-bb-action="fold"]')!;
+    expect(h.host.querySelectorAll('[data-bb-action="fold"]')).toHaveLength(1);
+    await h.click(name());
+    expect(h.events('groupFold')).toEqual([{ group: before[0], folded: true }]);
+    expect(strip(h)).toEqual(['BBold', 'Save']);
+    h.setInputs({ groups: [{ ...before[0], folded: true }, before[1]] });
+    await h.settle();
+    expect(strip(h)).toEqual(['Save']);
+    expect(document.activeElement).toBe(name());
+    await h.click(name());
+    expect(h.events('groupFold').at(-1)).toEqual({ group: h.inputs().groups[0], folded: false });
     h.dispose();
   });
 });

@@ -35,13 +35,28 @@ export interface ButtonBarButton {
   readonly command: string;
   /** A lower number stays visible longer; without one a button overflows first (Q5). */
   readonly priority?: number | null;
+  /**
+   * Makes the button a flyout: several placements behind one button, marked in its corner. A press runs the
+   * first one, always; a right click, a hold by touch or the down arrow lists them all. `command` is then the
+   * first one's, as `applyButtonBarChange` keeps it. With one placement it is an ordinary button, and with
+   * none it shows only in customize mode. A flyout holds no flyouts.
+   */
+  readonly flyout?: readonly ButtonBarButton[] | null;
 }
 
 export interface ButtonBarGroup {
   /** The group's accessible name, and its heading in the "More" menu and in customize mode. */
   readonly label: string;
   readonly buttons: readonly ButtonBarButton[];
+  /**
+   * Set (true or false) shows the group's name above its buttons in a `stack` bar, as a button that folds them
+   * away. The app owns the state: set it in your `groupFold` handler. Any other bar shows the buttons.
+   */
+  readonly folded?: boolean | null;
 }
+
+/** What holds placements: a group, or a flyout in one. */
+export type ButtonBarList = ButtonBarGroup | ButtonBarButton;
 
 /** What a button shows: its icon, its label, or both. The label is the accessible name either way. */
 export type ButtonBarDisplay = 'icon' | 'text' | 'icon-text';
@@ -56,15 +71,15 @@ export interface ButtonBarOrigin<L> {
 /**
  * One change the user made in customize mode (#483 D7, Q11). The bar applies nothing: apply it with
  * `applyButtonBarChange`, to every bar that shares the `connect` key (a move can leave one bar and
- * join another), or record it against your preset.
+ * join another), or record it against your preset. A button's list is a group, or a flyout.
  */
 export type ButtonBarChange =
   | {
       readonly type: 'move';
       readonly kind: 'button';
       readonly item: ButtonBarButton;
-      readonly from: ButtonBarOrigin<ButtonBarGroup>;
-      readonly to: ButtonBarOrigin<ButtonBarGroup>;
+      readonly from: ButtonBarOrigin<ButtonBarList>;
+      readonly to: ButtonBarOrigin<ButtonBarList>;
     }
   | {
       readonly type: 'move';
@@ -73,8 +88,12 @@ export type ButtonBarChange =
       readonly from: ButtonBarOrigin<readonly ButtonBarGroup[]>;
       readonly to: ButtonBarOrigin<readonly ButtonBarGroup[]>;
     }
-  | { readonly type: 'button-add'; readonly command: string; readonly to: ButtonBarOrigin<ButtonBarGroup> }
-  | { readonly type: 'button-remove'; readonly item: ButtonBarButton; readonly from: ButtonBarOrigin<ButtonBarGroup> }
+  | { readonly type: 'button-add'; readonly command: string; readonly to: ButtonBarOrigin<ButtonBarList> }
+  | { readonly type: 'button-remove'; readonly item: ButtonBarButton; readonly from: ButtonBarOrigin<ButtonBarList> }
+  /** A button becomes a flyout that holds it. */
+  | { readonly type: 'flyout-add'; readonly item: ButtonBarButton; readonly from: ButtonBarOrigin<ButtonBarGroup> }
+  /** A flyout makes way for the buttons in it. */
+  | { readonly type: 'flyout-remove'; readonly item: ButtonBarButton; readonly from: ButtonBarOrigin<ButtonBarGroup> }
   | { readonly type: 'group-add'; readonly label: string; readonly to: ButtonBarOrigin<readonly ButtonBarGroup[]> }
   | { readonly type: 'group-rename'; readonly item: ButtonBarGroup; readonly label: string }
   | { readonly type: 'group-remove'; readonly item: ButtonBarGroup; readonly from: ButtonBarOrigin<readonly ButtonBarGroup[]> }
@@ -87,9 +106,21 @@ export interface ButtonBarClick {
   readonly group: ButtonBarGroup;
 }
 
+/** A press on the name of a group that folds: what it asks for. */
+export interface ButtonBarFold {
+  readonly group: ButtonBarGroup;
+  readonly folded: boolean;
+}
+
 /** Every string the bar shows or speaks (F10); pass a partial set over `DEFAULT_BUTTON_BAR_MESSAGES`. */
 export interface ButtonBarMessages {
   readonly more: string;
+  /** The last line of a flyout's tooltip: how to open its list. */
+  readonly flyoutHint: string;
+  /** A flyout's list, named after its first command. */
+  readonly flyoutName: (command: string) => string;
+  readonly makeFlyout: string;
+  readonly removeFlyout: string;
   /** The keyboard help a customize-mode button is described by, shown while keyboard focus is on one. */
   readonly instructions: string;
   /** The question "Reset" asks in place while `changed`; its buttons are `reset` and `cancel`. */
@@ -113,6 +144,8 @@ export interface ButtonBarMessages {
   readonly uncategorized: string;
   readonly added: (command: string, group: string) => string;
   readonly removed: (command: string, group: string) => string;
+  readonly flyoutAdded: (command: string) => string;
+  readonly flyoutRemoved: (command: string) => string;
   readonly groupAdded: (group: string) => string;
   readonly groupRenamed: (group: string) => string;
   readonly groupRemoved: (group: string) => string;

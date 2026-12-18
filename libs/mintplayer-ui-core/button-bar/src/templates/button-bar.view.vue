@@ -39,7 +39,16 @@ defineSlots<{
           </div>
         </div>
         <div v-bind="group.box">
-          <button v-for="button in group.buttons" :key="button.key" v-bind="button.root"><span v-if="button.iconBox" v-bind="button.iconBox"><slot name="iconTemplate" :command="button.command">{{ button.icon }}</slot></span><span v-if="button.text" v-bind="button.text">{{ button.label }}</span></button>
+          <template v-for="button in group.buttons" :key="button.key">
+            <div v-if="button.flyout" v-bind="button.flyout.root">
+              <button v-bind="button.flyout.options"></button>
+              <div v-bind="button.flyout.box">
+                <button v-for="item in button.flyout.buttons" :key="item.key" v-bind="item.root"><span v-if="item.iconBox" v-bind="item.iconBox"><slot name="iconTemplate" :command="item.command">{{ item.icon }}</slot></span><span v-if="item.text" v-bind="item.text">{{ item.label }}</span></button>
+              </div>
+              <button v-bind="button.flyout.add"><span aria-hidden="true">+</span></button>
+            </div>
+            <button v-else v-bind="button.root"><span v-if="button.iconBox" v-bind="button.iconBox"><slot name="iconTemplate" :command="button.command">{{ button.icon }}</slot></span><span v-if="button.text" v-bind="button.text">{{ button.label }}</span></button>
+          </template>
         </div>
         <button v-if="group.add" v-bind="group.add"><span aria-hidden="true">+</span></button>
       </div>

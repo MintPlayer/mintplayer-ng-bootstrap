@@ -198,6 +198,127 @@ test.describe('button bar (#483)', () => {
     await expect(button(formatting, 'New')).not.toHaveAttribute('title');
   });
 
+  test.describe('flyouts and folding groups', () => {
+    const last = (page: Page) => page.getByTestId('last-command');
+
+    test('a press runs the first command; a right click lists them all, inside the window', async ({ page }) => {
+      const tools = bar(page, 'Tools');
+      const line = button(tools, 'Line');
+      await expect(line).toHaveAttribute('aria-haspopup', 'menu');
+      await line.click();
+      await expect(last(page)).toHaveText('Last command: Line');
+      await expect(menu(page)).toHaveCount(0);
+
+      await line.click({ button: 'right' });
+      await expect(menu(page)).toHaveAccessibleName('Line and more');
+      await expect(menu(page).getByRole('menuitem')).toHaveText([/Line/, /Polyline/, /Spline/]);
+      const box = (await menu(page).boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(1280);
+      await menu(page).getByRole('menuitem', { name: 'Spline' }).click();
+      await expect(last(page)).toHaveText('Last command: Spline');
+      await expect(menu(page)).toHaveCount(0);
+      // The choice does not change what a press does.
+      await line.click();
+      await expect(last(page)).toHaveText('Last command: Line');
+    });
+
+    test('by keyboard: the down arrow opens the list, Escape returns to the button', async ({ page }) => {
+      const line = button(bar(page, 'Tools'), 'Line');
+      await line.focus();
+      await page.keyboard.press('ArrowDown');
+      await expect(menu(page).getByRole('menuitem', { name: 'Line', exact: true })).toBeFocused();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await expect(last(page)).toHaveText('Last command: Polyline');
+      await line.focus();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Escape');
+      await expect(menu(page)).toHaveCount(0);
+      await expect(line).toBeFocused();
+    });
+
+    test('a group folds under its name, and its buttons leave the bar', async ({ page }) => {
+      const tools = bar(page, 'Tools');
+      const view = button(tools, 'View');
+      await expect(view).toHaveAttribute('aria-expanded', 'false');
+      await expect(button(tools, 'Pan')).toHaveCount(0);
+      await view.click();
+      await expect(view).toHaveAttribute('aria-expanded', 'true');
+      await expect(button(tools, 'Pan')).toBeVisible();
+      await page.keyboard.press('ArrowRight');
+      await expect(button(tools, 'Zoom to fit')).toBeFocused();
+      await view.click();
+      await expect(button(tools, 'Pan')).toHaveCount(0);
+      await expect(view).toBeFocused();
+    });
+
+    test('in customize mode a button becomes a flyout, others move into it, and it comes apart', async ({ page }) => {
+      await page.getByTestId('customize-flyouts').click();
+      const tools = bar(page, 'Tools');
+      await button(tools, 'Rectangle').click();
+      await menu(page).getByRole('menuitem', { name: 'Make a flyout of it' }).click();
+      const flyout = group(tools, 'Rectangle and more');
+      await expect(button(flyout, 'Rectangle and more')).toBeFocused();
+
+      await button(tools, 'Text').click();
+      await menu(page).getByRole('menuitem', { name: 'Move to Rectangle and more' }).click();
+      await expect(button(flyout, 'Text')).toBeFocused();
+
+      await button(tools, 'Done').click();
+      await button(tools, 'Rectangle').click({ button: 'right' });
+      await expect(menu(page).getByRole('menuitem')).toHaveText([/Rectangle/, /Text/]);
+      await page.keyboard.press('Escape');
+
+      await page.getByTestId('customize-flyouts').click();
+      await button(flyout, 'Rectangle and more').click();
+      await menu(page).getByRole('menuitem', { name: 'Take the flyout apart' }).click();
+      await expect(flyout).toHaveCount(0);
+      await expect(button(tools, 'Rectangle')).toBeFocused();
+      await expect(button(tools, 'Text')).toBeVisible();
+    });
+
+    test('a button is dragged into a flyout', async ({ page }) => {
+      await page.getByTestId('customize-flyouts').click();
+      const tools = bar(page, 'Tools');
+      const from = button(tools, 'Rectangle');
+      await from.scrollIntoViewIfNeeded();
+      const into = button(group(tools, 'Circle and more'), 'Arc');
+      const [a, b] = [(await from.boundingBox())!, (await into.boundingBox())!];
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(a.x + a.width / 2 + 12, a.y + a.height / 2, { steps: 4 });
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+      await page.mouse.up();
+      await expect(button(group(tools, 'Circle and more'), 'Rectangle')).toBeVisible();
+    });
+
+    test('a flyout moves as one: by key past every flyout, with the focus, and by drag beside another', async ({ page }) => {
+      await page.getByTestId('customize-flyouts').click();
+      const tools = bar(page, 'Tools');
+      const line = button(group(tools, 'Line and more'), 'Line and more');
+      await line.focus();
+      // Twice: with the focus on a button inside it, the second press would take that button out.
+      for (const name of ['Modify', 'View']) {
+        await page.keyboard.press('Alt+PageDown');
+        await expect(button(group(group(tools, name), 'Line and more'), 'Line and more')).toBeFocused();
+      }
+      await expect(group(tools, 'Line and more').locator('[data-bb-action="button-menu"]')).toHaveCount(3);
+
+      const circle = button(group(tools, 'Circle and more'), 'Circle and more');
+      await circle.scrollIntoViewIfNeeded();
+      const into = button(group(tools, 'Trim and more'), 'Break');
+      const [a, b] = [(await circle.boundingBox())!, (await into.boundingBox())!];
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(a.x + a.width / 2 + 12, a.y + a.height / 2, { steps: 4 });
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+      await page.mouse.up();
+      await expect(group(group(tools, 'Modify'), 'Circle and more')).toBeVisible();
+      await expect(group(group(tools, 'Trim and more'), 'Circle and more')).toHaveCount(0);
+    });
+  });
+
   test.describe('customize mode', () => {
     test.beforeEach(async ({ page }) => {
       await page.getByTestId('customize').click();

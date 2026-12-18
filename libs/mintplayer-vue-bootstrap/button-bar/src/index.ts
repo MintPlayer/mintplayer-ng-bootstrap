@@ -8,7 +8,9 @@ export type {
   ButtonBarClick,
   ButtonBarCommand,
   ButtonBarDisplay,
+  ButtonBarFold,
   ButtonBarGroup,
+  ButtonBarList,
   ButtonBarMessages,
   ButtonBarMode,
 } from '@mintplayer/ui-core/button-bar';

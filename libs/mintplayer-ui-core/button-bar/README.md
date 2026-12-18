@@ -26,9 +26,9 @@ between connected bars. **The bar reports every change and applies none**: your 
   - Setting `pressed` (`true` or `false`) makes it a toggle (`aria-pressed`, and `menuitemcheckbox` in More).
     The app owns the state: flip it in your `buttonClick` handler.
   - A `disabled` command stays focusable, with `aria-disabled`, and reports no click.
-- **`groups`**: `{ label, buttons: { command, priority? }[] }[]`. A button places a command; the same command
-  may sit in several places. A lower `priority` stays visible longer; a button without one overflows
-  first, from the end. A group keeps any other fields you give it.
+- **`groups`**: `{ label, buttons: { command, priority?, flyout? }[], folded? }[]`. A button places a command; the
+  same command may sit in several places. A lower `priority` stays visible longer; a button without one overflows
+  first, from the end. A group keeps any other fields you give it. `flyout` and `folded` are below.
 
 Groups and buttons are matched by object identity, like Angular's `@for` track; give `trackBy` when they
 are rebuilt from storage on every change.
@@ -52,7 +52,8 @@ are rebuilt from storage on every change.
 
 | Output | Payload |
 |---|---|
-| `buttonClick` | `{ command, button, group }`: a press on an enabled command, in the bar or in More. |
+| `buttonClick` | `{ command, button, group }`: a press on an enabled command, in the bar, in More or in a flyout's list. |
+| `groupFold` | `{ group, folded }`: a press on the name of a group that folds (below). |
 | `customizeChange` | A `ButtonBarChange` (below). |
 
 The icon is a slot (`iconTemplate`) given the command; without one, `icon` shows as text (a glyph).
@@ -71,6 +72,39 @@ between them. It wraps by itself, so `wrap` is not needed. The groups of a verti
 A vertical bar wraps a group taller than itself into columns; when it holds several groups, give the box around it
 a width, because only Chromium makes such a box as wide as all the columns. Customize mode always wraps; there a
 vertical group stays one column.
+
+## Flyouts
+
+`flyout` puts several commands behind one button, marked in its corner:
+
+```ts
+{ command: 'line', flyout: [{ command: 'line' }, { command: 'polyline' }, { command: 'spline' }] }
+```
+
+- **A press runs the first one, always.** It does not turn into the one used last, so the button keeps its icon, its
+  place and what it does.
+- **A right click lists them all**, as do a hold by touch or pen (half a second), <kbd>↓</kbd> (<kbd>→</kbd> in a vertical
+  bar), <kbd>Shift</kbd>+<kbd>F10</kbd> and the menu key. The browser's own menu does not show there. The last line of
+  the tooltip says so (`messages.flyoutHint`).
+- A choice from the list runs that command and closes the list, also when it is a toggle (in More a toggle keeps the
+  menu open).
+- Its `command` is the first one's. `applyButtonBarChange` keeps it so; the bar reads the list, not `command`.
+- It shows as pressed while any of its toggles is (`aria-pressed="mixed"` when that is not the first).
+- With one command it is an ordinary button; an empty one shows only in customize mode. A flyout holds no flyouts.
+- In More its commands stand among the others, without a list of their own.
+
+## Folding groups
+
+In a `stack` bar, a group with `folded` set to `true` or `false` shows its name above its buttons, as a button that
+folds them away. Without it the group has no name on screen, as before. The app owns the state:
+
+```ts
+fold({ group, folded }: ButtonBarFold) {
+  this.groups.update((groups) => groups.map((g) => (g === group ? { ...g, folded } : g)));
+}
+```
+
+A bar without `stack`, a vertical bar and customize mode show all buttons, folded or not.
 
 ## Sizes
 
@@ -102,11 +136,19 @@ type ButtonBarChange =
   | { type: 'move'; kind: 'group'; item; from: { list: groups, index }; to: { list: groups, index } }
   | { type: 'button-add'; command; to: { list: group, index } }
   | { type: 'button-remove'; item; from: { list: group, index } }
+  | { type: 'flyout-add'; item; from: { list: group, index } }      // the button becomes a flyout that holds it
+  | { type: 'flyout-remove'; item; from: { list: group, index } }   // its buttons take its place
   | { type: 'group-add'; label; to: { list: groups, index } }
   | { type: 'group-rename'; item; label }
   | { type: 'group-remove'; item; from: { list: groups, index } }
   | { type: 'reset' };
 ```
+
+The `list` of a button is its group, or the flyout it stands in: the flyout's own button object.
+
+A flyout is a box among the group's buttons there. Its first control opens its options: Move to…, Move with the arrow
+keys and Take the flyout apart. Buttons go in and out of it as between two groups, by dragging, by keyboard and with
+"Move to…", and it has an "Add a command" of its own. The flyout itself moves like a button, and never into another. "Make a flyout of it" in a button's options starts one.
 
 `applyButtonBarChange(groups, change, create?)` applies one, immutably: untouched groups keep their
 identity, and a change that does not concern `groups` returns `groups` itself. `create(label)` builds a new
@@ -148,11 +190,14 @@ a background tab of the dock; focus then stays in the bar the button left. The k
 - <kbd>Enter</kbd> or <kbd>Space</kbd> on More opens it, and in a horizontal bar <kbd>↓</kbd> / <kbd>↑</kbd>
   too (on the first / last item); a toggle there keeps it open, <kbd>Escape</kbd> closes it and returns to
   More.
+- <kbd>↓</kbd> on a flyout (<kbd>→</kbd> in a vertical bar), <kbd>Shift</kbd>+<kbd>F10</kbd> or the menu key opens its list;
+  <kbd>Enter</kbd> runs its first command. The name of a folding group is a stop of its own.
 - Customize mode: <kbd>Enter</kbd> on a button or a group name opens its options; <kbd>Alt</kbd> + arrows
   move the focused button or group (the sortable keymap, see `@mintplayer/ui-core/sortable`); the picker's
   filter takes <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd>.
 - Customize mode: <kbd>Delete</kbd> or <kbd>Backspace</kbd> removes the focused button, and the focus goes to the
-  next one. On a group's name it removes the group, and asks first when it still has buttons.
+  next one. On a group's name it removes the group, and asks first when it still has buttons. On a flyout's options it
+  takes the flyout apart, which keeps its buttons.
 - Customize mode: these keys show beside the bar while keyboard focus is on a button or a group
   (`messages.instructions`); <kbd>Escape</kbd> hides them until focus comes back. If you replaced that text, add
   Delete to it.
