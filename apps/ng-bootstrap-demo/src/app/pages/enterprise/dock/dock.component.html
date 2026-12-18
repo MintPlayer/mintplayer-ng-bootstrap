@@ -256,6 +256,62 @@
     </ng-container>
   </bs-dock-manager>
 
+  <h2>A layout that replaces another</h2>
+  <p>
+    An app can have a layout per task, and swap it while the dock is on screen. Here the panes to read by have the widths
+    the app chose, and the palettes to draw with take their place without <code>sizes</code>: each is fitted to its own
+    content, whatever stood there before, also in a split inside another.
+  </p>
+  <p>
+    The toolbar holds a priority nav. What does not fit moves into More, and its panel opens over the dock, where neither
+    the toolbar nor the dock cuts it off. Drag the toolbar to the bottom edge: the panel opens upwards.
+  </p>
+  <div class="dock-demo__windows" role="group" aria-label="Task">
+    <button type="button" [color]="Color.secondary" (click)="switchTask()">{{ drawing() ? 'Switch to reading' : 'Switch to drawing' }}</button>
+  </div>
+  @if (lastAction(); as action) {
+    <p class="small" data-testid="last-action">Last action: {{ action }}</p>
+  }
+  <bs-dock-manager [(layout)]="taskLayout" [panes]="taskPanes" aria-label="Task workspace" class="dock-demo__surface dock-demo__task">
+    <ng-container *bsDockManagerPane="let pane; let orientation = orientation">
+      @switch (pane) {
+        @case ('drawing') {
+          <div class="cad-drawing" role="img" aria-label="Drawing canvas"></div>
+        }
+        @case ('draw') {
+          <div class="cad-palette" [class.cad-palette--vertical]="orientation === 'vertical'" role="group" aria-label="Draw tools">
+            @for (tool of drawTools; track tool.name) {
+              <button type="button" class="cad-tool" [attr.aria-label]="tool.name" [title]="tool.name">{{ tool.glyph }}</button>
+            }
+          </div>
+        }
+        @case ('modify') {
+          <div class="cad-palette" [class.cad-palette--vertical]="orientation === 'vertical'" role="group" aria-label="Modify tools">
+            @for (tool of modifyTools; track tool.name) {
+              <button type="button" class="cad-tool" [attr.aria-label]="tool.name" [title]="tool.name">{{ tool.glyph }}</button>
+            }
+          </div>
+        }
+        @case ('properties') {
+          <dl class="cad-properties">
+            @for (property of cadProperties; track property.name) {
+              <dt>{{ property.name }}</dt>
+              <dd>{{ property.value }}</dd>
+            }
+          </dl>
+        }
+        @case ('sheets') { <p class="p-2 mb-0 small">Plan, Section, Detail</p> }
+        @case ('notes') { <p class="p-2 mb-0 small">Check the north wall.</p> }
+        @case ('actions') {
+          <bs-priority-nav label="Actions" [items]="taskActions">
+            <button *bsPriorityNavItemTemplate="let item" type="button" class="btn btn-sm btn-light" (click)="lastAction.set(item.label ?? null)">{{ item.label }}</button>
+          </bs-priority-nav>
+        }
+      }
+    </ng-container>
+  </bs-dock-manager>
+  <bs-code-snippet [code]="snippetTaskHtml" [language]="'html'"></bs-code-snippet>
+
   <h2>Capture &amp; restore layout</h2>
 
   <bs-code-snippet [code]="snippetCaptureTs" [language]="'ts'"></bs-code-snippet>
