@@ -4,6 +4,7 @@
 // the top layer itself, above it. The sources stay as they are. Then http://127.0.0.1:4811/?place=<place>&how=<how>
 // (both listed in harness.ts). Needs the generated fronts and styles:
 // nx run-many -t compile-components codegen -p mintplayer-ui-core.
+import vue from '@vitejs/plugin-vue';
 import { defineConfig, type Plugin } from 'vite';
 
 const RESET = "{ margin: '0', padding: '0', border: '0', overflow: 'visible', background: 'none', color: 'inherit', width: 'auto', height: 'auto' }";
@@ -32,6 +33,6 @@ export default defineConfig({
   root: import.meta.dirname,
   cacheDir: `../../../../node_modules/.vite/spikes-issue-512${process.env['PROMOTE'] ? '-promote' : ''}`,
   server: { port: Number(process.env['PORT'] ?? 4811), host: '127.0.0.1', strictPort: true, fs: { allow: ['../../../..'] } },
-  plugins: [promote],
+  plugins: [promote, vue()],
   resolve: { tsconfigPaths: true },
 });

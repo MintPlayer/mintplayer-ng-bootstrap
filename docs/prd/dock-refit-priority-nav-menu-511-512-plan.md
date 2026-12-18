@@ -2,7 +2,7 @@
 
 PRD: [dock-refit-priority-nav-menu-511-512.md](./dock-refit-priority-nav-menu-511-512.md)
 
-Status: **Decided, 2026-12-18. S1–S4 and S8 are done, nothing is built.** Branch `fix/511-512-dock-refit-priority-nav-menu`, from
+Status: **Decided, 2026-12-18. Every spike but S5 is done.** Branch `fix/511-512-dock-refit-priority-nav-menu`, from
 `master` at `67c9eae59` (after #510). One pull request for everything.
 
 **Every library stays zoneless (PRD R6).** Tests first. The sweep runs once, at the end. Push once.
@@ -14,14 +14,14 @@ Status: **Decided, 2026-12-18. S1–S4 and S8 are done, nothing is built.** Bran
 | S3 | Where the More panel can open: five ways, eight places, three engines | yes |
 | S4 | A long panel, a modal over it, a nav that widens, a nav that moves | yes |
 | S5 | Mercator's layouts against D1–D3, without its workaround (a Spark session; doesn't block) | open |
-| S6 | A nav that the dock moves while its panel is open, in Angular, React and Vue; settles D9 | open |
-| S7 | D7 on the overlays there are, and an overlay that fades out; settles D7 | open |
+| S6 | A nav that the dock moves while its panel is open, in Angular, React and Vue; settles D9 | yes |
+| S7 | D7 on the overlays there are, and an overlay that fades out; settles D7 | yes |
 | S8 | Escaping without JavaScript: More, two navs on a page, the navbar | yes |
-| S9 | The typeahead and the navbar cut off in a clipping box and in the dock, with scripts on; before M5 and M6 | open |
+| S9 | The typeahead and the navbar cut off in a clipping box and in the dock, with scripts on | yes |
 | M1 | #511 specs, red: the splitter, the Lit dock with honest stubs | |
 | M2 | D1 in `splitter.core.ts`; D2 in `fitPending`; D3 in `pushSplitSizes` | |
-| M3 | D7 in `overlay-stack.ts`, with its specs (after S7) | |
-| M4 | D5, D6, D8, D9, D12 in the priority nav: core, template, sheet, specs, the reattach row (after S6) | |
+| M3 | D7 in `overlay-stack.ts`, with its specs | |
+| M4 | D5, D6, D8, D9, D12 in the priority nav: core, template, sheet, specs, the reattach row | |
 | M5 | D10 in the typeahead | |
 | M6 | D11 and D13 in the navbar | |
 | M7 | Demos: a button that replaces a weighted layout, and a priority nav in a dock toolbar (Angular, React, Vue) | |
@@ -50,8 +50,8 @@ the retry budget says, and a later render wakes the dock by itself.
 
 **M3, D7** (`overlay/src/overlay-stack.ts`, `openOverlay`, :95). After the z-index: if `:popover-open` matches anything in
 the document, reset the browser's own popover styles on the host (`margin`, `padding`, `border`, `overflow`, `background`,
-`color`, `width`, `height`), set `popover="manual"` and call `showPopover()`. `close()` removes the attribute and those
-styles. Skip all of it where `showPopover` doesn't exist. Correct the comment at :27, which says the pickers' popups stay
+`color`, `width`, `height`), set `popover="manual"` and call `showPopover()`. `OverlayPresence` takes the host out of the
+top layer, and removes those styles, when its leave ends (S7). Skip all of it where `showPopover` doesn't exist. Correct the comment at :27, which says the pickers' popups stay
 where they are.
 
 **M4** (`priority-nav/src/`):
@@ -72,20 +72,11 @@ where they are.
 between wide and narrow while a dropdown is open. The sheet gets D13's rules under `:not([data-mp-hydrated])`, inside
 `@supports`.
 
-## The spikes that are left
+## The spike that is left
 
 - **S5** needs Mercator, so it runs in a Spark session, with these packages linked or the three changes patched in: sheet →
   board and back, at 992px or wider, without `sizes`. Record each split's reported weights and each pane's size against
   its content. The right column is the interesting one (PRD §2.1).
-- **S6** extends the #512 harness with the #498 fronts (React, Vue), and uses the ng demo for Angular. Open More in a
-  toolbar, then move the toolbar to another tray by keyboard. Does the panel stay, close, or turn up in the wrong place?
-  Compare two signals: the ResizeObserver that `trackBeside` already has, which sees the panel lose its box, and a
-  check after the core's own render.
-- **S7** runs the patched overlay stack (`PROMOTE=1`) under a dropdown and a tooltip in a datatable filter panel and a
-  modal opened from a picker. Read pixels, not `elementFromPoint` (S4). Then close each, and watch whether it drops
-  behind the popover during its fade. If it does, `close()` keeps the popover until the phase is `closed`.
-
-- **S9** puts a typeahead and a navbar in the #512 harness, in its clipping box and in the dock, before and after.
 
 ## Traps
 

@@ -81,7 +81,7 @@ Paths are under `libs/mintplayer-ui-core/`.
 
 ### 2.3 The typeahead and the navbar (added with Q2)
 
-From reading the code; S9 reproduces it before anything changes.
+S9 reproduced both: in a box that clips and in the dock, 0% of the list and 14% of the dropdown can be pressed.
 
 - The typeahead's list is `position: absolute` under its input (`typeahead/src/styles/typeahead.scoped.scss:27`), with a
   cap of 20rem. The core flips it over the input (`trackOpenSide`). Without JavaScript there is no list.
@@ -134,17 +134,16 @@ From reading the code; S9 reproduces it before anything changes.
   set a lower `max-height`.
 - **D7. An overlay opened over a popover joins the top layer.** When `openOverlay` runs while the document has an open
   popover, it makes the body host a manual popover itself and shows it, so it lies above by open order, which is the
-  stack's own contract. `close()` undoes it. Without an open popover nothing changes. This is shared code, so it also
-  puts a dropdown, a tooltip or a modal opened from a picker's popup or a datatable's filter panel on top. Those are
-  behind it today by the same rule (inferred, S7 checks it).
+  stack's own contract. Without an open popover nothing changes. The host leaves the top layer when the overlay has faded
+  out, not when the fade begins, or the panel would jump in front of it (S7). This is shared code, so it also puts a
+  dropdown, a tooltip or a modal opened over a picker's popup or a datatable's filter panel on top. Today those can't be
+  reached at all (S7: 0%).
 - **D8. The panel closes when nothing is left in it.** If the focus was in it, the focus goes to the same item in the
   strip, not to the More button, which is gone.
 - **D9. The open state and the popover never disagree.**
   - When the core detaches, it closes: the disposer clears `open`, as #498 L3 asks.
-  - The browser closes a popover whose element moves in the document. When that happens without a detach, the core shows
-    it again if it is still open.
-
-  S6 settles how the core notices that, without a frame budget.
+  - The browser closes a popover whose element moves in the document, without an event. The panel's ResizeObserver sees it
+    (S6), and the core closes too. In Lit a move detaches the core, which closes it as well, so every front does the same.
 - **D10. The typeahead's list is a `popover="manual"` once hydrated,** as wide as its input and placed like D5, with its cap
   of 20rem or the room, whichever is less. The input keeps the focus and every ARIA attribute.
 - **D11. The navbar's top-level dropdown is one too, on a wide screen,** shown and placed by the code that does it for the
@@ -188,12 +187,12 @@ From reading the code; S9 reproduces it before anything changes.
 | S3 | Where can the More panel open without being cut off? | done: `spikes/issue-512/S3-where-the-panel-goes.md` |
 | S4 | What else does the top layer change? | done: `spikes/issue-512/S4-edges-of-the-top-layer.md` |
 | S5 | Do D1–D3 fit Mercator's own layouts, with its `sizes` workaround taken out? | open, in a Spark session |
-| S6 | Does the panel survive a move of the nav in the dock, in Angular, React and Vue, where the core isn't re-attached? What tells the core? | open |
-| S7 | D7 on the overlays there are: a dropdown and a tooltip in a datatable filter panel, a modal from a picker. And an overlay that fades out: does it drop behind the panel while it fades? | open |
+| S6 | Does the panel survive a move of the nav in the dock, in Angular, React and Vue, where the core isn't re-attached? What tells the core? | done: it leaves the top layer, and the ResizeObserver tells: `spikes/issue-512/S6-S7-S9-around-the-popover.md` |
+| S7 | D7 on the overlays there are: a dropdown and a tooltip in a datatable filter panel, a modal from a picker. And an overlay that fades out: does it drop behind the panel while it fades? | done: D7 works, and it does drop, so the host stays until the fade is over; same note |
 | S8 | Can a panel escape a clipping parent without JavaScript, and what would the navbar lose? | done: `spikes/issue-512/S8-without-javascript.md` |
-| S9 | Are the typeahead's list and the navbar's dropdown cut off in a clipping parent and in the dock? | open |
+| S9 | Are the typeahead's list and the navbar's dropdown cut off in a clipping parent and in the dock? | done: yes, 0% and 14% reachable; same note |
 
-S5 doesn't block the work. S7 settles D7 and S6 settles D9, so they come before M3 and M4. S9 comes before M5 and M6.
+S5 doesn't block the work.
 
 ## 6. Out of scope
 
