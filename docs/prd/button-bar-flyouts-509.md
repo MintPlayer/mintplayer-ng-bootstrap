@@ -1,6 +1,7 @@
 # PRD — Button bar: flyouts, and groups that fold under their names (#509)
 
-Issue: [#509](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/509) · Builds on
+Issue: [#509](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/509) · Plan:
+[button-bar-flyouts-509-plan.md](./button-bar-flyouts-509-plan.md) · Builds on
 [customizable-tool-uis-483.md](./customizable-tool-uis-483.md) (the button bar and the sortable engine) and
 [dock-tabs-button-bar-485.md](./dock-tabs-button-bar-485.md) · Status: **Implemented, 2026-12-18** (branch
 `feat/button-bar-flyouts`). Not checked yet: a real phone and a screen reader (§6).
@@ -52,7 +53,8 @@ Code that reads such a `list` as a group has to narrow it first.
 
 ## 4. What the review of the first version found
 
-The first version came from Mercator's session and had never run. Its specs, and a look in Chromium, gave six faults.
+The first version came from Mercator's session and had never run. Reading it, running its specs and a look in Chromium
+gave seven faults.
 
 ### 4.1 A flyout could not leave its group by keyboard
 
@@ -74,6 +76,8 @@ order. The plan was to leave the engine alone; the owner allowed this change (20
 - A hold whose click never came swallowed the next Enter or screen-reader press (D4).
 - The mouse events after a hold took the focus out of the open list (D4).
 - A toggle chosen from a flyout's list left the list open (D14).
+- A second right click, or a press, left the list open once the bar had redrawn the button: it compared elements. It
+  compares places now.
 - In a vertical bar, a flyout's box was sorted as a column but laid out as a row. It is a column now.
 
 ## 5. Alternatives rejected
@@ -89,8 +93,11 @@ order. The plan was to leave the engine alone; the owner allowed this change (20
 ## 6. Checks
 
 - Specs: the reducer, the ARIA contract, the core (press, right click, hold, arrow, folding, customize mode) and the
-  engine's carried list. The same browser tests run in the three demos, on the bar named "Tools".
-- Looked at in Chromium, in the Vue demo: light and dark, RTL, a vertical bar, icons with text, customize mode in each.
+  engine's carried list.
+- Browser tests: the same six in each of the three demos, on the bar named "Tools". They were not run locally before the
+  pull request.
+- Looked at in Chromium, in the Vue demo: dark, light, RTL and a vertical bar, with customize mode in each, and icons with
+  text in use mode.
 - By touch, with Chromium's touch input at 390 px: a hold opens one list and selects no text, its lift runs nothing and
   leaves the focus in the list, a tap runs the default, and a scroll that starts on a flyout scrolls.
 - **Still open:** a hold on a real iPhone and Android phone, where the browser's own callout and `contextmenu` come into
