@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>#511 probe</title>
+    <style>
+      body { margin: 0; }
+      #app { width: 1000px; height: 600px; }
+      #app > * { width: 100%; height: 100%; }
+      .probe-row { display: flex; gap: 4px; height: 44px; }
+      .probe-row > span { flex: 0 0 40px; background: #ccc; }
+      [data-pane='wrap'] > .probe-row, [data-pane='wrap'] .probe-row { flex-wrap: wrap; height: auto; }
+      [data-pane='wrap'] .probe-row > span { height: 44px; }
+    </style>
+  </head>
+  <body>
+    <main id="app"></main>
+    <script type="module" src="/harness.ts"></script>
+  </body>
+</html>
