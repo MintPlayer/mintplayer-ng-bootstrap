@@ -47,6 +47,19 @@ With `anchor-scope` on the nav each opens at its own, also right to left.
 
 The submenu unfolds inline in every row, and `:focus-within` opens the closed menu.
 
+**4. A long panel,** measured while building D12 (`probe-noscript-long.mjs`: 3 and 30 items, the nav at the top, the middle
+and the bottom, and right to left inside a left-to-right page):
+
+| | 3 items | 30 items |
+|---|---|---|
+| the CSS of the first round | right, but on the wrong side of a right-to-left nav | **runs off the screen**, in every engine |
+| a `position-area` with capped fallbacks | right, except right to left in Firefox | the same; it scrolls, below or above, whichever has the room |
+| **built**: anchored by its edges, an area only in the capped fallback | right everywhere | right everywhere, except right to left in Firefox |
+
+- Firefox puts any `position-area` of a right-to-left box in a left-to-right page a whole panel off the screen. A page that is
+  right to left as a whole is fine. So the gap is a panel longer than the screen's room, in Firefox, without JavaScript, in a
+  nav whose direction differs from the page's.
+
 ## What it means
 
 - **More becomes a real button with `popovertarget`**, and its checkbox goes. Without anchor positioning it falls back to the

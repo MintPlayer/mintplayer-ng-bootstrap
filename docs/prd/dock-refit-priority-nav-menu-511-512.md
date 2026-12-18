@@ -150,7 +150,8 @@ S9 reproduced both: in a box that clips and in the dock, 0% of the list and 14% 
   submenus. The `<details>` stays the carrier of the open state. On a narrow screen it stays inline, so the attribute goes
   when the bar collapses.
 - **D12. Without JavaScript, More is a `<button popovertarget>` and its panel a `popover`,** anchored to the nav by a name
-  with an `anchor-scope` (S8). The hidden checkbox and its label go.
+  with an `anchor-scope` (S8). The hidden checkbox and its label go. A panel longer than the room on both sides gets a side
+  with at least a third of the screen, and scrolls (S8, part 4).
   - Without anchor positioning the panel keeps the browser's own place, the middle of the screen.
   - Without popovers at all, the panel is always visible under the nav (`@supports not selector(:popover-open)`), so its
     items can still be reached.

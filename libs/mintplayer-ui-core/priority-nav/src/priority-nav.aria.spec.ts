@@ -28,12 +28,15 @@ describe('priority nav ARIA', () => {
   it('makes More a disclosure button that controls the overflow, never a menu', () => {
     const closed = view({ overflowing: ['blog'] });
     expect(closed.more).toMatchObject({ type: 'button', 'aria-expanded': 'false', 'aria-controls': 'pn-overflow' });
-    expect(closed.more?.['aria-haspopup']).toBeUndefined();
+    expect(closed.more['aria-haspopup']).toBeUndefined();
     expect(closed.overflow['id']).toBe('pn-overflow');
     expect(closed.overflow['role']).toBeUndefined();
     const open = view({ overflowing: ['blog'], open: true });
-    expect(open.more?.['aria-expanded']).toBe('true');
+    expect(open.more['aria-expanded']).toBe('true');
     expect(open.overflow['class']).toContain('priority-nav-overflow-open');
+    // Hydrated, the core opens it (#512): the button names no target, or the browser would toggle it too.
+    expect(open.more['popovertarget']).toBeNull();
+    expect(open.overflow['popover']).toBe('manual');
   });
 
   it('hides an overflowing item inline and shows only overflowing items in the panel', () => {
@@ -51,17 +54,17 @@ describe('priority nav ARIA', () => {
   });
 
   it('idles the More toggle while nothing overflows, unless asked to keep it', () => {
-    expect(view().moreSlot?.['class']).toContain('priority-nav-more-slot-idle');
-    expect(view({ overflowing: ['blog'] }).moreSlot?.['class']).not.toContain('idle');
-    expect(view({}, true, { hideEmptyMore: false }).moreSlot?.['class']).not.toContain('idle');
+    expect(view().moreSlot['class']).toContain('priority-nav-more-slot-idle');
+    expect(view({ overflowing: ['blog'] }).moreSlot['class']).not.toContain('idle');
+    expect(view({}, true, { hideEmptyMore: false }).moreSlot['class']).not.toContain('idle');
   });
 
-  it('renders a labelled checkbox disclosure without JS (tier 1), and no button', () => {
+  it('renders More as a native popover button without JS (tier 1): the browser keeps its state (#512)', () => {
     const v = view({ overflowing: ['blog'], open: true }, false);
     expect(v.root['class']).toContain('noscript');
-    expect(v.checkbox).toMatchObject({ type: 'checkbox', id: 'pn-more', 'aria-controls': 'pn-overflow' });
-    expect(v.noscriptToggle).toMatchObject({ for: 'pn-more' });
-    expect(v.more).toBeNull();
+    expect(v.more).toMatchObject({ type: 'button', popovertarget: 'pn-overflow', 'aria-controls': 'pn-overflow', 'aria-expanded': null });
+    expect(v.overflow['popover']).toBe('auto');
+    expect(v.moreSlot['class']).not.toContain('idle');
     expect(v.measure).toBeNull();
     // Before hydration nothing is measured: every item stays inline, the breakpoints decide.
     expect(v.rows.every((row) => !String(row.inline['class']).includes('priority-nav-hidden'))).toBe(true);

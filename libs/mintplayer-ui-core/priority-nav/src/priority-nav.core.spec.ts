@@ -69,10 +69,9 @@ describe('connectPriorityNav', () => {
     const h = hostCore(priorityNavCore, inputs(), { hydrated: false, label: 'Main' });
     const { view } = h.props();
     expect(view.root).toMatchObject({ class: 'priority-nav noscript', 'aria-label': 'Main' });
-    expect(view.checkbox).toMatchObject({ type: 'checkbox', 'aria-controls': 'mp-test-overflow' });
-    expect(view.noscriptToggle).toMatchObject({ for: 'mp-test-more' });
+    expect(view.more).toMatchObject({ type: 'button', popovertarget: 'mp-test-overflow' });
+    expect(view.overflow).toMatchObject({ id: 'mp-test-overflow', popover: 'auto' });
     expect(view.measure).toBeNull();
-    expect(view.more).toBeNull();
     expect(view.css).toBeNull();
     expect(view.rows[1].inline['class']).toBe('priority-nav-item priority-nav-item-hide-below-md');
   });

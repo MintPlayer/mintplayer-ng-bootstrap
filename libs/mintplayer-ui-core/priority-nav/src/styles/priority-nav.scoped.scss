@@ -98,6 +98,8 @@
   line-height: 1;
 }
 
+// The More panel. It opens as a popover (#512), in the top layer, where no container of the nav cuts it off: the rules
+// for `:popover-open` below. These are its look, and the place where a browser without popovers opens it.
 .priority-nav-overflow {
   display: none;
   position: absolute;
@@ -107,6 +109,8 @@
   min-width: 10rem;
   padding: 0.5rem 0;
   margin: 0.125rem 0 0;
+  // The nav's, not the browser's for a popover.
+  color: inherit;
   background-color: var(--bs-body-bg, #fff);
   border: var(--bs-border-width, 1px) solid var(--bs-border-color, rgba(0, 0, 0, 0.175));
   border-radius: var(--bs-border-radius, 0.375rem);
@@ -126,6 +130,25 @@
 .priority-nav-overflow-align-start {
   left: 0;
   right: auto;
+}
+
+// Beside the nav, as high as the room there: the core writes the place and the room (`showBeside`). A browser without
+// popovers drops this rule and the next.
+.priority-nav-overflow:popover-open {
+  display: block;
+  position: fixed;
+  inset: auto;
+  left: var(--mp-anchored-left, auto);
+  top: var(--mp-anchored-top, auto);
+  max-width: calc(100vw - 1rem);
+  max-height: var(--mp-anchored-room, calc(100vh - 1rem));
+  margin: 0;
+  overflow-y: auto;
+}
+
+// The popover is the panel's state: one that isn't open shows nothing, whatever the render in between says.
+.priority-nav-overflow-open:not(:popover-open) {
+  display: none;
 }
 
 // ---------- No JS (before hydration) ----------
@@ -150,30 +173,66 @@ $breakpoints: (sm: 575.98px, md: 767.98px, lg: 991.98px, xl: 1199.98px, xxl: 139
     }
   }
 
-  // The clipped disclosure checkbox: focusable, never display:none.
-  > .priority-nav-more-checkbox {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
+  // The browser opens the panel (`popovertarget`). Without the anchors below it stands where a browser puts a popover: in
+  // the middle of the screen, all of it in reach.
+  .priority-nav-overflow:popover-open {
+    inset: 0;
+    margin: auto;
   }
 
-  // Focus lives on the clipped checkbox; its ring is painted on the visible toggle.
-  > .priority-nav-more-checkbox:focus-visible ~ .priority-nav-strip .priority-nav-more-toggle-noscript {
-    outline: 2px solid var(--bs-primary, #0d6efd);
-    outline-offset: 2px;
-  }
-
-  > .priority-nav-more-checkbox:checked ~ .priority-nav-overflow {
-    display: block;
+  // No popovers either: nothing could open the panel, so its items stand under the strip.
+  @supports not selector(:popover-open) {
+    .priority-nav-more-slot {
+      display: none;
+    }
+    .priority-nav-overflow {
+      display: block;
+      position: static;
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      box-shadow: none;
+    }
   }
 }
 
-.priority-nav-more-toggle-noscript {
-  user-select: none;
+// Anchored to its own nav (the scope: a page has more than one), under its end edge, or over it. A panel higher than
+// both sides gets a side with a third of the screen or more, and scrolls. The edges are physical, and only the long
+// panel uses an area: Firefox puts an area of a right-to-left nav in a left-to-right page off the screen.
+@supports (anchor-scope: --mp-priority-nav) and (position-try-fallbacks: flip-block) {
+  .priority-nav.noscript {
+    anchor-name: --mp-priority-nav;
+    anchor-scope: --mp-priority-nav;
+
+    .priority-nav-overflow:popover-open {
+      position-anchor: --mp-priority-nav;
+      inset: auto;
+      top: anchor(bottom);
+      right: anchor(right);
+      max-height: none;
+      margin: 0;
+      position-try-fallbacks: flip-block, --mp-priority-nav-long, --mp-priority-nav-long flip-block;
+
+      &:dir(rtl) {
+        right: auto;
+        left: anchor(left);
+        position-try-fallbacks: flip-block, --mp-priority-nav-long-rtl, --mp-priority-nav-long-rtl flip-block;
+      }
+    }
+  }
+}
+
+@position-try --mp-priority-nav-long {
+  inset: auto;
+  position-area: bottom span-left;
+  min-height: 33vh;
+  max-height: calc(100% - 0.5rem);
+}
+
+@position-try --mp-priority-nav-long-rtl {
+  inset: auto;
+  position-area: bottom span-right;
+  min-height: 33vh;
+  max-height: calc(100% - 0.5rem);
 }

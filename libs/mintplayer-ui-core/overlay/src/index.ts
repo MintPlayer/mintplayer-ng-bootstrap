@@ -13,3 +13,5 @@ export { DROPDOWN_POSITIONS, placePopover, trackPopovers } from './popover';
 export type { PopoverPlacementOptions } from './popover';
 export { ANCHOR_SIDES, anchorSide, besidePlacement, placeAtPoint, placeBeside, trackBeside } from './anchored';
 export type { AnchorAlign, AnchorSide } from './anchored';
+export { isPopoverOpen, roomBeside, showBeside } from './beside-popover';
+export type { BesidePopover, BesidePopoverOptions } from './beside-popover';
