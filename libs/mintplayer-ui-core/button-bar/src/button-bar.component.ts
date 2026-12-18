@@ -13,7 +13,8 @@ export default {
       core: 'buttonBarCore',
       doc: [
         'A toolbar drawn from data. Buttons that do not fit move into a "More" menu, least important first; in',
-        'customize mode the user adds commands from your catalog, removes, moves and regroups them. The bar applies',
+        'customize mode the user adds commands from your catalog, removes, moves and regroups them. A flyout holds',
+        'several commands behind one button, and the groups of a `stack` bar can fold under their names. The bar applies',
         'nothing itself: it reports every change (`customizeChange`) for `applyButtonBarChange`. Name it with `aria-label`.',
       ].join('\n'),
       inputs: {
@@ -35,6 +36,7 @@ export default {
       },
       outputs: {
         buttonClick: { type: 'ButtonBarClick', doc: 'A press on an enabled command: `{ command, button, group }`.' },
+        groupFold: { type: 'ButtonBarFold', doc: "A press on the name of a group that folds: `{ group, folded }`. Set the group's `folded` to it." },
         customizeChange: { type: 'ButtonBarChange', doc: 'A change made in customize mode. Apply it to every connected bar with `applyButtonBarChange`.' },
       },
     },

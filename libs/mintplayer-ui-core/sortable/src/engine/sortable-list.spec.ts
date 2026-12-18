@@ -139,6 +139,20 @@ describe('SortableList: Alt chords', () => {
     expect(document.activeElement).toBe(button(fresh, 0));
   });
 
+  it('gives focus to the moved item, not to one in the list it carries along (#509)', async () => {
+    const source = mount(['a', 'b'], { connect: () => 'k' });
+    const carried = mount(['x', 'y'], { connect: () => 'k', disabled: () => true }, source.container.children[0] as HTMLElement);
+    const target = mount(['c'], { connect: () => 'k' });
+    press(button(source, 0), 'PageDown', { altKey: true });
+    expect(target.moves.map((m) => m.item)).toEqual(['a']);
+    [carried, source, target].map((f) => (f.list.destroy(), f.container.remove()));
+    mount(['b'], { connect: () => 'k' });
+    const fresh = mount(['a', 'c'], { connect: () => 'k' });
+    mount(['x', 'y'], { connect: () => 'k' }, fresh.container.children[0] as HTMLElement);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(document.activeElement).toBe(button(fresh, 0));
+  });
+
   it('skips a connected list that is not displayed, such as one in a background tab', () => {
     const first = mount(['a', 'b'], { connect: () => 'k' });
     const tab = document.body.appendChild(document.createElement('div'));

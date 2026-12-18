@@ -287,7 +287,8 @@ export class SortableList<T = unknown, L = unknown> {
     const key = target.list.connect;
     const peers = () => connectedSortableLists(key).filter((list) => list.container.isConnected && list.displayed);
     const then = peers();
-    const rank = then.indexOf(target.list);
+    // A list inside the item goes along with it, to after the start of the target list: it never counts (#509).
+    const rank = then.filter((list) => !session.element.contains(list.container)).indexOf(target.list);
     const landed = () => {
       if (target.list.container.isConnected) return target.list;
       const now = peers();

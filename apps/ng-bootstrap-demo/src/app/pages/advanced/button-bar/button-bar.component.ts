@@ -3,9 +3,11 @@ import {
   applyButtonBarChange,
   BsButtonBarComponent,
   BsButtonBarIconTemplateDirective,
+  type ButtonBarButton,
   type ButtonBarChange,
   type ButtonBarClick,
   type ButtonBarCommand,
+  type ButtonBarFold,
   type ButtonBarGroup,
   type ButtonBarMode,
 } from '@mintplayer/ng-bootstrap/button-bar';
@@ -88,6 +90,16 @@ const STACKED_WINDOW: ButtonBarGroup[] = [
   { label: 'View', buttons: VIEW.map((tool) => ({ command: tool.id })) },
 ];
 
+/** A tool window with fewer buttons (flyouts) and groups that fold under their names. */
+const flyout = (...commands: string[]): ButtonBarButton => ({ command: commands[0], flyout: commands.map((command) => ({ command })) });
+const FLYOUTS: ButtonBarGroup[] = [
+  { label: 'Draw', buttons: [flyout('line', 'polyline', 'spline'), { command: 'rectangle' }, flyout('circle', 'arc'), { command: 'text' }], folded: false },
+  { label: 'Modify', buttons: [flyout('move', 'rotate', 'mirror', 'scale'), flyout('trim', 'extend', 'break'), { command: 'erase' }], folded: false },
+  { label: 'View', buttons: [{ command: 'zoom-fit' }, { command: 'pan' }], folded: true },
+];
+/** The bar only says what a press on a name asks for. */
+const foldGroup = (groups: readonly ButtonBarGroup[], { group, folded }: ButtonBarFold) => groups.map((g) => (g === group ? { ...g, folded } : g));
+
 /** Three bars in the panes of a dock (#485): two are tabs of one window. */
 const DOCKED_BARS: Readonly<Record<string, readonly ButtonBarGroup[]>> = {
   draw: [{ label: 'Shapes', buttons: [{ command: 'line' }, { command: 'rectangle' }, { command: 'circle' }] }],
@@ -150,12 +162,23 @@ export class ButtonBarComponent {
   protected readonly stackedWindow = STACKED_WINDOW;
   readonly lastCommand = signal<string | null>(null);
 
+  readonly flyouts = signal<readonly ButtonBarGroup[]>(FLYOUTS);
+  readonly flyoutsChanged = computed(() => this.flyouts() !== FLYOUTS);
+  readonly flyoutsMode = signal<ButtonBarMode>('use');
+
   protected readonly dockedPanes = DOCKED_PANES;
   readonly dockedLayout = signal<DockLayoutInput>(DOCKED_LAYOUT);
   readonly dockedBars = signal(DOCKED_BARS);
   readonly dockedCommands = computed(() => dockedCatalog(this.dockedBars()));
   readonly dockedChanged = computed(() => this.dockedBars() !== DOCKED_BARS);
   readonly dockedMode = signal<ButtonBarMode>('use');
+
+  fold(fold: ButtonBarFold): void {
+    this.flyouts.update((groups) => foldGroup(groups, fold));
+  }
+  customizeFlyouts(change: ButtonBarChange): void {
+    this.flyouts.update((groups) => (change.type === 'reset' ? FLYOUTS : applyButtonBarChange(groups, change)));
+  }
 
   customizeDocked(change: ButtonBarChange): void {
     this.dockedBars.update((bars) => changeDocked(bars, change));

@@ -1,4 +1,4 @@
-import type { ButtonBarButton, ButtonBarChange, ButtonBarGroup } from './types';
+import type { ButtonBarButton, ButtonBarChange, ButtonBarGroup, ButtonBarList } from './types';
 
 const insert = <T>(items: readonly T[], index: number, item: T): T[] => {
   const at = Math.max(0, Math.min(items.length, index));
@@ -15,6 +15,9 @@ const without = <T>(items: readonly T[], index: number, item: T): readonly T[] =
  * identity, and groups this change does not touch come back as the same array. A move between two
  * bars names both bars' groups: apply it to each, and each takes its half.
  *
+ * A flyout whose buttons changed is a new object too, with the command of its first one. An empty flyout
+ * stays, like an empty group, until the user takes it away.
+ *
  * `reset` returns the groups unchanged: the bar does not know your preset. Handle it yourself.
  * `create` builds the group `group-add` asks for, when your groups carry more than a label (an id).
  */
@@ -23,16 +26,23 @@ export function applyButtonBarChange<G extends ButtonBarGroup = ButtonBarGroup>(
   change: ButtonBarChange,
   create: (label: string) => G = (label) => ({ label, buttons: [] }) as ButtonBarGroup as G,
 ): readonly G[] {
-  const mapButtons = (edit: (group: G) => readonly ButtonBarButton[]): readonly G[] => {
-    let changed = false;
-    const next = groups.map((group) => {
-      const buttons = edit(group);
-      if (buttons === group.buttons) return group;
-      changed = true;
-      return { ...group, buttons };
-    });
-    return changed ? next : groups;
+  const map = <T>(items: readonly T[], each: (item: T) => T): readonly T[] => {
+    const next = items.map(each);
+    return next.some((item, i) => item !== items[i]) ? next : items;
   };
+  /** `edit` gets every list: each group, and then the flyouts in it, as they were. */
+  const mapButtons = (edit: (list: ButtonBarList, buttons: readonly ButtonBarButton[]) => readonly ButtonBarButton[]): readonly G[] =>
+    map(groups, (group) => {
+      const buttons = map(edit(group, group.buttons), (button) => {
+        if (!button.flyout) return button;
+        const flyout = edit(button, button.flyout);
+        return flyout === button.flyout ? button : { ...button, command: flyout[0]?.command ?? button.command, flyout };
+      });
+      return buttons === group.buttons ? group : { ...group, buttons };
+    });
+  /** `item`, at `index`, replaced by others. */
+  const replace = (items: readonly ButtonBarButton[], index: number, item: ButtonBarButton, by: readonly ButtonBarButton[]): readonly ButtonBarButton[] =>
+    items[index] === item ? [...items.slice(0, index), ...by, ...items.slice(index + 1)] : items;
   switch (change.type) {
     case 'move':
       if (change.kind === 'group') {
@@ -41,14 +51,23 @@ export function applyButtonBarChange<G extends ButtonBarGroup = ButtonBarGroup>(
         if (change.to.list !== groups) return removed;
         return insert(removed, change.to.index, item);
       }
-      return mapButtons((group) => {
-        const removed = group === change.from.list ? without(group.buttons, change.from.index, change.item) : group.buttons;
-        return group === change.to.list ? insert(removed, change.to.index, change.item) : removed;
+      return mapButtons((list, buttons) => {
+        const removed = list === change.from.list ? without(buttons, change.from.index, change.item) : buttons;
+        return list === change.to.list ? insert(removed, change.to.index, change.item) : removed;
       });
     case 'button-add':
-      return mapButtons((group) => (group === change.to.list ? insert(group.buttons, change.to.index, { command: change.command }) : group.buttons));
+      return mapButtons((list, buttons) => (list === change.to.list ? insert(buttons, change.to.index, { command: change.command }) : buttons));
     case 'button-remove':
-      return mapButtons((group) => (group === change.from.list ? without(group.buttons, change.from.index, change.item) : group.buttons));
+      return mapButtons((list, buttons) => (list === change.from.list ? without(buttons, change.from.index, change.item) : buttons));
+    case 'flyout-add': {
+      const { item, from } = change;
+      const flyout: ButtonBarButton = { command: item.command, priority: item.priority ?? null, flyout: [item] };
+      return mapButtons((list, buttons) => (list === from.list && !item.flyout ? replace(buttons, from.index, item, [flyout]) : buttons));
+    }
+    case 'flyout-remove': {
+      const { item, from } = change;
+      return mapButtons((list, buttons) => (list === from.list && item.flyout ? replace(buttons, from.index, item, item.flyout) : buttons));
+    }
     case 'group-add':
       return change.to.list === groups ? insert(groups, change.to.index, create(change.label)) : groups;
     case 'group-rename':

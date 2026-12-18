@@ -61,6 +61,80 @@ describe('button bar ARIA: use mode', () => {
     expect(open.entries.find((entry) => entry.text === 'Bold')?.root).toMatchObject({ role: 'menuitemcheckbox', 'aria-checked': 'true' });
   });
 
+  describe('flyouts', () => {
+    const flyout = (...commands: string[]) => [{ label: 'File', buttons: [{ command: commands[0], flyout: commands.map((command) => ({ command })) }] }];
+
+    it('is a menu button named after its default, whose tooltip says how the list opens', () => {
+      const [button] = view({}, { groups: flyout('save', 'print') }).groups[0].buttons;
+      expect(button.root).toMatchObject({ 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': null, 'aria-pressed': null, title: 'Right-click for more' });
+      expect(button.label).toBe('Save');
+      expect(view({}, { groups: flyout('save', 'print'), display: 'icon' }).groups[0].buttons[0].root).toMatchObject({ 'aria-label': 'Save', title: 'Save\nRight-click for more' });
+    });
+
+    it('follows its list, a named menu with toggles as checkbox items', () => {
+      const open = view({ phase: 'shown', kept: true, menu: { kind: 'flyout', group: 0, button: 0 } }, { groups: flyout('save', 'bold', 'print') });
+      const { root } = open.groups[0].buttons[0];
+      expect(root).toMatchObject({ 'aria-expanded': 'true', 'aria-controls': open.menu?.['id'] });
+      expect(open.menu).toMatchObject({ role: 'menu', 'aria-label': 'Save and more' });
+      expect(open.entries.map((entry) => [entry.text, entry.root['role'], entry.root['aria-checked'], entry.root['aria-disabled']])).toEqual([
+        ['Save', 'menuitem', null, null],
+        ['Bold', 'menuitemcheckbox', 'true', null],
+        ['Print', 'menuitem', null, 'true'],
+      ]);
+    });
+
+    it('is pressed with its default, and mixed while another of its commands is', () => {
+      expect(view({}, { groups: flyout('bold', 'save') }).groups[0].buttons[0].root['aria-pressed']).toBe('true');
+      const other = view({}, { groups: flyout('save', 'bold') }).groups[0].buttons[0].root;
+      expect(other['aria-pressed']).toBe('mixed');
+      expect(other['class']).toContain('active');
+    });
+
+    it('is an ordinary button with one command, and not there with none', () => {
+      const [one] = view({}, { groups: flyout('save') }).groups[0].buttons;
+      expect(one.root).toMatchObject({ 'aria-haspopup': null, 'aria-expanded': null });
+      expect(view({}, { groups: [{ label: 'File', buttons: [{ command: 'save', flyout: [] }] }] }).groups).toEqual([]);
+    });
+
+    it('is a named group with its own options and "Add a command" while customizing', () => {
+      const box = view({ mode: 'customize' }, { groups: flyout('save', 'print') }).groups[0].buttons[0].flyout;
+      expect(box?.root).toMatchObject({ role: 'group', 'aria-label': 'Save and more' });
+      expect(box?.options).toMatchObject({ 'aria-label': 'Save and more', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
+      expect(box?.add).toMatchObject({ 'aria-label': 'Add a command to Save and more', 'aria-haspopup': 'dialog' });
+      expect(box?.buttons.map((button) => button.root['aria-haspopup'])).toEqual(['menu', 'menu']);
+      // Sorted along the bar, so laid out along it.
+      expect(box?.box).toMatchObject({ 'data-orientation': 'wrap', class: 'btn-group button-bar-buttons' });
+      const vertical = view({ mode: 'customize' }, { groups: flyout('save', 'print'), orientation: 'vertical' }).groups[0].buttons[0].flyout;
+      expect(vertical?.box).toMatchObject({ 'data-orientation': 'vertical', class: 'btn-group-vertical button-bar-buttons' });
+      // An empty one shows too: it is the only place to fill it or take it away.
+      expect(view({ mode: 'customize' }, { groups: [{ label: 'File', buttons: [{ command: 'save', flyout: [] }] }] }).groups[0].buttons[0].flyout?.buttons).toEqual([]);
+    });
+  });
+
+  describe('folding groups', () => {
+    const folding = (folded: boolean, inputs: Partial<ButtonBarInputs> = {}) => view({}, { stack: true, groups: [{ label: 'File', buttons: [{ command: 'save' }], folded }], ...inputs }).groups[0];
+
+    it('is a button that names the group and says whether it is open', () => {
+      const open = folding(false);
+      expect(open.headerButton).toMatchObject({ 'aria-expanded': 'true', 'aria-controls': open.box['id'] });
+      expect(open.box['hidden']).toBe(false);
+      const closed = folding(true);
+      expect(closed.headerButton).toMatchObject({ 'aria-expanded': 'false', 'aria-controls': closed.box['id'], tabindex: '0' });
+      expect(closed.box['hidden']).toBe(true);
+      expect(closed.buttons).toEqual([]);
+    });
+
+    it('folds in a stacked bar only, and never while customizing', () => {
+      for (const group of [folding(true, { stack: false }), folding(true, { orientation: 'vertical' })]) {
+        expect(group.headerButton).toBeNull();
+        expect(group.buttons).toHaveLength(1);
+      }
+      const customizing = view({ mode: 'customize' }, { stack: true, groups: [{ label: 'File', buttons: [{ command: 'save' }], folded: true }] }).groups[0];
+      expect(customizing.headerButton?.['aria-haspopup']).toBe('menu');
+      expect(customizing.buttons).toHaveLength(1);
+    });
+  });
+
   it('keeps the measure copy inert and out of the accessibility tree', () => {
     expect(view().measure).toMatchObject({ 'aria-hidden': 'true', inert: true });
   });
