@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBodyHost } from './body-host';
+import { stubPopovers } from './testing/popovers';
 import { OVERLAY_Z_BASE, OVERLAY_Z_STEP, openOverlay, resetOverlayStackForTesting } from './overlay-stack';
 
 const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -98,5 +99,67 @@ describe('overlay-stack (#458 §4.4)', () => {
     modal.close();
     modal.close();
     expect(app.hasAttribute('inert')).toBe(false);
+  });
+});
+
+describe('an overlay opened over a popover (#512)', () => {
+  let open: () => Element[];
+  beforeEach(() => {
+    document.body.innerHTML = '<main id="app"><button id="trigger">open</button><div id="panel" popover="manual"></div></main>';
+    open = stubPopovers();
+  });
+  afterEach(() => resetOverlayStackForTesting());
+  const panel = () => document.getElementById('panel') as HTMLElement;
+
+  it('joins the top layer above it, as a plain layer that covers nothing', () => {
+    panel().showPopover();
+    const el = host('a');
+    const menu = openOverlay(el);
+    expect(el.getAttribute('popover')).toBe('manual');
+    expect(open()).toEqual([panel(), el]);
+    // The browser stretches and paints a popover; the host must stay the empty box it is without one.
+    expect(['right', 'bottom', 'width', 'height'].map((name) => el.style.getPropertyValue(name))).toEqual(['auto', 'auto', 'auto', 'auto']);
+    expect(el.style.padding).toBe('0px');
+    expect(el.style.position).toBe('absolute');
+    menu.close();
+    expect(el.hasAttribute('popover')).toBe(false);
+    // (jsdom leaves the longhands of a removed `margin` behind.)
+    expect(['position', 'z-index', 'right', 'width', 'color'].map((name) => el.style.getPropertyValue(name))).toEqual(['', '', '', '', '']);
+    expect(open()).toEqual([panel()]);
+  });
+
+  it('stays where it was without an open popover', () => {
+    const el = host('a');
+    const menu = openOverlay(el);
+    expect(el.hasAttribute('popover')).toBe(false);
+    expect(open()).toEqual([]);
+    menu.close();
+  });
+
+  it('works in a browser without popovers', () => {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover;
+    const el = host('a');
+    const menu = openOverlay(el);
+    expect(el.hasAttribute('popover')).toBe(false);
+    expect(el.style.zIndex).toBe(String(menu.zIndex));
+    menu.close();
+  });
+
+  it('keeps its place until its leave is over, and goes back on top when it opens again', () => {
+    panel().showPopover();
+    const el = host('a');
+    const modal = openOverlay(el, { modal: true });
+    modal.close({ leaving: true });
+    // Fading out: off the stack (focus is back, nothing is inert), still above the panel.
+    expect(document.getElementById('app')?.hasAttribute('inert')).toBe(false);
+    expect(open()).toEqual([panel(), el]);
+    modal.leave();
+    expect(open()).toEqual([panel()]);
+    // (jsdom leaves the longhands of a removed `margin` behind.)
+    expect(['position', 'z-index', 'right', 'width', 'color'].map((name) => el.style.getPropertyValue(name))).toEqual(['', '', '', '', '']);
+
+    const again = openOverlay(el);
+    expect(open()).toEqual([panel(), el]);
+    again.close();
   });
 });

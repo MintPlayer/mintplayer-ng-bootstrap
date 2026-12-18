@@ -6,8 +6,8 @@ import { PNG } from 'pngjs';
 
 const types = { chromium, firefox, webkit };
 const CASES = [
-  ...['typeahead', 'navbar'].flatMap((scene) => ['plain', 'clip', 'dock-top'].map((place) => [4811, `scene=${scene}&place=${place}`])),
-  ...['filter', 'picker', 'fade'].flatMap((scene) => [4811, 4812].map((port) => [port, `scene=${scene}`])),
+  ...(process.argv[3] ? [] : ['typeahead', 'navbar']).flatMap((scene) => ['plain', 'clip', 'dock-top'].map((place) => [4811, `scene=${scene}&place=${place}`])),
+  ...(process.argv[3]?.split(',') ?? ['filter', 'picker', 'fade']).flatMap((scene) => [4811, 4812].map((port) => [port, `scene=${scene}`])),
 ];
 
 for (const name of (process.argv[2] ?? 'chromium,firefox,webkit').split(',')) {
@@ -30,9 +30,9 @@ for (const name of (process.argv[2] ?? 'chromium,firefox,webkit').split(',')) {
         const open = await red(found.pixel);
         result = `the popover is ${open.pure ? 'OVER' : 'behind'} the modal (${open.rgb})`;
         if (query.includes('fade')) {
-          await page.evaluate(() => window.spike.close());
+          const { leaving } = await page.evaluate(() => window.spike.close());
           const fading = await red(found.pixel);
-          result += `, while it fades: ${fading.pure ? 'OVER' : 'behind'} (${fading.rgb})`;
+          result += `, while it fades${leaving ? '' : ' (NOT FADING)'}: ${fading.pure ? 'OVER' : 'behind'} (${fading.rgb})`;
         }
       } else result = JSON.stringify(found);
     } catch (error) {

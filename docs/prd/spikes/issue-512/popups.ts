@@ -124,8 +124,10 @@ const scenes: Record<string, () => Promise<() => Promise<unknown>>> = {
     const modal = document.createElement('mp-modal') as any;
     app.append(nav, modal);
     const style = document.createElement('style');
-    // Opens at once, closes over three seconds: time to read a pixel halfway.
-    style.textContent = '.modal, .modal-backdrop { transition-duration: 3s !important; } .modal.show, .modal-backdrop.show { transition-duration: 0s !important; }';
+    // Opens at once. Slowed down only once it is open: the overlay reads the duration when it starts to leave, with
+    // `.show` still on it, so a rule that depends on `.show` would end the leave at once.
+    const fade = (seconds: number) => `.modal, .modal-dialog, .modal-backdrop { transition-duration: ${seconds}s !important; }`;
+    style.textContent = fade(0);
     document.head.append(style);
     return async () => {
       (nav.querySelector('button.priority-nav-more-toggle') as HTMLElement).click();
@@ -138,8 +140,11 @@ const scenes: Record<string, () => Promise<() => Promise<unknown>>> = {
       modal.open = true;
       await settle(40);
       (window as any).spike.close = async () => {
+        style.textContent = fade(3);
+        await settle();
         modal.open = false;
         await settle(20);
+        return { leaving: !!document.querySelector('[data-mp-phase="leaving"]') };
       };
       return { pixel: { x: 14, y: 14 } };
     };

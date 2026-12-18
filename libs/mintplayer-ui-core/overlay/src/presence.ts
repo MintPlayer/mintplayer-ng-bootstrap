@@ -13,8 +13,9 @@ import { openOverlay, type OverlayHandle, type OverlayOptions } from './overlay-
  * - `shown`: rendered with `.show`, and on the overlay stack (`openOverlay`:
  *   z-order, focus trap and return, `inert`, Escape and outside dismissal);
  * - `leaving`: off the stack (focus has already returned), still rendered
- *   without `.show` until its transition ends. Under reduced motion Bootstrap
- *   sets `transition: none`, so it ends at once.
+ *   without `.show` until its transition ends (and still above a popover it
+ *   opened over, #512). Under reduced motion Bootstrap sets
+ *   `transition: none`, so it ends at once.
  *
  * The overlay renders into a body host in every front, after a framework
  * render this engine cannot see, so it waits for the markup (`whenRendered`)
@@ -71,6 +72,8 @@ export interface PresenceOptions {
 export class OverlayPresence {
   #phase: OverlayPhase;
   #handle: OverlayHandle | null = null;
+  /** The closed overlay that is still fading out. */
+  #leaving: OverlayHandle | null = null;
   #unwire: (() => void) | null = null;
   #cancel: (() => void) | null = null;
 
@@ -107,6 +110,7 @@ export class OverlayPresence {
         this.#cancel = null;
         const host = (el.closest(`[${BODY_HOST_ATTRIBUTE}]`) as HTMLElement | null) ?? el;
         refreshBodyHost(host);
+        this.#left();
         this.#handle = openOverlay(host, this.options.overlay(el));
         this.#unwire = this.options.wire?.(el) ?? null;
         // Flush the entering styles, so the change to `.show` transitions from them.
@@ -117,15 +121,17 @@ export class OverlayPresence {
     }
     if (this.#phase === 'closed' || this.#phase === 'leaving') return;
     this.#cancelPending();
-    this.#release();
+    this.#release(true);
     const el = this.options.find();
     if (!el) {
+      this.#left();
       this.#go('closed');
       return;
     }
     this.#go('leaving');
     this.#cancel = afterTransition(this.options.transitioning?.(el) ?? [el], () => {
       this.#cancel = null;
+      this.#left();
       this.#go('closed');
     });
   }
@@ -137,7 +143,8 @@ export class OverlayPresence {
    */
   dispose(): void {
     this.#cancelPending();
-    this.#release();
+    this.#release(false);
+    this.#left();
     this.#go('closed');
   }
 
@@ -152,11 +159,17 @@ export class OverlayPresence {
     this.#cancel = null;
   }
 
-  #release(): void {
+  #release(leaving: boolean): void {
     this.#unwire?.();
     this.#unwire = null;
-    this.#handle?.close();
+    this.#handle?.close({ leaving });
+    if (leaving) this.#leaving = this.#handle;
     this.#handle = null;
+  }
+
+  #left(): void {
+    this.#leaving?.leave();
+    this.#leaving = null;
   }
 }
 

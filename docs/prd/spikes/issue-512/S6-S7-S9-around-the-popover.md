@@ -30,6 +30,9 @@ Yes. The share of each that can be pressed (Lit):
 
 - The last row is D7 without more: closing takes the host out of the top layer when the fade begins, so the panel jumps in
   front of a modal that is still there. The host has to stay until the fade is over.
+- The fade scene first measured a modal that closed at once (its stylesheet gave `.show` no duration, and the overlay reads
+  the duration while `.show` is still on), so its "over" said nothing about a fade. Corrected and measured again while
+  building D7: the spike's patch is over the modal during a real fade, the built code is behind it, in all three engines.
 - A press in a dropdown opened from a filter panel closes that filter panel. The browser closes a `popover="auto"` on any
   press outside it. The pick itself works. Today the dropdown can't be pressed at all.
 
