@@ -139,8 +139,9 @@
     position: relative;
   }
   // A top-level panel floats below its trigger and scrolls past the viewport's
-  // bottom (the dropdown-menu sheet's cap, --mp-dropdown-max-height, which the
-  // attachment measures when it opens).
+  // bottom. This is its place in a browser without popovers (the cap is the
+  // dropdown-menu sheet's --mp-dropdown-max-height, which the attachment
+  // measures), and until the attachment has shown it as one: the next rule.
   /*! @mps-global */
   .navbar[data-mps=navbar][data-breakpoint=#{$bp}] .nav-item.dropdown[data-mps=dropdown] > .dropdown-menu {
     position: absolute;
@@ -149,12 +150,54 @@
     z-index: 1000;
     margin: 0;
   }
+  // With script it opens in the top layer (#512), where no ancestor of the bar
+  // clips it, below its trigger, or above it in a bar at the bottom; the
+  // attachment writes the place and the room (ui-core/overlay showBeside).
+  /*! @mps-global */
+  .navbar[data-mps=navbar][data-breakpoint=#{$bp}] .nav-item.dropdown[data-mps=dropdown] > .dropdown-menu:popover-open {
+    position: fixed;
+    inset: auto;
+    left: var(--mp-anchored-left, auto);
+    top: var(--mp-anchored-top, auto);
+    max-height: var(--mp-anchored-room, none);
+  }
   // Without script nothing measures: the cap assumes a bar at the viewport's
   // top (the trigger's height, the bar's padding). A submenu stays inline below
   // its trigger, inside the scrolling panel.
   /*! @mps-global */
   .navbar[data-mps=navbar][data-breakpoint=#{$bp}]:not([data-mp-hydrated]) .nav-item.dropdown[data-mps=dropdown] > .dropdown-menu {
     max-height: calc(100vh - 100% - 1rem);
+  }
+  // Where the browser has anchor positioning, the panel is fixed to the screen
+  // instead, at its trigger (#512): no `overflow` of an ancestor clips it, and
+  // the room below the trigger caps it wherever the bar stands. The edges are
+  // physical, and only the long panel uses an area: Firefox puts an area of a
+  // right-to-left bar in a left-to-right page off the screen.
+  @supports (anchor-scope: --mp-navbar-dropdown) and (position-try-fallbacks: flip-block) {
+    /*! @mps-global */
+    .navbar[data-mps=navbar][data-breakpoint=#{$bp}]:not([data-mp-hydrated]) .nav-item.dropdown[data-mps=dropdown] {
+      anchor-scope: --mp-navbar-dropdown;
+    }
+    /*! @mps-global */
+    .navbar[data-mps=navbar][data-breakpoint=#{$bp}]:not([data-mp-hydrated]) .nav-item.dropdown[data-mps=dropdown] > summary {
+      anchor-name: --mp-navbar-dropdown;
+    }
+    /*! @mps-global */
+    .navbar[data-mps=navbar][data-breakpoint=#{$bp}]:not([data-mp-hydrated]) .nav-item.dropdown[data-mps=dropdown] > .dropdown-menu {
+      position: fixed;
+      position-anchor: --mp-navbar-dropdown;
+      inset: auto;
+      top: anchor(bottom);
+      left: anchor(left);
+      max-height: none;
+      position-try-fallbacks: --mp-navbar-long, --mp-navbar-long flip-block;
+    }
+    /*! @mps-global */
+    .navbar[data-mps=navbar][data-breakpoint=#{$bp}]:not([data-mp-hydrated]) .nav-item.dropdown[data-mps=dropdown] > .dropdown-menu:dir(rtl) {
+      left: auto;
+      right: anchor(right);
+      position-try-fallbacks: --mp-navbar-long-rtl, --mp-navbar-long-rtl flip-block;
+    }
   }
   // With script a submenu is a popover: shown by the attachment in the top
   // layer (which no scrolling panel clips) and placed next to its trigger.
@@ -191,6 +234,21 @@
     overflow: hidden auto;
     scrollbar-width: none;
   }
+}
+
+// A dropdown longer than the room below its trigger, without script: as high as
+// that room, if it is a third of the screen or more, else over the bar.
+@position-try --mp-navbar-long {
+  inset: auto;
+  position-area: bottom span-right;
+  min-height: 33vh;
+  max-height: calc(100% - 0.5rem);
+}
+@position-try --mp-navbar-long-rtl {
+  inset: auto;
+  position-area: bottom span-left;
+  min-height: 33vh;
+  max-height: calc(100% - 0.5rem);
 }
 
 @include wide(xs);

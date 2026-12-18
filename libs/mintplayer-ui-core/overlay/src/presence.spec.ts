@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BODY_HOST_ATTRIBUTE } from './body-host';
 import { resetOverlayStackForTesting } from './overlay-stack';
+import { stubPopovers } from './testing/popovers';
 import { afterTransition, findByAttribute, OverlayPresence, PHASE_ATTR, transitionMs, whenRendered, type OverlayPhase } from './presence';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -79,6 +80,51 @@ describe('OverlayPresence', () => {
     presence.set(true);
     await flush();
     expect(phases).toEqual(['entering', 'shown']);
+  });
+
+  it('fades out above the popover it opened over, and leaves the top layer once it is gone (#512)', async () => {
+    const open = stubPopovers();
+    const panel = document.createElement('div');
+    panel.setAttribute('popover', 'manual');
+    document.body.appendChild(panel);
+    panel.showPopover();
+
+    const { presence, phases } = harness();
+    presence.set(true);
+    await flush();
+    const el = document.querySelector<HTMLElement>('[data-of=x]')!;
+    const host = el.parentElement!;
+    expect(open()).toEqual([panel, host]);
+
+    vi.useFakeTimers();
+    el.style.transitionDuration = '0.3s';
+    presence.set(false);
+    expect(phases.at(-1)).toBe('leaving');
+    expect(presence.handle).toBeNull();
+    expect(open()).toEqual([panel, host]);
+    vi.advanceTimersByTime(400);
+    vi.useRealTimers();
+    expect(phases.at(-1)).toBe('closed');
+    expect(host.hasAttribute('popover')).toBe(false);
+  });
+
+  it('opened again while it fades, it is back on top (#512)', async () => {
+    const open = stubPopovers();
+    const panels = ['a', 'b'].map(() => document.createElement('div'));
+    panels.forEach((panel) => (panel.setAttribute('popover', 'manual'), document.body.appendChild(panel)));
+    panels[0].showPopover();
+    const { presence } = harness();
+    presence.set(true);
+    await flush();
+    const el = document.querySelector<HTMLElement>('[data-of=x]')!;
+    el.style.transitionDuration = '0.3s';
+    presence.set(false);
+    panels[1].showPopover();
+    presence.set(true);
+    await flush();
+    expect(open()).toEqual([...panels, el.parentElement]);
+    presence.dispose();
+    expect(el.parentElement?.hasAttribute('popover') ?? false).toBe(false);
   });
 
   it('dispose releases the stack', async () => {

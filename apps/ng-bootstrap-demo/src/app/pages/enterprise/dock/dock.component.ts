@@ -27,6 +27,7 @@ import {
 } from '@mintplayer/ng-bootstrap/button-bar';
 import { BsButtonTypeDirective } from '@mintplayer/ng-bootstrap/button-type';
 import { BsCodeSnippetComponent } from '@mintplayer/ng-bootstrap/code-snippet';
+import { BsPriorityNavComponent, BsPriorityNavItemTemplateDirective, type PriorityNavItem } from '@mintplayer/ng-bootstrap/priority-nav';
 import { dedent } from 'ts-dedent';
 
 /** The Standard toolbar's preset: what Reset goes back to. */
@@ -65,11 +66,40 @@ const PHONE_LAYOUT: DockLayoutInput = {
   },
 };
 
+/** Two layouts of one app (#511). To read: the widths the app chose. */
+const READ_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    sizes: [1, 8, 1],
+    children: [
+      { kind: 'stack', panes: ['sheets'] },
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['scale'] }] },
+    ],
+  },
+  toolbars: { top: [{ panes: ['actions'] }] },
+};
+
+/** To draw: palettes where the other panes stood. No `sizes`: the dock fits each palette to its content. */
+const DRAW_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    children: [
+      { kind: 'stack', panes: ['draw'] },
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'split', direction: 'vertical', children: [{ kind: 'stack', panes: ['modify'] }, { kind: 'stack', panes: ['properties'] }] },
+    ],
+  },
+  toolbars: { top: [{ panes: ['actions'] }] },
+};
+
 @Component({
   selector: 'demo-dock',
   templateUrl: './dock.component.html',
   styleUrls: ['./dock.component.scss'],
-  imports: [CommonModule, BsButtonTypeDirective, BsButtonBarComponent, BsDockManagerComponent, BsDockManagerPaneDirective, BsBadgeComponent, BsCodeSnippetComponent],
+  imports: [CommonModule, BsButtonTypeDirective, BsButtonBarComponent, BsDockManagerComponent, BsDockManagerPaneDirective, BsBadgeComponent, BsCodeSnippetComponent, BsPriorityNavComponent, BsPriorityNavItemTemplateDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DockComponent {
@@ -283,6 +313,28 @@ export class DockComponent {
     afterNextRender(() => this.phoneLayout.set(showDockPane(PHONE_LAYOUT, 'draw', this.phonePanes)), { injector: this.injector });
   }
 
+  /* ----- a layout that replaces another (#511), and More in a toolbar (#512) ----- */
+
+  readonly taskPanes: DockPanesOptions = {
+    drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+    sheets: { title: 'Sheets', kind: 'tool' },
+    notes: { title: 'Notes', kind: 'tool' },
+    scale: { title: 'Scale', kind: 'tool' },
+    properties: { title: 'Properties', kind: 'tool' },
+    draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+    modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+    actions: { title: 'Actions', kind: 'toolbar' },
+  };
+  readonly drawing = signal(false);
+  readonly taskLayout = signal<DockLayoutInput>(READ_LAYOUT);
+  readonly taskActions: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Zoom to fit', 'Layers', 'Measure', 'Comments', 'Share', 'Export'].map((label) => ({ key: label, label }));
+  readonly lastAction = signal<string | null>(null);
+
+  switchTask(): void {
+    this.drawing.update((drawing) => !drawing);
+    this.taskLayout.set(this.drawing() ? DRAW_LAYOUT : READ_LAYOUT);
+  }
+
   liveLayout = signal<DockLayoutInput | undefined>(undefined);
   savedLayout = signal<DockLayoutSnapshot | undefined>(undefined);
 
@@ -463,6 +515,21 @@ export class DockComponent {
       const raw = localStorage.getItem('dock-layout');
       if (raw) this.layout.set(JSON.parse(raw));
     }
+  `;
+
+  protected readonly snippetTaskHtml = dedent`
+    <!-- One layout per task. Where a split has no sizes, the dock fits the panes with a size to their content. -->
+    <bs-dock-manager [(layout)]="layout" [panes]="panes">
+      <ng-container *bsDockManagerPane="let pane">
+        @switch (pane) {
+          @case ('actions') {
+            <bs-priority-nav label="Actions" [items]="actions">
+              <button *bsPriorityNavItemTemplate="let item" type="button" class="btn btn-sm btn-light" (click)="run(item)">{{ item.label }}</button>
+            </bs-priority-nav>
+          }
+        }
+      </ng-container>
+    </bs-dock-manager>
   `;
 
   protected readonly snippetShowTs = dedent`

@@ -46,8 +46,9 @@ summary.dropdown-toggle::-webkit-details-marker {
 .dropdown-submenu > .dropdown-menu {
   margin: 0 0.5rem;
 }
-// Collapsed, a hydrated submenu's panel is a popover that is never shown: undo
-// the UA's [popover] sizing so it lays out inline like any panel.
+// Collapsed, a hydrated panel is a popover that is never shown: undo the UA's
+// [popover] sizing so it lays out inline like any panel.
+.nav-item.dropdown > .dropdown-menu[popover],
 .dropdown-submenu > .dropdown-menu[popover] {
   width: auto;
   height: auto;

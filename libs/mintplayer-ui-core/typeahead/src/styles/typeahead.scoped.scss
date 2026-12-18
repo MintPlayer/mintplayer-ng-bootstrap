@@ -20,9 +20,10 @@
   display: block;
 }
 
-// The listbox sits under the input, as wide as it, and opens downward. Plain
-// absolute positioning (what Bootstrap's own dropdowns do): the pilot does not
-// carry the overlay controller, which is lifted into ui-core under #437.
+// The listbox sits under the input, as wide as it, and opens downward. It is a
+// popover (#512), so no ancestor cuts it off: the last rule here. The others are
+// its place in a browser without popovers, where plain absolute positioning
+// (what Bootstrap's own dropdowns do) has to do.
 .mp-typeahead > .dropdown-menu {
   position: absolute;
   inset-inline: 0;
@@ -44,6 +45,18 @@
     bottom: 100%;
     margin-top: 0;
     margin-bottom: 0.125rem;
+  }
+
+  // The core writes the place, the room on that side and the input's width
+  // (ui-core/overlay showBeside).
+  &:popover-open {
+    position: fixed;
+    inset: auto;
+    left: var(--mp-anchored-left, auto);
+    top: var(--mp-anchored-top, auto);
+    width: var(--mp-anchored-width, auto);
+    max-height: min(20rem, var(--mp-anchored-room, 20rem));
+    margin: 0;
   }
 }
 

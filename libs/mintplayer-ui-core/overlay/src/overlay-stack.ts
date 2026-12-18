@@ -23,8 +23,12 @@ import { dismissStack } from './dismiss-stack';
  * - **Escape and outside dismissal** through `dismiss-stack`: one Escape closes
  *   exactly the top overlay.
  *
- * Opening an overlay also dismisses nothing by itself: the pickers' top-layer
- * popups stay where they are and close through their own dismiss frames.
+ * Opening an overlay also dismisses nothing by itself: an open popover (a
+ * picker's popup, a datatable's filter panel, the priority nav's More) stays
+ * open and closes through its own dismiss frame. The browser paints a popover
+ * above the whole page whatever its z-index, so an overlay opened while one is
+ * open joins it in the top layer: its host becomes a manual popover, which lies
+ * above the ones opened before it (#512).
  */
 export const OVERLAY_Z_BASE: number = 1050;
 export const OVERLAY_Z_STEP: number = 10;
@@ -59,8 +63,13 @@ export interface OverlayHandle {
   readonly zIndex: number;
   /** Whether this overlay is the top dismiss frame. */
   isTop(): boolean;
-  /** Close: release the frame, the trap, the listeners and the host's stacking. Idempotent. */
-  close(): void;
+  /**
+   * Close: release the frame, the trap, the listeners and the host's stacking. Idempotent. An overlay that fades out
+   * passes `leaving`: a host in the top layer then stays there, above the popover it opened over, until `leave()`.
+   */
+  close(options?: { leaving?: boolean }): void;
+  /** The overlay is off the screen: take its host out of the top layer. Idempotent. */
+  leave(): void;
 }
 
 interface Entry {
@@ -89,6 +98,33 @@ function declareInert(doc: Document): void {
 /** A body host of an overlay at or above `index` (one opened later, so it is not behind the modal). */
 function isAbove(el: Element, index: number): boolean {
   return entries.findIndex((e) => e.host === el) >= index;
+}
+
+/**
+ * What a browser gives every popover, undone: it would stretch the host over
+ * the page (`inset: 0`), centre it, and paint a box.
+ */
+const LAYER_STYLES: Readonly<Record<string, string>> = {
+  right: 'auto',
+  bottom: 'auto',
+  width: 'auto',
+  height: 'auto',
+  margin: '0',
+  padding: '0',
+  border: '0',
+  overflow: 'visible',
+  background: 'none',
+  color: 'inherit',
+};
+const STACK_STYLES = ['position', 'top', 'left', 'z-index'];
+
+/** Put `host` in the top layer, above every popover that is open now. False when none is, or the browser has none. */
+function promote(host: HTMLElement): boolean {
+  if (typeof host.showPopover !== 'function' || !host.isConnected || !host.ownerDocument.querySelector(':popover-open')) return false;
+  Object.entries(LAYER_STYLES).forEach(([name, value]) => host.style.setProperty(name, value));
+  host.setAttribute('popover', 'manual');
+  host.showPopover();
+  return true;
 }
 
 /** Open `host` (a body host) on the stack. Pair with `close()`. */
@@ -125,13 +161,22 @@ export function openOverlay(host: HTMLElement, options: OverlayOptions = {}): Ov
 
   // Trap first: it records the trigger and moves focus in; inerting first would blur the trigger.
   trap?.activate();
+  let promoted = promote(host);
   declareInert(doc);
 
   let open = true;
+  const unstack = (names: readonly string[]) => names.forEach((name) => host.style.removeProperty(name));
+  const leave = () => {
+    if (!promoted) return;
+    promoted = false;
+    host.removeAttribute('popover');
+    unstack([...STACK_STYLES, ...Object.keys(LAYER_STYLES)]);
+  };
   return {
     zIndex,
     isTop,
-    close() {
+    leave,
+    close({ leaving = false } = {}) {
       if (!open) return;
       open = false;
       doc.removeEventListener('keydown', onKeyDown);
@@ -142,7 +187,8 @@ export function openOverlay(host: HTMLElement, options: OverlayOptions = {}): Ov
       // After un-inerting, so returned focus can land behind the overlay.
       trap?.deactivate();
       dismissStack.release(token);
-      ['position', 'top', 'left', 'z-index'].forEach((name) => host.style.removeProperty(name));
+      if (!promoted) unstack(STACK_STYLES);
+      else if (!leaving) leave();
     },
   };
 }

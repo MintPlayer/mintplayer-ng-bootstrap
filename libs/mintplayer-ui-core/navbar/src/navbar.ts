@@ -1,5 +1,5 @@
-import { placePopover, trackPopovers } from '@mintplayer/ui-core/overlay';
-import type { OverlayPosition, PopoverPlacementOptions } from '@mintplayer/ui-core/overlay';
+import { isPopoverOpen, placePopover, showBeside, trackPopovers } from '@mintplayer/ui-core/overlay';
+import type { BesidePopover, OverlayPosition, PopoverPlacementOptions } from '@mintplayer/ui-core/overlay';
 import { rovingTarget } from '@mintplayer/ui-core/roving';
 import { hydratedAttr } from '@mintplayer/ui-core/store';
 import { dropdownItemControl, dropdownItemDisabled, dropdownMenuItems, syncDropdownMenu } from '@mintplayer/ui-core/dropdown-menu';
@@ -218,9 +218,9 @@ function submenuAnchor(panel: HTMLElement): HTMLElement | null {
 }
 
 /**
- * Cap a top-level panel at the viewport's bottom; the dropdown-menu sheet
- * scrolls it (`--mp-dropdown-max-height`). Its submenus are popovers, so the
- * scroll clips none of them.
+ * Cap a top-level panel at the viewport's bottom, in a browser without popovers
+ * (elsewhere `showBeside` places and caps it); the dropdown-menu sheet scrolls
+ * it (`--mp-dropdown-max-height`).
  */
 function fitPanel(panel: HTMLElement): void {
   if (typeof innerHeight === 'undefined') return;
@@ -286,6 +286,8 @@ export function attachNavbar(root: HTMLElement, options: AttachNavbarOptions = {
   let wide = isWide(root);
   /** The trigger a mouse press just toggled; its click is swallowed (see onPointerdown). */
   let pressed: HTMLElement | null = null;
+  /** The top-level panels in the top layer (#512). Submenus are followed by `trackPopovers`. */
+  const shown = new Map<HTMLDetailsElement, BesidePopover>();
 
   const collapse = () => {
     const input = toggleOf(root);
@@ -380,30 +382,51 @@ export function attachNavbar(root: HTMLElement, options: AttachNavbarOptions = {
     dropdownItemControl(items[to]).focus();
   };
 
-  // `toggle` does not bubble: capture it. On open: name the panel's chrome,
-  // then, wide, show a submenu in the top layer next to its trigger, or cap a
-  // top-level panel at the viewport's bottom. On close: hide the popover and
-  // close the submenus inside, whose top-layer panels would outlive it.
+  /** Wide: show an open dropdown's panel in the top layer, next to its trigger. */
+  const reveal = (details: HTMLDetailsElement) => {
+    const panel = panelOf(details);
+    const summary = summaryOf(details);
+    if (!wide || !panel || !summary || isPopoverOpen(panel)) return;
+    const anchor = submenuAnchor(panel);
+    if (anchor) {
+      panel.togglePopover?.(true);
+      placePopover(panel, anchor, SUBMENU_PLACEMENT);
+      return;
+    }
+    if (details.classList.contains('dropdown-submenu')) return;
+    shown.get(details)?.hide();
+    const popover = showBeside(summary, panel, {
+      side: 'bottom',
+      gap: 0,
+      margin: VIEWPORT_MARGIN,
+      // The bar moved in the document, and the browser closed the panel.
+      lost: () => (details.open = false),
+    });
+    if (popover) shown.set(details, popover);
+    else fitPanel(panel);
+  };
+
+  // `toggle` does not bubble: capture it. On open: name the panel's chrome and
+  // show it. On close: hide the popover and close the submenus inside, whose
+  // top-layer panels would outlive it.
   const onToggle = (event: Event) => {
     const details = event.target;
     if (!(details instanceof HTMLDetailsElement) || !details.matches(DETAILS)) return;
     const panel = panelOf(details);
     if (!panel) return;
-    const anchor = submenuAnchor(panel);
     if (!details.open) {
       closeNavbarDropdowns(details);
-      if (anchor) panel.togglePopover?.(false);
+      shown.get(details)?.hide();
+      shown.delete(details);
+      if (submenuAnchor(panel)) panel.togglePopover?.(false);
       return;
     }
     syncDropdownMenu(panel, 0, 'navigation');
-    if (!wide) return;
-    if (anchor) {
-      panel.togglePopover?.(true);
-      placePopover(panel, anchor, SUBMENU_PLACEMENT);
-    } else if (!details.classList.contains('dropdown-submenu')) {
-      fitPanel(panel);
-    }
+    reveal(details);
   };
+  // A dropdown opened before the front was live has no popover yet, and fires no `toggle` when it gets one.
+  const popovers = new MutationObserver(() => [...root.querySelectorAll<HTMLDetailsElement>(`${DETAILS}[open]`)].map(reveal));
+  popovers.observe(root, { subtree: true, attributes: true, attributeFilter: ['popover'] });
 
   // A mouse press on a trigger toggles its dropdown at press time, and the
   // click that follows is swallowed. Resolving on the click loses a drifting
@@ -426,8 +449,8 @@ export function attachNavbar(root: HTMLElement, options: AttachNavbarOptions = {
   };
 
   // A breakpoint crossing changes where every panel sits: close them. Within
-  // the wide layout an open top-level panel is re-capped (the popovers follow
-  // through trackPopovers).
+  // the wide layout the popovers follow by themselves; a panel in place
+  // (a browser without popovers) is capped again.
   const onResize = () => {
     const now = isWide(root);
     if (now !== wide) {
@@ -439,6 +462,7 @@ export function attachNavbar(root: HTMLElement, options: AttachNavbarOptions = {
     }
     if (!wide) return;
     [...root.querySelectorAll<HTMLDetailsElement>(`${DETAILS}[open]:not(.dropdown-submenu)`)]
+      .filter((details) => !shown.has(details))
       .map(panelOf)
       .filter((panel): panel is HTMLElement => !!panel)
       .map(fitPanel);
@@ -453,6 +477,13 @@ export function attachNavbar(root: HTMLElement, options: AttachNavbarOptions = {
   addEventListener('resize', onResize);
   return () => {
     untrack();
+    popovers.disconnect();
+    // Nothing follows or hides them from here on, so they close (and an attach after this one starts clean).
+    [...shown].map(([details, popover]) => {
+      popover.hide();
+      details.open = false;
+    });
+    shown.clear();
     root.removeEventListener('change', onChange);
     root.removeEventListener('click', onClick);
     root.removeEventListener('keydown', onKeydown);

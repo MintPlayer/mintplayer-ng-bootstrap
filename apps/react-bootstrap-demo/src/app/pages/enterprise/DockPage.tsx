@@ -20,6 +20,7 @@ import {
   type ButtonBarMode,
 } from '@mintplayer/react-bootstrap/button-bar';
 import { BsCodeSnippet } from '@mintplayer/react-bootstrap/code-snippet';
+import { BsPriorityNav, type PriorityNavItem } from '@mintplayer/react-bootstrap/priority-nav';
 import type { DockLayoutInput, DockPanesOptions } from '@mintplayer/react-bootstrap/dock';
 import './DockPage.css';
 
@@ -154,6 +155,47 @@ const PHONE_LAYOUT: DockLayoutInput = {
   },
 };
 
+/** Two layouts of one app (#511). To read: the widths the app chose. */
+const READ_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    sizes: [1, 8, 1],
+    children: [
+      { kind: 'stack', panes: ['sheets'] },
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['scale'] }] },
+    ],
+  },
+  toolbars: { top: [{ panes: ['actions'] }] },
+};
+
+/** To draw: palettes where the other panes stood. No `sizes`: the dock fits each palette to its content. */
+const DRAW_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    children: [
+      { kind: 'stack', panes: ['draw'] },
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'split', direction: 'vertical', children: [{ kind: 'stack', panes: ['modify'] }, { kind: 'stack', panes: ['properties'] }] },
+    ],
+  },
+  toolbars: { top: [{ panes: ['actions'] }] },
+};
+
+const TASK_PANES: DockPanesOptions = {
+  drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+  sheets: { title: 'Sheets', kind: 'tool' },
+  notes: { title: 'Notes', kind: 'tool' },
+  scale: { title: 'Scale', kind: 'tool' },
+  properties: { title: 'Properties', kind: 'tool' },
+  draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+  modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+  actions: { title: 'Actions', kind: 'toolbar' },
+};
+const TASK_ACTIONS: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Zoom to fit', 'Layers', 'Measure', 'Comments', 'Share', 'Export'].map((label) => ({ key: label, label }));
+
 function Palette({ label, tools, vertical }: { label: string; tools: typeof DRAW_TOOLS; vertical: boolean }) {
   return (
     <div className={`cad-palette${vertical ? ' cad-palette--vertical' : ''}`} role="group" aria-label={label}>
@@ -183,6 +225,12 @@ function cadContent(pane: string, orientation: 'horizontal' | 'vertical', standa
           ))}
         </dl>
       );
+    case 'sheets':
+      return <p className="p-2 mb-0 small">Plan, cut, roof</p>;
+    case 'scale':
+      return <p className="p-2 mb-0 small">1 : 50</p>;
+    case 'notes':
+      return <p className="p-2 mb-0 small">Check the north wall.</p>;
     case 'standard':
       return standard(orientation);
     case 'status':
@@ -244,6 +292,16 @@ const toggle = (pane: string) =>
     ? closeDockPane(layout, pane, PANES)
     : openDockPane(layout, pane, PANES)); // back where it stood`;
 
+const TASK_SOURCE = `// One layout per task. Where a split has no sizes, the dock fits the panes with a size to their content.
+<BsDockManager
+  layout={drawing ? DRAW_LAYOUT : READ_LAYOUT}
+  panes={PANES}
+  pane={({ pane }) => pane === 'actions'
+    ? <BsPriorityNav label="Actions" items={actions}
+        itemTemplate={({ item }) => <button type="button" onClick={() => run(item)}>{item.label}</button>} />
+    : CONTENT[pane]}
+/>`;
+
 const SHOW_SOURCE = `import { reconcileDockLayout, showDockPane } from '@mintplayer/react-bootstrap/dock';
 
 // "Show Draw": open it where it stood, or bring it to the front.
@@ -293,6 +351,14 @@ export function DockPage() {
   const arrangePhone = () => {
     setPhoneLayout(PHONE_BARE);
     setArrangement((count) => count + 1);
+  };
+  // A layout that replaces another (#511), and More in a toolbar (#512).
+  const [drawing, setDrawing] = useState(false);
+  const [taskLayout, setTaskLayout] = useState<DockLayoutInput>(READ_LAYOUT);
+  const [lastAction, setLastAction] = useState<string | null>(null);
+  const switchTask = () => {
+    setDrawing(!drawing);
+    setTaskLayout(drawing ? READ_LAYOUT : DRAW_LAYOUT);
   };
   const standardBar = (orientation: 'horizontal' | 'vertical') => (
     <BsButtonBar
@@ -460,6 +526,47 @@ export function DockPage() {
           panes={PHONE_PANES}
           pane={({ pane, orientation }) => cadContent(pane, orientation, () => null)}
         />
+      </section>
+
+      <section>
+        <h2>A layout that replaces another</h2>
+        <p>
+          An app can have a layout per task, and swap it while the dock is on screen. Here the panes to read by have the widths
+          the app chose, and the palettes to draw with take their place without <code>sizes</code>: each is fitted to its own
+          content, whatever stood there before. Modify stands in a split inside another, where the pane before it was narrow, and
+          its tools wrap: one row where the column is wide enough.
+        </p>
+        <p>
+          The toolbar holds a priority nav. What does not fit moves into More, and its panel opens over the dock, where neither
+          the toolbar nor the dock cuts it off. Drag the toolbar to the bottom edge: the panel opens upwards.
+        </p>
+        <div className="dock-demo__windows" role="group" aria-label="Task">
+          <button type="button" className="btn btn-secondary" onClick={switchTask}>{drawing ? 'Switch to reading' : 'Switch to drawing'}</button>
+        </div>
+        {lastAction && <p className="small" data-testid="last-action">Last action: {lastAction}</p>}
+        <BsDockManager
+          className="dock-demo__task"
+          aria-label="Task workspace"
+          layout={taskLayout}
+          onLayoutChange={setTaskLayout}
+          panes={TASK_PANES}
+          pane={({ pane, orientation }) =>
+            pane === 'actions' ? (
+              <BsPriorityNav
+                label="Actions"
+                items={TASK_ACTIONS}
+                itemTemplate={({ item }) => (
+                  <button type="button" className="btn btn-sm btn-light" onClick={() => setLastAction(item.label ?? null)}>{item.label}</button>
+                )}
+              />
+            ) : pane === 'modify' ? (
+              <Palette label="Modify tools" tools={MODIFY_TOOLS} vertical={false} />
+            ) : (
+              cadContent(pane, orientation, () => null)
+            )
+          }
+        />
+        <BsCodeSnippet code={TASK_SOURCE} language="tsx" />
       </section>
 
       <section>

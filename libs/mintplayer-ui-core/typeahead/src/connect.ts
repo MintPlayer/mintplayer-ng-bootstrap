@@ -67,6 +67,8 @@ export function connect<T>(
       role: 'listbox',
       'aria-busy': state.status === 'loading' ? 'true' : null,
       'data-side': state.side,
+      // In the top layer, where no ancestor cuts it off (#512). The core shows it: without JS it never opens.
+      popover: extra.hydrated ? 'manual' : null,
       hidden: !state.open,
     },
     status: statusText === null ? null : { attrs: { role: 'presentation' }, text: statusText },

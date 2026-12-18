@@ -5,6 +5,7 @@ import { codeSnippetCore } from '../code-snippet/src/code-snippet.core';
 import { dockCore } from '../dock/src/dock.core';
 import { otpInputCore } from '../otp-input/src/otp-input.core';
 import { placeholderCore } from '../placeholder/src/placeholder.core';
+import { priorityNavCore } from '../priority-nav/src/priority-nav.core';
 import { queryBuilderCore } from '../query-builder/src/query-builder.core';
 import { themeToggleCore } from '../theming/src/theme-toggle.core';
 import { toastCore } from '../toast/src/toast.core';
@@ -44,6 +45,7 @@ const rows: readonly Row[] = [
   { name: 'toast: a fade in', core: toastCore, inputs: { visible: true }, transient: { phase: 'entering' }, idle: { phase: 'shown' } },
   { name: 'toast: a fade out', core: toastCore, inputs: { visible: false }, transient: { phase: 'leaving' }, idle: { phase: 'hidden' } },
   { name: 'hierarchy: lazy loads in flight', core: hierarchyChartCore, transient: { loading: ['a', 'b'] }, idle: { loading: [] } },
+  { name: 'priority-nav: the open More panel (#512)', core: priorityNavCore, inputs: { items: [] }, transient: { open: true }, idle: { open: false } },
   { name: 'tree-select: a request in flight', core: treeSelectCore, transient: { loading: true }, idle: { loading: false } },
   { name: 'query-builder: a drag', core: queryBuilderCore, transient: { dragging: true }, idle: { dragging: false } },
   { name: 'theme-toggle: an announcement', core: themeToggleCore, transient: { announcement: 'Dark mode' }, idle: { announcement: '' } },

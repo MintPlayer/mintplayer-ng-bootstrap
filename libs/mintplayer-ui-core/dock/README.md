@@ -44,7 +44,8 @@ The dock's `minPaneSize` input (default 48) is the floor every pane keeps.
 
 **Every docked pane resizes** (#493). A `size` is where a pane starts: the dock fits it once, when the pane docks
 into a split (dragged, moved by keyboard, or along an edge) or when a split in a layout from the app has no
-`sizes`, and then keeps a weight like any other. The user drags its divider from there, and a change in the
+`sizes`, and then keeps a weight like any other. That also holds for a layout that replaces another: the pane gets its
+own content's size, whatever stood there before, also in a split inside another (#511). The user drags its divider from there, and a change in the
 dock's size is shared in proportion. To pin an extent, give the pane the same minimum and maximum
 (`minWidth: 240, maxWidth: 240`). A stored layout holds weights only, so a split with `sizes` is never refitted.
 
@@ -280,8 +281,8 @@ draws the window inside itself, and writes nothing back. Your app need not corre
 ### Toolbars that do not fit
 
 A toolbar shrinks with its row. Its content gets the toolbar's real size: a `bs-button-bar` in it moves
-what does not fit into its own "More" menu, and anything else is clipped. The slot's `overflowing` is
-still true while the content is wider than the toolbar.
+what does not fit into its own "More" menu, and so does a `bs-priority-nav`, whose panel opens over the dock (#512).
+Anything else is clipped. The slot's `overflowing` is still true while the content is wider than the toolbar.
 
 ## Keyboard
 

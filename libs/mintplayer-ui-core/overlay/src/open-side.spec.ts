@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { measureOpenSide, openSide, trackOpenSide } from './open-side';
+import { measureOpenSide, openSide } from './open-side';
 
 describe('openSide', () => {
   it('opens below when the panel fits there', () => {
@@ -16,7 +16,7 @@ describe('openSide', () => {
   });
 });
 
-describe('measureOpenSide and trackOpenSide', () => {
+describe('measureOpenSide', () => {
   const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
   afterEach(() => {
     vi.restoreAllMocks();
@@ -41,30 +41,5 @@ describe('measureOpenSide and trackOpenSide', () => {
     expect(measureOpenSide(capped.anchor, capped.panel)).toBe('below');
     const bare = document.implementation.createHTMLDocument('');
     expect(measureOpenSide(bare.body, bare.createElement('div'))).toBe('below');
-  });
-
-  it('measures once per opening, a frame later, and stops when disposed', async () => {
-    const { anchor, panel } = nodes(400);
-    let listener: (s: { open: boolean }) => void = () => undefined;
-    const unsubscribe = vi.fn();
-    const place = vi.fn();
-    const stop = trackOpenSide({ subscribe: (fn) => ((listener = fn), unsubscribe), place }, () => anchor, () => panel);
-    listener({ open: true });
-    listener({ open: true });
-    await frame();
-    expect(place).toHaveBeenCalledTimes(1);
-    expect(place).toHaveBeenCalledWith('above');
-    listener({ open: false });
-    listener({ open: true });
-    stop();
-    await frame();
-    expect(place).toHaveBeenCalledTimes(1);
-    expect(unsubscribe).toHaveBeenCalled();
-
-    const missing = trackOpenSide({ subscribe: (fn) => ((listener = fn), () => undefined), place }, () => null, () => panel);
-    listener({ open: true });
-    await frame();
-    expect(place).toHaveBeenCalledTimes(1);
-    missing();
   });
 });

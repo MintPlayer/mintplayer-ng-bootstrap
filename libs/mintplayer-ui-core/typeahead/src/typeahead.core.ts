@@ -1,6 +1,6 @@
 import { abortError } from '@mintplayer/ui-core/async';
 import { defineCore } from '@mintplayer/ui-core/component';
-import { trackOpenSide, type OpenSide } from '@mintplayer/ui-core/overlay';
+import { measureOpenSide, showBeside, type BesidePopover, type OpenSide } from '@mintplayer/ui-core/overlay';
 import { connect, type AttrBag } from './connect';
 import { TypeaheadMachine } from './typeahead-machine';
 import {
@@ -116,6 +116,8 @@ const withClass = (bag: AttrBag, cls: string): AttrBag => ({ ...bag, class: cls 
 
 const INPUT = 'input[role=combobox]';
 const LISTBOX = '[role=listbox]';
+/** Between the input and the list. */
+const LIST_GAP = 2;
 
 /** The live machine of each attached typeahead, for `inputsChanged`. */
 const machines = new WeakMap<HTMLElement, TypeaheadMachine<TypeaheadItem>>();
@@ -233,11 +235,40 @@ export const typeaheadCore = defineCore<
     api.host.addEventListener('focusout', onFocusout);
     api.host.addEventListener('mousedown', onMousedown);
     api.host.addEventListener('click', onClick);
-    // Flip the list above the input near the viewport bottom.
-    const untrackSide = trackOpenSide(machine, () => input() as HTMLInputElement, () => listbox() as HTMLElement);
+
+    /** Null while closed, and where the browser has no popovers: there the sheet opens the list in place. */
+    let popover: BesidePopover | null = null;
+    /**
+     * The list's popover follows the render, not the state: only a rendered list has the rows that decide its height,
+     * and so the side it fits on. Runs right after the render that shows, fills or hides it, before it is painted.
+     */
+    const syncPopover = () => {
+      const field = input();
+      const list = listbox();
+      if (!field || !list || list.hidden || !machine.snapshot.open) {
+        popover?.hide();
+        popover = null;
+        return;
+      }
+      if (popover) {
+        popover.place();
+        return;
+      }
+      popover = showBeside(field, list, {
+        side: 'bottom',
+        gap: LIST_GAP,
+        placed: (side) => machine.place(side === 'top' ? 'above' : 'below'),
+        // The input moved in the document, and the browser closed the list.
+        lost: () => machine.close(),
+      });
+      if (!popover) machine.place(measureOpenSide(field, list));
+    };
+    const renders = typeof MutationObserver === 'undefined' ? null : new MutationObserver(syncPopover);
+    renders?.observe(api.host, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
 
     return () => {
-      untrackSide();
+      renders?.disconnect();
+      popover?.hide();
       api.host.removeEventListener('input', onInput);
       api.host.removeEventListener('keydown', onKeydown);
       api.host.removeEventListener('focusout', onFocusout);

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>#512 probe</title>
+    <style>
+      body { margin: 0; }
+      /* Away from the viewport's corner, as a dock under an app's header and beside its sidebar is. */
+      #app { margin: 90px 120px; width: 420px; }
+      .probe-dock { width: 420px; height: 360px; }
+      .probe-nav { width: 100%; }
+      .probe-box { width: 300px; border: 1px solid #999; }
+      .probe-box.clip { overflow: hidden; }
+      .probe-box.transformed { overflow: hidden; transform: translateX(0); }
+    </style>
+  </head>
+  <body>
+    <main id="app"></main>
+    <button type="button" class="after">After the dock</button>
+    <script type="module" src="/harness.ts"></script>
+  </body>
+</html>

@@ -70,6 +70,12 @@
   height: 28rem;
 }
 
+// Two layouts in one dock (#511), narrow enough that its toolbar has a More (#512).
+.dock-demo__task {
+  width: min(100%, 36rem);
+  height: 24rem;
+}
+
 .cad-drawing {
   min-width: 12rem;
   min-height: 8rem;

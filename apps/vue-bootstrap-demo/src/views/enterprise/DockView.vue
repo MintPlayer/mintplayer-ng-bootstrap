@@ -19,6 +19,7 @@ import {
   type ButtonBarMode,
 } from '@mintplayer/vue-bootstrap/button-bar';
 import { BsCodeSnippet } from '@mintplayer/vue-bootstrap/code-snippet';
+import { BsPriorityNav, type PriorityNavItem } from '@mintplayer/vue-bootstrap/priority-nav';
 import type { DockLayoutInput, DockPanesOptions } from '@mintplayer/vue-bootstrap/dock';
 
 const INITIAL_LAYOUT: DockLayoutInput = {
@@ -122,6 +123,67 @@ const standardGroups = shallowRef<readonly ButtonBarGroup[]>(STANDARD_GROUPS);
 const standardChanged = computed(() => standardGroups.value !== STANDARD_GROUPS);
 const standardMode = ref<ButtonBarMode>('use');
 const lastCommand = ref<string | null>(null);
+
+/** Two layouts of one app (#511). To read: the widths the app chose. */
+const READ_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    sizes: [1, 8, 1],
+    children: [
+      { kind: 'stack', panes: ['sheets'] },
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['scale'] }] },
+    ],
+  },
+  toolbars: { top: [{ panes: ['actions'] }] },
+};
+
+/** To draw: palettes where the other panes stood. No `sizes`: the dock fits each palette to its content. */
+const DRAW_LAYOUT: DockLayoutInput = {
+  root: {
+    kind: 'split',
+    direction: 'horizontal',
+    children: [
+      { kind: 'stack', panes: ['draw'] },
+      { kind: 'stack', panes: ['drawing'] },
+      { kind: 'split', direction: 'vertical', children: [{ kind: 'stack', panes: ['modify'] }, { kind: 'stack', panes: ['properties'] }] },
+    ],
+  },
+  toolbars: { top: [{ panes: ['actions'] }] },
+};
+
+const taskPanes: DockPanesOptions = {
+  drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
+  sheets: { title: 'Sheets', kind: 'tool' },
+  notes: { title: 'Notes', kind: 'tool' },
+  scale: { title: 'Scale', kind: 'tool' },
+  properties: { title: 'Properties', kind: 'tool' },
+  draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+  modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+  actions: { title: 'Actions', kind: 'toolbar' },
+};
+const taskActions: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Zoom to fit', 'Layers', 'Measure', 'Comments', 'Share', 'Export'].map((label) => ({ key: label, label }));
+const drawing = ref(false);
+const taskLayout = shallowRef<DockLayoutInput>(READ_LAYOUT);
+const lastAction = ref<string | null>(null);
+
+function switchTask() {
+  drawing.value = !drawing.value;
+  taskLayout.value = drawing.value ? DRAW_LAYOUT : READ_LAYOUT;
+}
+
+const TASK_SOURCE = `<!-- One layout per task. Where a split has no sizes, the dock fits the panes with a size to their content. -->
+<BsDockManager v-model:layout="layout" :panes="panes">
+  <template #pane="{ pane }">
+    <BsPriorityNav v-if="pane === 'actions'" label="Actions" :items="actions">
+      <template #itemTemplate="{ item }">
+        <button type="button" class="btn btn-sm btn-light" @click="run(item)">{{ item.label }}</button>
+      </template>
+    </BsPriorityNav>
+    …
+  </template>
+</BsDockManager>`;
 
 function onStandardChange(change: ButtonBarChange): void {
   standardGroups.value = change.type === 'reset' ? STANDARD_GROUPS : applyButtonBarChange(standardGroups.value, change);
@@ -378,6 +440,59 @@ layout.value = isDockPaneOpen(layout.value, pane)
     </section>
 
     <section>
+      <h2>A layout that replaces another</h2>
+      <p>
+        An app can have a layout per task, and swap it while the dock is on screen. Here the panes to read by have the widths
+        the app chose, and the palettes to draw with take their place without <code>sizes</code>: each is fitted to its own
+        content, whatever stood there before. Modify stands in a split inside another, where the pane before it was narrow, and
+        its tools wrap: one row where the column is wide enough.
+      </p>
+      <p>
+        The toolbar holds a priority nav. What does not fit moves into More, and its panel opens over the dock, where neither
+        the toolbar nor the dock cuts it off. Drag the toolbar to the bottom edge: the panel opens upwards.
+      </p>
+      <div class="dock-demo__windows" role="group" aria-label="Task">
+        <button type="button" class="btn btn-secondary" @click="switchTask">{{ drawing ? 'Switch to reading' : 'Switch to drawing' }}</button>
+      </div>
+      <p v-if="lastAction" class="small" data-testid="last-action">Last action: {{ lastAction }}</p>
+      <BsDockManager v-model:layout="taskLayout" class="dock-demo__task" aria-label="Task workspace" :panes="taskPanes">
+        <template #pane="{ pane, orientation }">
+          <div v-if="pane === 'drawing'" class="cad-drawing" role="img" aria-label="Drawing canvas"></div>
+          <div
+            v-else-if="pane === 'draw' || pane === 'modify'"
+            :class="['cad-palette', { 'cad-palette--vertical': pane === 'draw' && orientation === 'vertical' }]"
+            role="group"
+            :aria-label="pane === 'draw' ? 'Draw tools' : 'Modify tools'"
+          >
+            <button
+              v-for="tool in pane === 'draw' ? drawTools : modifyTools"
+              :key="tool.name"
+              type="button"
+              class="cad-tool"
+              :aria-label="tool.name"
+              :title="tool.name"
+            >{{ tool.glyph }}</button>
+          </div>
+          <dl v-else-if="pane === 'properties'" class="cad-properties">
+            <template v-for="property in cadProperties" :key="property.name">
+              <dt>{{ property.name }}</dt>
+              <dd>{{ property.value }}</dd>
+            </template>
+          </dl>
+          <p v-else-if="pane === 'sheets'" class="p-2 mb-0 small">Plan, cut, roof</p>
+          <p v-else-if="pane === 'scale'" class="p-2 mb-0 small">1 : 50</p>
+          <p v-else-if="pane === 'notes'" class="p-2 mb-0 small">Check the north wall.</p>
+          <BsPriorityNav v-else-if="pane === 'actions'" label="Actions" :items="taskActions">
+            <template #itemTemplate="{ item }">
+              <button type="button" class="btn btn-sm btn-light" @click="lastAction = item.label ?? null">{{ item.label }}</button>
+            </template>
+          </BsPriorityNav>
+        </template>
+      </BsDockManager>
+      <BsCodeSnippet :code="TASK_SOURCE" language="html" />
+    </section>
+
+    <section>
       <h2>Show a pane, restore a stale layout</h2>
       <p>
         <code>showDockPane</code> opens a closed pane where it stood, or brings an open one to the front. An auto-hidden
@@ -410,6 +525,15 @@ layout.value = isDockPaneOpen(layout.value, pane)
 
 .dock-demo__cad {
   height: 28rem;
+  border: 1px solid var(--bs-border-color-translucent);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+/* Two layouts in one dock (#511), narrow enough that its toolbar has a More (#512). */
+.dock-demo__task {
+  width: min(100%, 36rem);
+  height: 24rem;
   border: 1px solid var(--bs-border-color-translucent);
   border-radius: 0.5rem;
   overflow: hidden;

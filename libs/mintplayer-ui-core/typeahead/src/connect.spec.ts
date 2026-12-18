@@ -40,6 +40,11 @@ describe('connect()', () => {
     expect(api.error).toBeNull();
   });
 
+  it('makes the listbox a popover once the front is live, never on the server (#512)', () => {
+    expect(connect(base, 'ta').listbox['popover']).toBeNull();
+    expect(connect(base, 'ta', { hydrated: true }).listbox['popover']).toBe('manual');
+  });
+
   it('closed: aria-activedescendant absent, listbox hidden but still controlled', () => {
     const api = connect({ ...base, open: false, activeIndex: -1 }, 'ta');
     expect(api.input['aria-expanded']).toBe('false');

@@ -71,7 +71,10 @@ export function useCore<I, S, P, E, C, PC, M>(core: ComponentCore<I, S, P, E, C,
   }, [ssr, transferKey]);
 
   const latest = useRef({ inputs, state, emit: options.emit, writeModel: options.writeModel });
-  latest.current = { inputs, state, emit: options.emit, writeModel: options.writeModel };
+  // Never the state: React can render without an update it already has (one of a lower priority waits, as every write
+  // made while attaching in a hydrated Suspense boundary does), and the core's next write would build on the old one.
+  // Only `setState` below moves it.
+  latest.current = { ...latest.current, inputs, emit: options.emit, writeModel: options.writeModel };
   const [runtime] = useState(() =>
     coreRuntime(core, {
       inputs: () => latest.current.inputs,
