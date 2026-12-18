@@ -6,8 +6,8 @@ import { PNG } from 'pngjs';
 
 const types = { chromium, firefox, webkit };
 const CASES = [
-  ...(process.argv[3] ? [] : ['typeahead', 'navbar']).flatMap((scene) => ['plain', 'clip', 'dock-top'].map((place) => [4811, `scene=${scene}&place=${place}`])),
-  ...(process.argv[3]?.split(',') ?? ['filter', 'picker', 'fade']).flatMap((scene) => [4811, 4812].map((port) => [port, `scene=${scene}`])),
+  ...(process.argv[3]?.split(',') ?? ['typeahead', 'navbar']).filter((scene) => ['typeahead', 'navbar'].includes(scene)).flatMap((scene) => ['plain', 'clip', 'dock-top'].map((place) => [4811, `scene=${scene}&place=${place}`])),
+  ...(process.argv[3]?.split(',') ?? ['filter', 'picker', 'fade']).filter((scene) => ['filter', 'picker', 'fade'].includes(scene)).flatMap((scene) => [4811, 4812].map((port) => [port, `scene=${scene}`])),
 ];
 
 for (const name of (process.argv[2] ?? 'chromium,firefox,webkit').split(',')) {

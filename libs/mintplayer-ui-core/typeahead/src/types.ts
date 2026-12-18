@@ -51,7 +51,7 @@ export interface TypeaheadState<T> {
   items: readonly T[];
   status: TypeaheadStatus;
   open: boolean;
-  /** Which side of the input the list opens on; a front measures and calls `place()` (ui-core/overlay `measureOpenSide`). */
+  /** Which side of the input the list opens on; the core measures and calls `place()`. */
   side: OpenSide;
   /** Index into `items` of the highlighted option, or -1. */
   activeIndex: number;

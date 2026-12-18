@@ -21,42 +21,6 @@ export function openSide(
   return panelHeight > below && above > below ? 'above' : 'below';
 }
 
-export interface OpenSideTarget {
-  subscribe(listener: (snapshot: { open: boolean }) => void): () => void;
-  place(side: OpenSide): void;
-}
-
-/**
- * Measures the side every time the target opens, one frame after the open
- * snapshot so the front has rendered the panel first. One copy for every
- * front: each calls it once with node getters and keeps the returned
- * disposer. A browser-only helper; on the server it is never called.
- */
-export function trackOpenSide(
-  target: OpenSideTarget,
-  anchor: () => Element | null | undefined,
-  panel: () => HTMLElement | null | undefined,
-  margin = 8,
-): () => void {
-  let wasOpen = false;
-  let frame = 0;
-  const unsubscribe = target.subscribe(({ open }) => {
-    if (open && !wasOpen) {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const a = anchor();
-        const p = panel();
-        if (a && p) target.place(measureOpenSide(a, p, margin));
-      });
-    }
-    wasOpen = open;
-  });
-  return () => {
-    cancelAnimationFrame(frame);
-    unsubscribe();
-  };
-}
-
 /**
  * DOM measurement for {@link openSide}. `scrollHeight` rather than the rect, so a
  * panel still clamped by `max-height`, or not yet laid out on its new side,

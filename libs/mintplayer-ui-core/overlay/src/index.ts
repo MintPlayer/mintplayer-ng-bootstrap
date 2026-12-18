@@ -7,8 +7,8 @@ export type { OverlayDismissReason, OverlayHandle, OverlayOptions } from './over
 export { OverlayPresence, PHASE_ATTR, afterTransition, findByAttribute, isKept, isRendered, isShown, phaseBag, phaseState, transitionMs, whenRendered } from './presence';
 export type { OverlayPhase, PresenceOptions, PresenceState } from './presence';
 export { BODY_HOST_ATTRIBUTE, INHERITED_ATTRIBUTES, createBodyHost, refreshBodyHost, removeBodyHost } from './body-host';
-export { measureOpenSide, openSide, trackOpenSide } from './open-side';
-export type { OpenSide, OpenSideTarget } from './open-side';
+export { measureOpenSide, openSide } from './open-side';
+export type { OpenSide } from './open-side';
 export { DROPDOWN_POSITIONS, placePopover, trackPopovers } from './popover';
 export type { PopoverPlacementOptions } from './popover';
 export { ANCHOR_SIDES, anchorSide, besidePlacement, placeAtPoint, placeBeside, trackBeside } from './anchored';
