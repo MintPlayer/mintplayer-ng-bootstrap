@@ -70,6 +70,10 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 - **Overlays: one opened from a popover stands over it (issue #512).** A dropdown, tooltip, popover, modal or offcanvas
   opened while a native popover is open (More, a picker, a datatable filter) joins it in the top layer, until it has faded
   out. Before, it could end up behind it.
+- **React: a component keeps what its core wrote while the page hydrated (found in #512).** In a page hydrated inside a
+  `Suspense` boundary, React draws more urgent updates first, without the writes a core made while it attached, and the
+  core's next write then built on that older state. A dock could lose its pane hosts that way and show empty panes until
+  its layout changed. It could happen to every component.
 - **Overlays: a panel wider than the room beside its anchor still flips to the other side (found in #512).** The check for
   room also asked for it sideways, so a wide panel at the edge of the screen never flipped, and could cover its trigger.
 

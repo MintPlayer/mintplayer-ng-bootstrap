@@ -133,7 +133,7 @@ const READ_LAYOUT: DockLayoutInput = {
     children: [
       { kind: 'stack', panes: ['sheets'] },
       { kind: 'stack', panes: ['drawing'] },
-      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['properties'] }] },
+      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['scale'] }] },
     ],
   },
   toolbars: { top: [{ panes: ['actions'] }] },
@@ -157,12 +157,13 @@ const taskPanes: DockPanesOptions = {
   drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
   sheets: { title: 'Sheets', kind: 'tool' },
   notes: { title: 'Notes', kind: 'tool' },
+  scale: { title: 'Scale', kind: 'tool' },
   properties: { title: 'Properties', kind: 'tool' },
   draw: { title: 'Draw', kind: 'tool', size: 'auto' },
   modify: { title: 'Modify', kind: 'tool', size: 'auto' },
   actions: { title: 'Actions', kind: 'toolbar' },
 };
-const taskActions: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Share', 'Export'].map((label) => ({ key: label, label }));
+const taskActions: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Zoom to fit', 'Layers', 'Measure', 'Comments', 'Share', 'Export'].map((label) => ({ key: label, label }));
 const drawing = ref(false);
 const taskLayout = shallowRef<DockLayoutInput>(READ_LAYOUT);
 const lastAction = ref<string | null>(null);
@@ -478,7 +479,8 @@ layout.value = isDockPaneOpen(layout.value, pane)
               <dd>{{ property.value }}</dd>
             </template>
           </dl>
-          <p v-else-if="pane === 'sheets'" class="p-2 mb-0 small">Plan, Section, Detail</p>
+          <p v-else-if="pane === 'sheets'" class="p-2 mb-0 small">Plan, cut, roof</p>
+          <p v-else-if="pane === 'scale'" class="p-2 mb-0 small">1 : 50</p>
           <p v-else-if="pane === 'notes'" class="p-2 mb-0 small">Check the north wall.</p>
           <BsPriorityNav v-else-if="pane === 'actions'" label="Actions" :items="taskActions">
             <template #itemTemplate="{ item }">

@@ -164,7 +164,7 @@ const READ_LAYOUT: DockLayoutInput = {
     children: [
       { kind: 'stack', panes: ['sheets'] },
       { kind: 'stack', panes: ['drawing'] },
-      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['properties'] }] },
+      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['scale'] }] },
     ],
   },
   toolbars: { top: [{ panes: ['actions'] }] },
@@ -188,12 +188,13 @@ const TASK_PANES: DockPanesOptions = {
   drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
   sheets: { title: 'Sheets', kind: 'tool' },
   notes: { title: 'Notes', kind: 'tool' },
+  scale: { title: 'Scale', kind: 'tool' },
   properties: { title: 'Properties', kind: 'tool' },
   draw: { title: 'Draw', kind: 'tool', size: 'auto' },
   modify: { title: 'Modify', kind: 'tool', size: 'auto' },
   actions: { title: 'Actions', kind: 'toolbar' },
 };
-const TASK_ACTIONS: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Share', 'Export'].map((label) => ({ key: label, label }));
+const TASK_ACTIONS: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Zoom to fit', 'Layers', 'Measure', 'Comments', 'Share', 'Export'].map((label) => ({ key: label, label }));
 
 function Palette({ label, tools, vertical }: { label: string; tools: typeof DRAW_TOOLS; vertical: boolean }) {
   return (
@@ -225,7 +226,9 @@ function cadContent(pane: string, orientation: 'horizontal' | 'vertical', standa
         </dl>
       );
     case 'sheets':
-      return <p className="p-2 mb-0 small">Plan, Section, Detail</p>;
+      return <p className="p-2 mb-0 small">Plan, cut, roof</p>;
+    case 'scale':
+      return <p className="p-2 mb-0 small">1 : 50</p>;
     case 'notes':
       return <p className="p-2 mb-0 small">Check the north wall.</p>;
     case 'standard':

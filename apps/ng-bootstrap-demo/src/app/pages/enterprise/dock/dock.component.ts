@@ -75,7 +75,7 @@ const READ_LAYOUT: DockLayoutInput = {
     children: [
       { kind: 'stack', panes: ['sheets'] },
       { kind: 'stack', panes: ['drawing'] },
-      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['properties'] }] },
+      { kind: 'split', direction: 'vertical', sizes: [1, 1], children: [{ kind: 'stack', panes: ['notes'] }, { kind: 'stack', panes: ['scale'] }] },
     ],
   },
   toolbars: { top: [{ panes: ['actions'] }] },
@@ -319,6 +319,7 @@ export class DockComponent {
     drawing: { title: 'Drawing', chrome: 'none', closable: false, movable: false, floatable: false },
     sheets: { title: 'Sheets', kind: 'tool' },
     notes: { title: 'Notes', kind: 'tool' },
+    scale: { title: 'Scale', kind: 'tool' },
     properties: { title: 'Properties', kind: 'tool' },
     draw: { title: 'Draw', kind: 'tool', size: 'auto' },
     modify: { title: 'Modify', kind: 'tool', size: 'auto' },
@@ -326,7 +327,7 @@ export class DockComponent {
   };
   readonly drawing = signal(false);
   readonly taskLayout = signal<DockLayoutInput>(READ_LAYOUT);
-  readonly taskActions: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Share', 'Export'].map((label) => ({ key: label, label }));
+  readonly taskActions: PriorityNavItem[] = ['New', 'Open', 'Save', 'Print', 'Undo', 'Redo', 'Zoom in', 'Zoom out', 'Zoom to fit', 'Layers', 'Measure', 'Comments', 'Share', 'Export'].map((label) => ({ key: label, label }));
   readonly lastAction = signal<string | null>(null);
 
   switchTask(): void {
