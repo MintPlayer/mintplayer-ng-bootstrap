@@ -63,7 +63,8 @@ and the bottom, and right to left inside a left-to-right page):
 **5. What was built,** from the fronts' own server markup and sheets (`server.ts`, `probe-noscript-built.mjs`), opened with
 Enter and with JavaScript off: 14 cases per engine. More is 100% pressable in all of them, the dock included, at 3 and at 30
 items, above a nav at the bottom, and right to left. The navbar's dropdown is too, with its submenu unfolded inline, except in
-the dock's containment, where it is cut off as it was before.
+the dock's containment, where it is cut off as it was before. These cases stand in a box with the dock's CSS. A real dock
+shows no pane content without JavaScript, so neither can be in one (found while writing the e2e).
 
 ## What it means
 

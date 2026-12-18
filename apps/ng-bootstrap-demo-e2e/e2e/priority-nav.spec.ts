@@ -41,6 +41,8 @@ test.describe('priority-nav overflow actions', () => {
     // Below sm, so collapseAt='sm' puts every action into More.
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto('/advanced/priority-nav');
+    // More is a working button in the server's HTML already (#512); a panel opened there closes when the client takes over.
+    await expect(page.locator('.actions-demo bs-priority-nav[data-mp-hydrated]')).toHaveCount(1);
   });
 
   test('activating an action by keyboard runs it, closes More and returns focus to it', async ({ page }) => {

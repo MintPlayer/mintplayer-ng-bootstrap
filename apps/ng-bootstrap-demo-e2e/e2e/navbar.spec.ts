@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { reachable } from '../../../tools/e2e-shared/dock-task-suites';
 
 // Regression guard for the navbar (#437: headless core + Angular front, light
 // DOM). `<bs-navbar>` is the `.navbar` itself; the collapse is a checkbox and
@@ -101,9 +102,15 @@ test.describe('navbar — wide mode (JS enabled)', () => {
     expect(info.endX).toBeGreaterThan(info.vw / 2); // end group pushed right
   });
 
-  test('a first-level dropdown opens as an absolute overlay below the trigger', async ({ page }) => {
+  test('a first-level dropdown opens below the trigger, in the top layer: the bar does not cut it off (#512)', async ({ page }) => {
+    await page.addStyleTag({ content: 'bs-navbar { overflow: hidden; }' });
     await trigger(page, 'Basic').click();
-    expect(await panelInfo(page, 'Basic')).toMatchObject({ open: true, visible: true, position: 'absolute' });
+    // The browser reports the open <details> a task later, and only then does the panel go to the top layer.
+    await expect.poll(() => panelInfo(page, 'Basic')).toMatchObject({ open: true, visible: true, position: 'fixed' });
+    const panel = navbar(page).locator('details.dropdown[open] > .dropdown-menu').first();
+    await expect.poll(() => reachable(panel)).toBe(1);
+    const summary = (await navbar(page).locator('details.dropdown[open] > summary').first().boundingBox())!;
+    expect(Math.abs((await panel.boundingBox())!.y - (summary.y + summary.height))).toBeLessThan(3);
   });
 
   test('switching between dropdowns closes the previous and opens the next', async ({ page }) => {

@@ -530,7 +530,8 @@ export function DockPage() {
         <p>
           An app can have a layout per task, and swap it while the dock is on screen. Here the panes to read by have the widths
           the app chose, and the palettes to draw with take their place without <code>sizes</code>: each is fitted to its own
-          content, whatever stood there before, also in a split inside another.
+          content, whatever stood there before. Modify stands in a split inside another, where the pane before it was narrow, and
+          its tools wrap: one row where the column is wide enough.
         </p>
         <p>
           The toolbar holds a priority nav. What does not fit moves into More, and its panel opens over the dock, where neither
@@ -555,6 +556,8 @@ export function DockPage() {
                   <button type="button" className="btn btn-sm btn-light" onClick={() => setLastAction(item.label ?? null)}>{item.label}</button>
                 )}
               />
+            ) : pane === 'modify' ? (
+              <Palette label="Modify tools" tools={MODIFY_TOOLS} vertical={false} />
             ) : (
               cadContent(pane, orientation, () => null)
             )

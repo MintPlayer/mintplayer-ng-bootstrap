@@ -260,7 +260,8 @@
   <p>
     An app can have a layout per task, and swap it while the dock is on screen. Here the panes to read by have the widths
     the app chose, and the palettes to draw with take their place without <code>sizes</code>: each is fitted to its own
-    content, whatever stood there before, also in a split inside another.
+    content, whatever stood there before. Modify stands in a split inside another, where the pane before it was narrow, and
+    its tools wrap: one row where the column is wide enough.
   </p>
   <p>
     The toolbar holds a priority nav. What does not fit moves into More, and its panel opens over the dock, where neither
@@ -286,7 +287,7 @@
           </div>
         }
         @case ('modify') {
-          <div class="cad-palette" [class.cad-palette--vertical]="orientation === 'vertical'" role="group" aria-label="Modify tools">
+          <div class="cad-palette" role="group" aria-label="Modify tools">
             @for (tool of modifyTools; track tool.name) {
               <button type="button" class="cad-tool" [attr.aria-label]="tool.name" [title]="tool.name">{{ tool.glyph }}</button>
             }

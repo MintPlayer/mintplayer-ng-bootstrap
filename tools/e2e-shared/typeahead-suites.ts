@@ -1,4 +1,5 @@
 import type { Locator, Page, test as testBase, expect as expectBase } from '@playwright/test';
+import { reachable } from './dock-task-suites';
 
 type Test = typeof testBase;
 type Expect = typeof expectBase;
@@ -83,6 +84,22 @@ export function typeaheadSuite(test: Test, expect: Expect, { path }: TypeaheadSu
       const option = (await listboxOf(input)).getByRole('option').first();
       await expect(option).toHaveCSS('white-space', 'pre'); // beats the component layer
       await expect(option).toHaveCSS('padding-left', '7px'); // beats the Bootstrap layer
+    });
+
+    test('the list is not cut off by the box the input is in (#512)', async ({ page }) => {
+      const input = combobox(page, 'Artist, highlighted');
+      const field = page.locator('.mp-typeahead').filter({ has: input });
+      await field.evaluate((el) => {
+        const box = el.parentElement as HTMLElement;
+        box.style.overflow = 'hidden';
+        box.style.height = `${el.getBoundingClientRect().bottom - box.getBoundingClientRect().top + 4}px`;
+      });
+      await input.fill('mi');
+      const listbox = await listboxOf(input);
+      await expect(listbox.getByRole('option')).toHaveCount(2);
+      await expect.poll(() => reachable(listbox)).toBe(1);
+      await listbox.getByRole('option').last().click();
+      await expect(input).toHaveAttribute('aria-expanded', 'false');
     });
 
     test('a superseded slow request is aborted and only the newest answer shows', async ({ page }) => {

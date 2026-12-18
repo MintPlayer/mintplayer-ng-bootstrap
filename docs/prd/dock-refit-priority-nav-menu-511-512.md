@@ -4,7 +4,7 @@ Issues: [#511](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/511)
 [#512](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/512) · Plan:
 [dock-refit-priority-nav-menu-511-512-plan.md](./dock-refit-priority-nav-menu-511-512-plan.md) · Spikes:
 `docs/prd/spikes/issue-511/`, `docs/prd/spikes/issue-512/` · Status: **Decided with the owner,
-2026-12-18 (§8). Nothing is built.**
+2026-12-18 (§8), and implemented. Open: S5, and the owner's checks (plan, M10).**
 
 Three read-only investigators read `master` 67c9eae59: the dock and the splitter, the priority nav and the overlays, and
 the earlier decisions with Mercator's code (MintPlayer.Spark, `origin/feat/mercator-command-ui`, cea985fdf). The main
@@ -158,9 +158,11 @@ S9 reproduced both: in a box that clips and in the dock, 0% of the list and 14% 
   - Once hydrated, the button loses `popovertarget` and the panel becomes the manual popover of D5. The browser closes a
     popover whose type changes. Today hydration closes an open panel as well.
 - **D13. Without JavaScript, the navbar's dropdown stays a `<details>`.** On a wide screen its top-level panel becomes
-  `position: fixed`, anchored to its trigger with a `position-area`, and capped at `calc(100% - 1rem)` of the room below
-  (S8). It escapes `overflow: hidden`, but not a dock or a clipped, transformed parent. Where a browser has no anchor
-  positioning, today's rules stay.
+  `position: fixed` and anchored to its trigger (S8). It escapes `overflow: hidden`, but not a parent with containment or a
+  transform that clips. Where a browser has no anchor positioning, today's rules stay.
+  - As built, for More and for the navbar: the edges are anchored (`top: anchor(bottom)`) rather than a `position-area`,
+    since a panel of 30 items ran off the screen with the latter. A long panel goes to a side with at least a third of the
+    screen, and scrolls there.
 
 **Rejected**
 
@@ -197,7 +199,9 @@ S5 doesn't block the work.
 
 ## 6. Out of scope
 
-- **A navbar in a dock, or in a clipped, transformed parent, without JavaScript** (D13).
+- **A navbar in a parent that clips and has containment or a transform, without JavaScript** (D13). The dock has such
+  containment, but there it doesn't come up: without JavaScript a dock shows no pane content at all, since every front
+  teleports it into hosts the core makes in the browser.
 - **Mercator's clean-up**, in MintPlayer.Spark, after the release:
   - the `.priority-nav-overflow-open` rule (`editor.component.scss:135-142`) **must** go: it sets `position` and `inset`,
     unlayered, so it would override the panel's place;
@@ -228,7 +232,7 @@ Tests come first, as in #492–#509: written before the fix and recorded red by 
   - a priority nav in a toolbar of the dock demo: all of the panel can be pressed, Tab goes into it, a dropdown opened
     from it is on top, and it flips in the bottom tray;
   - a typeahead and a navbar in a box that clips;
-  - without JavaScript: More in the same toolbar, two priority navs on a page, and `navbar-nojs.spec.ts`, which keeps its
+  - without JavaScript: two priority navs on a page, each in a box that clips, and `navbar-nojs.spec.ts`, which keeps its
     tests and gets one for a navbar in a box that clips.
 
   The React demo gets the #511 test as well, since React renders in a later task (#498 S2).

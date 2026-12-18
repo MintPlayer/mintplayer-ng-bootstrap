@@ -2,7 +2,7 @@
 
 PRD: [dock-refit-priority-nav-menu-511-512.md](./dock-refit-priority-nav-menu-511-512.md)
 
-Status: **Decided, 2026-12-18. Every spike but S5 is done.** Branch `fix/511-512-dock-refit-priority-nav-menu`, from
+Status: **Decided and implemented, 2026-12-18. Open: S5 and M10.** Branch `fix/511-512-dock-refit-priority-nav-menu`, from
 `master` at `67c9eae59` (after #510). One pull request for everything.
 
 **Every library stays zoneless (PRD R6).** Tests first. The sweep runs once, at the end. Push once.
@@ -18,14 +18,14 @@ Status: **Decided, 2026-12-18. Every spike but S5 is done.** Branch `fix/511-512
 | S7 | D7 on the overlays there are, and an overlay that fades out; settles D7 | yes |
 | S8 | Escaping without JavaScript: More, two navs on a page, the navbar | yes |
 | S9 | The typeahead and the navbar cut off in a clipping box and in the dock, with scripts on | yes |
-| M1 | #511 specs, red: the splitter, the Lit dock with honest stubs | |
-| M2 | D1 in `splitter.core.ts`; D2 in `fitPending`; D3 in `pushSplitSizes` | |
-| M3 | D7 in `overlay-stack.ts`, with its specs | |
-| M4 | D5, D6, D8, D9, D12 in the priority nav: core, template, sheet, specs, the reattach row | |
-| M5 | D10 in the typeahead | |
-| M6 | D11 and D13 in the navbar | |
-| M7 | Demos: a button that replaces a weighted layout, and a priority nav in a dock toolbar (Angular, React, Vue) | |
-| M8 | e2e (PRD §7), the READMEs, `CHANGELOG.md` | |
+| M1 | #511 specs, red: the splitter, the Lit dock with honest stubs | yes |
+| M2 | D1 in `splitter.core.ts`; D2 in `fitPending`; D3 in `pushSplitSizes` | yes |
+| M3 | D7 in `overlay-stack.ts`, with its specs | yes |
+| M4 | D5, D6, D8, D9, D12 in the priority nav: core, template, sheet, specs, the reattach row | yes |
+| M5 | D10 in the typeahead | yes |
+| M6 | D11 and D13 in the navbar | yes |
+| M7 | Demos: a button that replaces a weighted layout, and a priority nav in a dock toolbar (Angular, React, Vue) | yes |
+| M8 | e2e (PRD §7), the READMEs, `CHANGELOG.md` | yes |
 | M9 | Sweep and pull request: `compile-components-check`, `codegen`, `cem`, the ui-core, Lit and Angular unit specs, the conformance specs, the dock, priority nav, typeahead and navbar e2e | |
 | M10 | The owner: the nested fit in the demo (Q5). A real iPhone and Android phone: the panel above and below the nav, scrolling it, with the address bar moving | |
 

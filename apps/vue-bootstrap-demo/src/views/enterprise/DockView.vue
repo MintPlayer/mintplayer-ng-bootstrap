@@ -443,7 +443,8 @@ layout.value = isDockPaneOpen(layout.value, pane)
       <p>
         An app can have a layout per task, and swap it while the dock is on screen. Here the panes to read by have the widths
         the app chose, and the palettes to draw with take their place without <code>sizes</code>: each is fitted to its own
-        content, whatever stood there before, also in a split inside another.
+        content, whatever stood there before. Modify stands in a split inside another, where the pane before it was narrow, and
+        its tools wrap: one row where the column is wide enough.
       </p>
       <p>
         The toolbar holds a priority nav. What does not fit moves into More, and its panel opens over the dock, where neither
@@ -458,7 +459,7 @@ layout.value = isDockPaneOpen(layout.value, pane)
           <div v-if="pane === 'drawing'" class="cad-drawing" role="img" aria-label="Drawing canvas"></div>
           <div
             v-else-if="pane === 'draw' || pane === 'modify'"
-            :class="['cad-palette', { 'cad-palette--vertical': orientation === 'vertical' }]"
+            :class="['cad-palette', { 'cad-palette--vertical': pane === 'draw' && orientation === 'vertical' }]"
             role="group"
             :aria-label="pane === 'draw' ? 'Draw tools' : 'Modify tools'"
           >

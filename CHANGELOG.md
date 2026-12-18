@@ -49,6 +49,30 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Fixed
 
+- **Dock: a tool stack in a layout that replaces another is fitted to its own content (issue #511).** Where a layout
+  without `sizes` replaced one with them, a stack with a `size` took over the width or height of the panel that stood in
+  its place, and kept it as a weight: the splitter left that panel's inline size on it, and the dock measured that. The
+  splitter now takes it off as soon as a panel is sized by its content. Two fits at once (a palette in a column whose own
+  width is still being settled) are done from the outside in, so the palette is measured at the width it ends up with, and
+  what the dock stores is what is on screen. An app that added `sizes` to work around this can drop them.
+- **Priority nav: no container cuts the More panel off (issue #512).** The panel was positioned inside the nav, so in a dock
+  toolbar, or in any box that clips, nothing of it showed. It is now a native popover in the browser's top layer: under the
+  nav's end edge or above it, as high as the room allows, scrolling from there. It stays inside the nav in the DOM, so your
+  component styles still apply. It closes when its last item fits again, or when the nav is moved in the page, and a focused
+  item that moves back into the strip keeps the focus. **If you position `.priority-nav-overflow-open` yourself, remove that
+  rule:** it would override the panel's place. Without JavaScript, More is now a button that opens the same popover, so it
+  escapes too.
+- **Typeahead: no container cuts the suggestions off (issue #512).** The list opens in the top layer as well, as wide as
+  its input.
+- **Navbar: no container cuts a wide bar's dropdown off (issue #512).** It opens in the top layer, as its submenus did
+  already; without JavaScript it is fixed to the screen at its trigger, where the browser has CSS anchor positioning. It is
+  still a `<details>`, and a collapsed bar behaves as before.
+- **Overlays: one opened from a popover stands over it (issue #512).** A dropdown, tooltip, popover, modal or offcanvas
+  opened while a native popover is open (More, a picker, a datatable filter) joins it in the top layer, until it has faded
+  out. Before, it could end up behind it.
+- **Overlays: a panel wider than the room beside its anchor still flips to the other side (found in #512).** The check for
+  room also asked for it sideways, so a wide panel at the edge of the screen never flipped, and could cover its trigger.
+
 - **Sortable: focus follows an item that carries a connected list of its own (found in #509).** After a move by
   keyboard to a later list that was drawn anew, the focus went to the first item of the carried list.
 
@@ -124,6 +148,15 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
   `TYPEAHEAD_DEFAULTS`, the colour defaults and the checkbox/card manifests' input fields are now
   typed by kind. Attribute, scope and selector names keep their literal types: renaming one is an
   API change. This release counts as one API change; later CSS or timing tweaks are patches.
+
+### Removed
+
+- **Priority nav: the checkbox that opened More without JavaScript (issue #512).** A button with `popovertarget` replaced
+  it, so the classes `priority-nav-more-checkbox` and `priority-nav-more-toggle-noscript` are gone. The button has the
+  class `priority-nav-more-toggle`, before and after hydration.
+- **`@mintplayer/ui-core/overlay`: `trackOpenSide` and `OpenSideTarget` (issue #512).** Only the typeahead used them.
+  `showBeside` is what it uses now: it shows a native popover beside an anchor, sizes it to the room, and follows the
+  anchor.
 
 ### Breaking
 
