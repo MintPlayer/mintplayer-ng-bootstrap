@@ -2,8 +2,8 @@
 
 PRD: [dock-refit-priority-nav-menu-511-512.md](./dock-refit-priority-nav-menu-511-512.md)
 
-Status: **Draft, 2026-12-18. S1–S4 are done, nothing is built.** Branch `fix/511-512-dock-refit-priority-nav-menu`, from
-`master` at `67c9eae59` (after #510). One pull request for both issues.
+Status: **Decided, 2026-12-18. S1–S4 and S8 are done, nothing is built.** Branch `fix/511-512-dock-refit-priority-nav-menu`, from
+`master` at `67c9eae59` (after #510). One pull request for everything.
 
 **Every library stays zoneless (PRD R6).** Tests first. The sweep runs once, at the end. Push once.
 
@@ -16,16 +16,20 @@ Status: **Draft, 2026-12-18. S1–S4 are done, nothing is built.** Branch `fix/5
 | S5 | Mercator's layouts against D1–D3, without its workaround (a Spark session; doesn't block) | open |
 | S6 | A nav that the dock moves while its panel is open, in Angular, React and Vue; settles D9 | open |
 | S7 | D7 on the overlays there are, and an overlay that fades out; settles D7 | open |
+| S8 | Escaping without JavaScript: More, two navs on a page, the navbar | yes |
+| S9 | The typeahead and the navbar cut off in a clipping box and in the dock, with scripts on; before M5 and M6 | open |
 | M1 | #511 specs, red: the splitter, the Lit dock with honest stubs | |
 | M2 | D1 in `splitter.core.ts`; D2 in `fitPending`; D3 in `pushSplitSizes` | |
 | M3 | D7 in `overlay-stack.ts`, with its specs (after S7) | |
-| M4 | D5, D6, D8, D9 in the priority nav: core, template, sheet, specs, the reattach row (after S6) | |
-| M5 | Demos: a button that replaces a weighted layout, and a priority nav in a dock toolbar (Angular, React, Vue) | |
-| M6 | e2e (PRD §7), the READMEs, `CHANGELOG.md` | |
-| M7 | Sweep and pull request: `compile-components-check`, `codegen`, `cem`, the ui-core, Lit and Angular unit specs, the conformance specs, the dock and priority nav e2e | |
-| M8 | A real iPhone and Android phone: the panel above and below the nav, scrolling it, with the address bar moving | |
+| M4 | D5, D6, D8, D9, D12 in the priority nav: core, template, sheet, specs, the reattach row (after S6) | |
+| M5 | D10 in the typeahead | |
+| M6 | D11 and D13 in the navbar | |
+| M7 | Demos: a button that replaces a weighted layout, and a priority nav in a dock toolbar (Angular, React, Vue) | |
+| M8 | e2e (PRD §7), the READMEs, `CHANGELOG.md` | |
+| M9 | Sweep and pull request: `compile-components-check`, `codegen`, `cem`, the ui-core, Lit and Angular unit specs, the conformance specs, the dock, priority nav, typeahead and navbar e2e | |
+| M10 | The owner: the nested fit in the demo (Q5). A real iPhone and Android phone: the panel above and below the nav, scrolling it, with the address bar moving | |
 
-M1–M2 and M3–M4 don't depend on each other.
+M1–M2 don't depend on the rest. M5 and M6 come after M3, since an overlay can open over them too.
 
 ## What each milestone changes
 
@@ -56,7 +60,17 @@ where they are.
 - the sheet gets a `:popover-open` rule that reads `--mp-anchored-left`, `--mp-anchored-top` and the room, resets the
   browser's popover styles, and hides a hydrated panel that isn't open;
 - `measure()` closes the panel when nothing overflows any more;
-- the disposer clears `open`.
+- the disposer clears `open`;
+- before hydration: the button with `popovertarget` in place of the checkbox and its label, `popover` on the panel, and the
+  anchored rules in the sheet. The button is the same node after hydration, so the focus stays on it.
+
+**M5** (`typeahead/src/`): `popover: 'manual'` on the listbox bag once hydrated. `trackOpenSide` gives way to `placeBeside` with
+`trackBeside`, and the list gets the input's width as a custom property. `data-side` stays.
+
+**M6** (`navbar/src/`): `connectDropdownDisclosure` gives a top-level panel `popover: 'manual'` too, once hydrated and wide.
+`onToggle` shows and places it as it does a submenu, below its trigger, and `fitPanel` keeps the cap. The bar can change
+between wide and narrow while a dropdown is open. The sheet gets D13's rules under `:not([data-mp-hydrated])`, inside
+`@supports`.
 
 ## The spikes that are left
 
@@ -71,8 +85,13 @@ where they are.
   modal opened from a picker. Read pixels, not `elementFromPoint` (S4). Then close each, and watch whether it drops
   behind the popover during its fade. If it does, `close()` keeps the popover until the phase is `closed`.
 
+- **S9** puts a typeahead and a navbar in the #512 harness, in its clipping box and in the dock, before and after.
+
 ## Traps
 
+- **Two anchors with one name**: the last one on the page wins. Put an `anchor-scope` on every element that names one (S8).
+- **`100%` in a cap changes its meaning** with the panel's place: the trigger's height when absolute, the screen's when fixed,
+  the room in a `position-area` (S8: a 24px menu).
 - **`elementFromPoint` skips inert content.** A modal makes everything behind it inert, so a hit test says the modal covers
   the panel while the panel is painted over it. Read a pixel.
 - **A dock element given `display: block` loses its grid**, and its bottom tray lands at the top. Style a probe's dock with

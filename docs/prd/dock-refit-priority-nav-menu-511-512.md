@@ -3,12 +3,12 @@
 Issues: [#511](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/511) ·
 [#512](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/512) · Plan:
 [dock-refit-priority-nav-menu-511-512-plan.md](./dock-refit-priority-nav-menu-511-512-plan.md) · Spikes:
-`docs/prd/spikes/issue-511/`, `docs/prd/spikes/issue-512/` · Status: **Draft, 2026-12-18. Nothing is built. The
-owner's answers to §8 are open.**
+`docs/prd/spikes/issue-511/`, `docs/prd/spikes/issue-512/` · Status: **Decided with the owner,
+2026-12-18 (§8). Nothing is built.**
 
 Three read-only investigators read `master` 67c9eae59: the dock and the splitter, the priority nav and the overlays, and
 the earlier decisions with Mercator's code (MintPlayer.Spark, `origin/feat/mercator-command-ui`, cea985fdf). The main
-session reproduced both issues in Chromium, Firefox and WebKit and tried the candidate fixes there (S1–S4). Both issues
+session reproduced both issues in Chromium, Firefox and WebKit and tried the candidate fixes there (S1–S4, S8). Both issues
 are real. **Each proposes a fix that turned out not to be enough:**
 
 - #511's two fixes both leave a nested tool stack fitted wrongly, and paint a frame at the old width (S1, S2).
@@ -20,7 +20,8 @@ are real. **Each proposes a fix that turned out not to be enough:**
 panel stood. The dock fits it to the width of that panel, not to its own, and keeps that as a weight.
 
 **#512.** The priority nav's "More" panel is `position: absolute` in the nav. In a container that clips, such as the
-dock's toolbars, nothing of it shows.
+dock's toolbars, nothing of it shows. The owner added two popups with the same weakness: the typeahead's list and the
+navbar's dropdown on a wide screen.
 
 ## 2. What the code does today
 
@@ -78,14 +79,27 @@ Paths are under `libs/mintplayer-ui-core/`.
     (`priority-nav.core.ts:269`), so after a re-attach Escape does nothing. This breaks the attach rule of `CLAUDE.md`
     (#498 §10), and `_conformance/reattach.spec.ts` has no row for it.
 
+### 2.3 The typeahead and the navbar (added with Q2)
+
+From reading the code; S9 reproduces it before anything changes.
+
+- The typeahead's list is `position: absolute` under its input (`typeahead/src/styles/typeahead.scoped.scss:27`), with a
+  cap of 20rem. The core flips it over the input (`trackOpenSide`). Without JavaScript there is no list.
+- The navbar's top-level panel is `position: absolute` on a wide screen (`navbar/src/styles/navbar.scoped.scss:145`). Its
+  core caps the height when it opens (`fitPanel`, `navbar/src/navbar.ts:225`). On a narrow screen it unfolds inline.
+- **The navbar's submenus already are manual popovers**, shown on the `toggle` event and placed by `placePopover`.
+- Without JavaScript the navbar's dropdown is a `<details>`, also revealed by `:focus-within`. A submenu unfolds inline in
+  its parent panel, which is capped and scrolls (#458 Q14).
+
 ## 3. Requirements
 
 - **R1.** A stack being fitted is measured at its own size, wherever it lands and whatever stood there before.
 - **R2.** No frame is painted with a fitted stack at the size of the panel before it.
-- **R3.** An open More panel can be reached in full, in any container, on any side of the screen, at any length.
+- **R3.** An open More panel can be reached in full, in any container, on any side of the screen, at any length, with and
+  without JavaScript. With JavaScript the same goes for the typeahead's list and the navbar's dropdown.
 - **R4.** What is opened from the More panel, or over it, is on top of it.
-- **R5.** The keyboard, the no-JS tier and the panel's place in the document stay as they are. A consumer's selectors for
-  the panel keep working.
+- **R5.** The keyboard and each panel's place in the document stay as they are. A consumer's selectors for the panel keep
+  working. Without JavaScript the navbar keeps its inline submenus, its cap with a scroll, and its `:focus-within` reveal.
 - **R6.** Every library stays zoneless: nothing assumes that a front has rendered by a frame (`CLAUDE.md`).
 
 ## 4. Decisions
@@ -113,8 +127,8 @@ Paths are under `libs/mintplayer-ui-core/`.
 - **D5. The hydrated panel is a `popover="manual"`, where it stands now.** Opening calls `showPopover()` and places it with
   `placeBeside(nav, panel, 'bottom', 2, 8, 'end')`, or `'start'` when every item is in it, and `trackBeside` keeps it
   there. So it keeps its alignment to the nav, follows a scroll, flips above a nav at the bottom, and follows the
-  direction. Without JavaScript nothing changes: the attribute is only rendered once hydrated, and the `.noscript` rules
-  stay. The class `priority-nav-overflow-open` stays too.
+  direction. The class `priority-nav-overflow-open` stays. In a browser without popovers the panel opens as it does today.
+  D12 says what the panel is before hydration.
 - **D6. The panel is at most as high as the room on its larger side, and scrolls.** The core measures that room before it
   places the panel (S4: 30 items fit, above or below). It is a custom property that the sheet reads, so a consumer can
   set a lower `max-height`.
@@ -131,6 +145,22 @@ Paths are under `libs/mintplayer-ui-core/`.
     it again if it is still open.
 
   S6 settles how the core notices that, without a frame budget.
+- **D10. The typeahead's list is a `popover="manual"` once hydrated,** as wide as its input and placed like D5, with its cap
+  of 20rem or the room, whichever is less. The input keeps the focus and every ARIA attribute.
+- **D11. The navbar's top-level dropdown is one too, on a wide screen,** shown and placed by the code that does it for the
+  submenus. The `<details>` stays the carrier of the open state. On a narrow screen it stays inline, so the attribute goes
+  when the bar collapses.
+- **D12. Without JavaScript, More is a `<button popovertarget>` and its panel a `popover`,** anchored to the nav by a name
+  with an `anchor-scope` (S8). The hidden checkbox and its label go.
+  - Without anchor positioning the panel keeps the browser's own place, the middle of the screen.
+  - Without popovers at all, the panel is always visible under the nav (`@supports not selector(:popover-open)`), so its
+    items can still be reached.
+  - Once hydrated, the button loses `popovertarget` and the panel becomes the manual popover of D5. The browser closes a
+    popover whose type changes. Today hydration closes an open panel as well.
+- **D13. Without JavaScript, the navbar's dropdown stays a `<details>`.** On a wide screen its top-level panel becomes
+  `position: fixed`, anchored to its trigger with a `position-area`, and capped at `calc(100% - 1rem)` of the room below
+  (S8). It escapes `overflow: hidden`, but not a dock or a clipped, transformed parent. Where a browser has no anchor
+  positioning, today's rules stay.
 
 **Rejected**
 
@@ -141,7 +171,9 @@ Paths are under `libs/mintplayer-ui-core/`.
 | Clear every panel's inline size when one is locked | The others would jump to even shares for a frame, also where they have weights |
 | #512's proposal: `position: fixed` in place | 0 to 43% reachable in the dock (S3) |
 | The same, corrected for the containing block | In the right place, but still cut off at the dock's edge, so also for a window near it |
-| Teleport the panel to `<body>`, as the button bar does | Tab from More skips the panel (S3). It also breaks the no-JS selector, Mercator's styles and e2e tests, and our own specs, which all look for the panel in the nav |
+| Teleport the panel to `<body>`, as the button bar does | Tab from More skips the panel (S3). It also breaks Mercator's styles and e2e tests, and our own specs, which all look for the panel in the nav |
+| Put `[bsDropdown]` on More | It announces a menu or a dialog, and it closes when the focus leaves it, so a menu opened from an item would close it (from the code) |
+| The navbar as a button with `popovertarget` | It would escape a dock too, but undoes #458 Q14: no `:focus-within` reveal, no inline submenus, and a phone would need something else |
 | Make it the button bar's menu | #483 decided the panel stays a disclosure with links |
 | `popover="auto"` | A press in a dropdown opened from the panel lies outside it, and would close it |
 | Take `contain` off the dock, or `overflow: hidden` off its trays | Both are there by design, and any other container that clips would still cut the panel off |
@@ -158,14 +190,14 @@ Paths are under `libs/mintplayer-ui-core/`.
 | S5 | Do D1–D3 fit Mercator's own layouts, with its `sizes` workaround taken out? | open, in a Spark session |
 | S6 | Does the panel survive a move of the nav in the dock, in Angular, React and Vue, where the core isn't re-attached? What tells the core? | open |
 | S7 | D7 on the overlays there are: a dropdown and a tooltip in a datatable filter panel, a modal from a picker. And an overlay that fades out: does it drop behind the panel while it fades? | open |
+| S8 | Can a panel escape a clipping parent without JavaScript, and what would the navbar lose? | done: `spikes/issue-512/S8-without-javascript.md` |
+| S9 | Are the typeahead's list and the navbar's dropdown cut off in a clipping parent and in the dock? | open |
 
-S5 doesn't block the work. S7 settles D7 and S6 settles D9, so they come before M3 and M4.
+S5 doesn't block the work. S7 settles D7 and S6 settles D9, so they come before M3 and M4. S9 comes before M5 and M6.
 
 ## 6. Out of scope
 
-- **Other popups that a container can cut off.** The typeahead's list (`typeahead.scoped.scss:27`) and the navbar's
-  top-level dropdown on a wide screen (`navbar.scoped.scss:145`) are `position: absolute` in their own tree. The other
-  popups in ui-core are in the top layer, in a body host, or native. See Q2.
+- **A navbar in a dock, or in a clipped, transformed parent, without JavaScript** (D13).
 - **Mercator's clean-up**, in MintPlayer.Spark, after the release:
   - the `.priority-nav-overflow-open` rule (`editor.component.scss:135-142`) **must** go: it sets `position` and `inset`,
     unlayered, so it would override the panel's place;
@@ -186,27 +218,31 @@ Tests come first, as in #492–#509: written before the fix and recorded red by 
 
   The stubs there return a fixed width and ignore the inline one, which hides this bug. They must return
   `style.width` when it is set.
-- **ui-core `priority-nav.core.spec.ts` and `.aria.spec.ts`**: `popover` only once hydrated; D8 with the focus; D9's detach;
+- **ui-core `priority-nav.core.spec.ts` and `.aria.spec.ts`**: the server's `popovertarget` and the hydrated `popover`; D8 with the focus; D9's detach;
   and a row in `_conformance/reattach.spec.ts`.
 - **ui-core overlay specs**: `openOverlay` with and without an open popover, and `close()`. jsdom has no `showPopover`, so
   the specs stub it, and the core must work without it.
 - **e2e in the ng demo** (Chromium, Firefox):
-  - `dock-late-layout.spec.ts`: a button that replaces a weighted layout, and the fitted stack against its content;
+  - `dock-late-layout.spec.ts`: a button that replaces a weighted layout, and the fitted stack against its content. The
+    nested case counts the frames at an in-between height. **More than one goes back to the owner (Q5)**;
   - a priority nav in a toolbar of the dock demo: all of the panel can be pressed, Tab goes into it, a dropdown opened
-    from it is on top, and it flips in the bottom tray.
+    from it is on top, and it flips in the bottom tray;
+  - a typeahead and a navbar in a box that clips;
+  - without JavaScript: More in the same toolbar, two priority navs on a page, and `navbar-nojs.spec.ts`, which keeps its
+    tests and gets one for a navbar in a box that clips.
 
   The React demo gets the #511 test as well, since React renders in a later task (#498 S2).
-- **Docs**: the priority nav README (where the panel opens, its cap, how to style it), the dock README at :45 and :280,
+- **ui-core typeahead and navbar specs**: the attribute per state (closed, open, narrow), the cap, a re-attach while open.
+- **Docs**: the priority nav README (where the panel opens, its cap, how to style it, what happens without JavaScript), the dock README at :45 and :280,
   the doc comment of `overlay-stack.ts` on D7, `CHANGELOG.md` under Fixed, with the note for anyone who positions
   `.priority-nav-overflow-open` themselves.
 
-## 8. Questions for the owner
+## 8. The owner's decisions (2026-12-18)
 
-- **Q1. D7 changes the shared overlay stack.** It is needed for a dropdown opened from More, which Mercator has, and it
-  puts overlays opened from a picker on top as well. Do it here? **Recommended: yes.** Without it, #512's fix trades a
-  hidden panel for a hidden menu.
-- **Q2. The typeahead and the navbar dropdown have #512's defect too.** Fix them here, or file an issue?
-  **Recommended: an issue.** Nobody has reported them, and each has its own no-JS and phone rules.
-- **Q3. One frame in a nested fit.** With D2 the inner stack is right one frame after the outer one. In that first frame
-  it has its own size, but for the width of the column before (S2: 123px, then 75px). **Recommended: accept it.** It
-  only shows when a layout replaces another whose column had a different width.
+| | Question | Decision |
+|---|---|---|
+| Q1 | Where does the open More panel live? | In the nav, as a native popover. The shared overlay stack changes with it (D5, D7) |
+| Q2 | The typeahead and the navbar's dropdown can be cut off too. Fix them here? | Yes, both, in this pull request (D10, D11). The main session had recommended an issue |
+| Q3 | Should More and the navbar also escape without JavaScript? | Yes (D12, D13). The main session had recommended to leave it |
+| Q4 | How does the navbar do that? | It keeps `<details>` and everything it does today (D13) |
+| Q5 | Is one frame at an in-between height fine in a nested fit (S2: 123px, then 75px)? | Try it and see. The Angular e2e counts the frames, and the owner looks at it in the demo |
