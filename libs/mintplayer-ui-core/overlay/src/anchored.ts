@@ -9,7 +9,7 @@
  *
  * `start` and `end` are logical: in a right-to-left anchor, `start` is its right.
  */
-import { clampToViewport, fitsInViewport, placeFor, type AnchorBox, type PanelSize, type Viewport } from './placement';
+import { clampToViewport, placeFor, type AnchorBox, type PanelSize, type Viewport } from './placement';
 import type { OverlayPosition } from './types';
 
 export type AnchorSide = 'top' | 'bottom' | 'start' | 'end';
@@ -42,7 +42,9 @@ export const anchorSide = (side: unknown, fallback: AnchorSide): AnchorSide => (
 /**
  * The side and the position of a panel beside an anchor: the requested side
  * when it fits, else the opposite one when that does, else the requested side
- * pushed back into the viewport.
+ * pushed back into the viewport. A side fits when the panel has the room between
+ * the anchor and the edge it opens towards; across that, where both sides are
+ * the same, it is only pushed back.
  */
 export function besidePlacement(
   anchor: AnchorBox,
@@ -60,8 +62,9 @@ export function besidePlacement(
     const offsetX = s === 'start' || s === 'end' ? (physicalLeft ? -gap : gap) : 0;
     return placeFor({ ...position, offsetX }, anchor, panel, rtl);
   };
-  const order = [side, OPPOSITE[side]];
-  const chosen = order.find((s) => fitsInViewport(at(s), panel, viewport)) ?? side;
+  const axis = side === 'top' || side === 'bottom' ? 'top' : 'left';
+  const fits = (s: AnchorSide) => clampToViewport(at(s), panel, viewport)[axis] === at(s)[axis];
+  const chosen = [side, OPPOSITE[side]].find(fits) ?? side;
   const placed = clampToViewport(at(chosen), panel, viewport);
   return { side: chosen, left: Math.round(placed.left), top: Math.round(placed.top) };
 }

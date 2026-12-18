@@ -232,9 +232,10 @@ export interface DropdownDisclosureOptions {
   /** A descendant link's route is active. */
   active?: boolean;
   /**
-   * Script runs: a submenu's panel becomes a manual popover, which the navbar's
-   * attachment shows in the top layer next to its trigger, so the panel it sits
-   * in can scroll without clipping it.
+   * Script runs: the panel becomes a manual popover, which the attachment of a
+   * wide navbar shows in the top layer next to its trigger, so nothing it sits
+   * in clips it: an ancestor of the bar (#512), or the scrolling panel around a
+   * submenu. Collapsed, the panel stays inline.
    */
   hydrated?: boolean;
 }
@@ -251,7 +252,7 @@ export function connectDropdownDisclosure(options: DropdownDisclosureOptions): D
     details: { class: submenu ? 'dropdown dropdown-submenu' : 'nav-item dropdown', name: `mp-navbar-${options.depth}` },
     summary: { class: classes(submenu ? 'dropdown-item' : 'nav-link', 'dropdown-toggle', options.active && 'active') },
     // Navigation, not a menu: never role=menu, whatever the hydration state.
-    panel: { ...connectDropdownMenu({ hydrated: false }), popover: submenu && options.hydrated ? 'manual' : null },
+    panel: { ...connectDropdownMenu({ hydrated: false }), popover: options.hydrated ? 'manual' : null },
   };
 }
 

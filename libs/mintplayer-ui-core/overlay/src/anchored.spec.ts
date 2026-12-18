@@ -31,6 +31,13 @@ describe('besidePlacement', () => {
     expect(placed.top).toBeGreaterThanOrEqual(8);
   });
 
+  it('flips also when the panel is too wide where it stands, which no side can help (#512)', () => {
+    // A narrow nav at the bottom left: its panel hangs from its end edge, and has to move into the screen anyway.
+    const wide = { width: 160, height: 200 };
+    expect(besidePlacement(box(0, 700, 60, 40), wide, viewport, 'bottom', 2, false, 'end')).toEqual({ side: 'top', left: 8, top: 498 });
+    expect(besidePlacement(box(20, 4, 50, 20), wide, viewport, 'top', 6, false)).toEqual({ side: 'bottom', left: 8, top: 30 });
+  });
+
   it('aligns flush with the start or end edge (a dropdown), mirrored in RTL', () => {
     expect(besidePlacement(anchor, panel, viewport, 'bottom', 2, false, 'start')).toEqual({ side: 'bottom', left: 100, top: 122 });
     expect(besidePlacement(anchor, panel, viewport, 'bottom', 2, false, 'end')).toEqual({ side: 'bottom', left: 110, top: 122 });

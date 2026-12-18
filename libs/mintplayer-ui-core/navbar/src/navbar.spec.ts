@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   attachNavbar,
   closeNavbarDropdowns,
@@ -10,6 +10,7 @@ import {
   type NavbarBag,
 } from './navbar';
 import { connectDropdownDisclosure, connectDropdownItem } from '@mintplayer/ui-core/dropdown';
+import { stubPopovers } from '../../overlay/src/testing/popovers';
 
 /**
  * Apply a bag the way the fronts do: null/false drops, true is an empty
@@ -36,14 +37,14 @@ function link(text: string, href: string | null = `#${text}`) {
 const DROPDOWN = { 'data-mps': 'dropdown' };
 
 function dropdown(depth: number, label: string, ...items: Node[]) {
-  const view = connectDropdownDisclosure({ depth });
+  const view = connectDropdownDisclosure({ depth, hydrated: true });
   return el('details', { ...view.details, ...DROPDOWN }, el('summary', { ...view.summary, ...DROPDOWN }, label), el('div', { ...view.panel, ...DROPDOWN }, ...items));
 }
 
 const menuItem = (...children: Node[]) => el('div', { ...connectDropdownItem({ active: false, disabled: false, value: undefined }, 'navigation'), ...DROPDOWN }, ...children);
 
-function mount() {
-  const view = connectNavbar({ id: 'n', hydrated: true });
+function mount(breakpoint: 'md' | 'xs' = 'md') {
+  const view = connectNavbar({ id: 'n', hydrated: true, breakpoint });
   const sub = dropdown(1, 'More', menuItem(link('deep')));
   const top = dropdown(0, 'Menu', menuItem(link('a')), menuItem(link('b')), sub);
   const root = el(
@@ -119,12 +120,13 @@ describe('connectDropdownDisclosure and items', () => {
     expect(top.panel['role']).toBeNull();
   });
 
-  // No popover in server HTML: an unshown popover is display:none, and without
+  // No popover in server HTML: an unshown popover can be display:none, and without
   // script the submenu must open inline below its trigger.
-  it('makes only a hydrated submenu panel a manual popover', () => {
+  it('makes a hydrated panel a manual popover, at every depth (#512)', () => {
     expect(connectDropdownDisclosure({ depth: 1 }).panel['popover']).toBeNull();
     expect(connectDropdownDisclosure({ depth: 1, hydrated: true }).panel['popover']).toBe('manual');
-    expect(connectDropdownDisclosure({ depth: 0, hydrated: true }).panel['popover']).toBeNull();
+    expect(connectDropdownDisclosure({ depth: 0 }).panel['popover']).toBeNull();
+    expect(connectDropdownDisclosure({ depth: 0, hydrated: true }).panel['popover']).toBe('manual');
   });
 
   it('marks the current page and disabled items', () => {
@@ -270,5 +272,117 @@ describe('attachNavbar', () => {
     expect((top as HTMLDetailsElement).open).toBe(true);
     closeNavbarDropdowns(root);
     expect((top as HTMLDetailsElement).open).toBe(false);
+  });
+});
+
+/**
+ * A wide bar's dropdown in the top layer (#512), where no ancestor can cut it off. `xs` is wide at any width (jsdom has no
+ * matchMedia, so any other breakpoint is narrow). The browser fires `toggle` in a later task; the tests fire it.
+ */
+describe('a dropdown of a wide bar (#512)', () => {
+  let open: () => Element[];
+  let dispose: () => void;
+  let bar: ReturnType<typeof mount>;
+  let summaryTop = 10;
+
+  const panelOf = (details: HTMLElement) => details.querySelector<HTMLElement>(':scope > .dropdown-menu')!;
+  const set = (details: HTMLDetailsElement, value: boolean) => {
+    details.open = value;
+    details.dispatchEvent(new Event('toggle'));
+  };
+  const start = (breakpoint: 'md' | 'xs') => {
+    bar = mount(breakpoint);
+    dispose = attachNavbar(bar.root);
+  };
+  const settled = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+
+  beforeEach(() => {
+    summaryTop = 10;
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.localName === 'summary') return new DOMRect(200, summaryTop, 80, 40);
+      const room = parseFloat(this.style.getPropertyValue('--mp-anchored-room')) || Infinity;
+      return new DOMRect(0, 0, 160, Math.min(300, room));
+    });
+    open = stubPopovers();
+  });
+  afterEach(() => {
+    dispose();
+    vi.restoreAllMocks();
+  });
+
+  it('opens in the top layer below its trigger, capped at the room, and leaves it again', () => {
+    start('xs');
+    const panel = panelOf(bar.top);
+    set(bar.top, true);
+    expect(open()).toEqual([panel]);
+    const at = (name: string) => panel.style.getPropertyValue(`--mp-anchored-${name}`);
+    expect([at('left'), at('top'), at('room')]).toEqual(['200px', '50px', '542px']);
+    set(bar.top, false);
+    expect(open()).toEqual([]);
+  });
+
+  it('opens above its trigger in a bar at the bottom', () => {
+    start('xs');
+    summaryTop = 540;
+    set(bar.top, true);
+    expect(panelOf(bar.top).style.getPropertyValue('--mp-anchored-top')).toBe('240px');
+  });
+
+  it('opens its submenu above it in the top layer, and closes both together', () => {
+    start('xs');
+    set(bar.top, true);
+    set(bar.sub, true);
+    expect(open()).toEqual([panelOf(bar.top), panelOf(bar.sub)]);
+    set(bar.top, false);
+    expect(bar.sub.open).toBe(false);
+    bar.sub.dispatchEvent(new Event('toggle'));
+    expect(open()).toEqual([]);
+  });
+
+  it('stays inline in a collapsed bar', () => {
+    start('md');
+    set(bar.top, true);
+    set(bar.sub, true);
+    expect(open()).toEqual([]);
+  });
+
+  it('shows one that was open before the front was live, once its panel is a popover', async () => {
+    bar = mount('xs');
+    panelOf(bar.top).removeAttribute('popover');
+    bar.top.open = true;
+    dispose = attachNavbar(bar.root);
+    expect(open()).toEqual([]);
+    panelOf(bar.top).setAttribute('popover', 'manual');
+    await settled();
+    expect(open()).toEqual([panelOf(bar.top)]);
+  });
+
+  it('closes when the bar moves in the document, which closes its popovers', async () => {
+    start('xs');
+    set(bar.top, true);
+    // Past the toggle event jsdom fires itself, which would show the panel again.
+    await settled();
+    document.body.appendChild(document.createElement('section')).append(bar.root);
+    window.dispatchEvent(new Event('scroll'));
+    await settled();
+    expect(bar.top.open).toBe(false);
+  });
+
+  it('closes what it showed when it stops', () => {
+    start('xs');
+    set(bar.top, true);
+    dispose();
+    expect(open()).toEqual([]);
+    expect(bar.top.open).toBe(false);
+  });
+
+  it('is capped in place where the browser has no popovers', () => {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover;
+    delete (HTMLElement.prototype as Partial<HTMLElement>).togglePopover;
+    start('xs');
+    set(bar.top, true);
+    expect(panelOf(bar.top).style.getPropertyValue('--mp-dropdown-max-height')).toBe('592px');
   });
 });

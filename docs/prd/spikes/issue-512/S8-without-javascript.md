@@ -60,6 +60,11 @@ and the bottom, and right to left inside a left-to-right page):
   right to left as a whole is fine. So the gap is a panel longer than the screen's room, in Firefox, without JavaScript, in a
   nav whose direction differs from the page's.
 
+**5. What was built,** from the fronts' own server markup and sheets (`server.ts`, `probe-noscript-built.mjs`), opened with
+Enter and with JavaScript off: 14 cases per engine. More is 100% pressable in all of them, the dock included, at 3 and at 30
+items, above a nav at the bottom, and right to left. The navbar's dropdown is too, with its submenu unfolded inline, except in
+the dock's containment, where it is cut off as it was before.
+
 ## What it means
 
 - **More becomes a real button with `popovertarget`**, and its checkbox goes. Without anchor positioning it falls back to the
