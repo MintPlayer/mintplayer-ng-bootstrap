@@ -292,6 +292,31 @@ test.describe('button bar (#483)', () => {
       await page.mouse.up();
       await expect(button(group(tools, 'Circle and more'), 'Rectangle')).toBeVisible();
     });
+
+    test('a flyout moves as one: by key past every flyout, with the focus, and by drag beside another', async ({ page }) => {
+      await page.getByTestId('customize-flyouts').click();
+      const tools = bar(page, 'Tools');
+      const line = button(group(tools, 'Line and more'), 'Line and more');
+      await line.focus();
+      // Twice: with the focus on a button inside it, the second press would take that button out.
+      for (const name of ['Modify', 'View']) {
+        await page.keyboard.press('Alt+PageDown');
+        await expect(button(group(group(tools, name), 'Line and more'), 'Line and more')).toBeFocused();
+      }
+      await expect(group(tools, 'Line and more').locator('[data-bb-action="button-menu"]')).toHaveCount(3);
+
+      const circle = button(group(tools, 'Circle and more'), 'Circle and more');
+      await circle.scrollIntoViewIfNeeded();
+      const into = button(group(tools, 'Trim and more'), 'Break');
+      const [a, b] = [(await circle.boundingBox())!, (await into.boundingBox())!];
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(a.x + a.width / 2 + 12, a.y + a.height / 2, { steps: 4 });
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+      await page.mouse.up();
+      await expect(group(group(tools, 'Modify'), 'Circle and more')).toBeVisible();
+      await expect(group(group(tools, 'Trim and more'), 'Circle and more')).toHaveCount(0);
+    });
   });
 
   test.describe('customize mode', () => {

@@ -86,6 +86,8 @@ vertical group stays one column.
 - **A right click lists them all**, as do a hold by touch or pen (half a second), <kbd>↓</kbd> (<kbd>→</kbd> in a vertical
   bar), <kbd>Shift</kbd>+<kbd>F10</kbd> and the menu key. The browser's own menu does not show there. The last line of
   the tooltip says so (`messages.flyoutHint`).
+- A choice from the list runs that command and closes the list, also when it is a toggle (in More a toggle keeps the
+  menu open).
 - Its `command` is the first one's. `applyButtonBarChange` keeps it so; the bar reads the list, not `command`.
 - It shows as pressed while any of its toggles is (`aria-pressed="mixed"` when that is not the first).
 - With one command it is an ordinary button; an empty one shows only in customize mode. A flyout holds no flyouts.
@@ -146,7 +148,7 @@ The `list` of a button is its group, or the flyout it stands in: the flyout's ow
 
 A flyout is a box among the group's buttons there. Its first control opens its options: Move to…, Move with the arrow
 keys and Take the flyout apart. Buttons go in and out of it as between two groups, by dragging, by keyboard and with
-"Move to…", and it has an "Add a command" of its own. "Make a flyout of it" in a button's options starts one.
+"Move to…", and it has an "Add a command" of its own. The flyout itself moves like a button, and never into another. "Make a flyout of it" in a button's options starts one.
 
 `applyButtonBarChange(groups, change, create?)` applies one, immutably: untouched groups keep their
 identity, and a change that does not concern `groups` returns `groups` itself. `create(label)` builds a new
