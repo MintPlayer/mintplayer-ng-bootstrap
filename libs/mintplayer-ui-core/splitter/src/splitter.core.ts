@@ -166,31 +166,36 @@ export const splitterCore = defineCore<
         return Number.isFinite(value) ? value : null;
       };
       return list.map((pane) => ({
-        locked: pane.hasAttribute('data-size'),
+        locked: isLocked(pane),
         min: number(pane, 'data-min-size') ?? base,
         max: number(pane, 'data-max-size') ?? Number.POSITIVE_INFINITY,
       }));
     };
 
+    const release = (pane: HTMLElement) => ['flex', 'width', 'height'].forEach((property) => pane.style.removeProperty(property));
+
     /** A locked pane is sized by the sheet (its content, or its fixed px); the others get their px inline. */
     const apply = (next: readonly number[]) => {
       const property = dim();
       const other = horizontal() ? 'height' : 'width';
-      const limits = limitsOf();
+      releaseLocked();
       panes().forEach((pane, k) => {
-        if (limits?.[k]?.locked) {
-          ['flex', 'width', 'height'].forEach((name) => pane.style.removeProperty(name));
-          return;
-        }
-        if (next[k] === undefined) return;
+        if (next[k] === undefined || isLocked(pane)) return;
         pane.style.setProperty('flex', '0 1 auto');
         pane.style.setProperty(property, `${next[k]}px`);
         pane.style.removeProperty(other);
       });
     };
 
-    const clearApplied = () =>
-      panes().forEach((pane) => ['flex', 'width', 'height'].forEach((property) => pane.style.removeProperty(property)));
+    const isLocked = (pane: HTMLElement) => pane.hasAttribute('data-size');
+    /**
+     * Take our px off the locked panes. As soon as a pane is locked, not in the frame that lays out again: a front
+     * reuses a panel's element for another panel (they are keyed by index), and whoever measures the locked one in the
+     * next frame, as the dock does to fit it, must read its own size and not the one that stood there (#511).
+     */
+    const releaseLocked = () => panes().filter(isLocked).forEach(release);
+
+    const clearApplied = () => panes().forEach(release);
 
     const VALUE_ATTRIBUTES = ['aria-valuenow', 'aria-valuemin', 'aria-valuemax', 'aria-valuetext'];
     const setIfChanged = (el: HTMLElement, name: string, value: string) => {
@@ -435,6 +440,7 @@ export const splitterCore = defineCore<
             const mine = records.filter(ours);
             const initial = mine.filter((record) => record.attributeName === 'data-initial-size');
             [...new Set(initial.map((record) => record.target as HTMLElement))].forEach(reapplyInitial);
+            releaseLocked();
             if (mine.length > initial.length) schedule();
           });
     mutations?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: [...LIMIT_ATTRIBUTES, 'data-initial-size'] });

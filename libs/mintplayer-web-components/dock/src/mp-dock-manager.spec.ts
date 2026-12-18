@@ -292,6 +292,32 @@ const holdFrames = () => {
   };
 };
 
+/**
+ * Holds the dock's render of the state a new layout leaves, until the returned function runs: the update that
+ * delivers the input passes, the one the core's state change asks for waits. So the dock's frame runs before the
+ * front has rendered the layout, as it does in React (a render in a later task) and can in zoneless Angular (a
+ * timer raced against a frame). `passes` is how many updates go through first: none, to hold the next state change.
+ */
+const holdRender = (passes = 1) => {
+  const element = dock as unknown as { scheduleUpdate(): unknown };
+  const own = element.scheduleUpdate.bind(element);
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  let updates = 0;
+  element.scheduleUpdate = () => {
+    updates += 1;
+    if (updates <= passes) return own();
+    return gate.then(() => {
+      delete (element as Partial<typeof element>).scheduleUpdate;
+      return own();
+    });
+  };
+  return open;
+};
+
+/** Lets the pending updates run without a frame: Lit updates in microtasks. */
+const microtasks = () => new Promise((resolve) => setTimeout(resolve));
+
 describe('a split the app gives late is fitted once it is on screen (#498)', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -315,32 +341,6 @@ describe('a split the app gives late is fitted once it is on screen (#498)', () 
       }
       return new DOMRect(0, 0, 0, 0);
     });
-
-  /**
-   * Holds the dock's render of the state a new layout leaves, until the returned function runs: the update that
-   * delivers the input passes, the one the core's state change asks for waits. So the dock's frame runs before the
-   * front has rendered the layout, as it does in React (a render in a later task) and can in zoneless Angular (a
-   * timer raced against a frame).
-   */
-  const holdRender = () => {
-    const element = dock as unknown as { scheduleUpdate(): unknown };
-    const own = element.scheduleUpdate.bind(element);
-    let open!: () => void;
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    let updates = 0;
-    element.scheduleUpdate = () => {
-      updates += 1;
-      if (updates === 1) return own();
-      return gate.then(() => {
-        delete (element as Partial<typeof element>).scheduleUpdate;
-        return own();
-      });
-    };
-    return open;
-  };
-
-  /** Lets the pending updates run without a frame: Lit updates in microtasks. */
-  const microtasks = () => new Promise((resolve) => setTimeout(resolve));
 
   async function mountWith(layout: DockLayout, options: { settled: boolean }): Promise<void> {
     dock = document.createElement('mp-dock-manager') as MpDockManager;
@@ -424,6 +424,103 @@ describe('a split the app gives late is fitted once it is on screen (#498)', () 
     dock.layout = showDockPane(beside('draw'), 'draw', SIZED);
     await settle();
     expect(share()).toBeCloseTo(120 / 900, 3);
+  });
+});
+
+describe('a tool stack where another panel stood (#511)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const SIZED: Record<string, DockPaneOptions> = {
+    ...PANES,
+    draw: { title: 'Draw', kind: 'tool', size: 'auto' },
+    modify: { title: 'Modify', kind: 'tool', size: 'auto' },
+    fixed: { title: 'Fixed', kind: 'tool', size: 320 },
+  };
+  const stack = (pane: string): DockSplitNode['children'][number] => ({ kind: 'stack', panes: [pane] });
+  const row = (children: DockSplitNode['children'], sizes?: number[]): DockLayout => ({
+    root: { kind: 'split', direction: 'horizontal', ...(sizes ? { sizes } : {}), children },
+  });
+  const column = (...panes: string[]): DockSplitNode => ({ kind: 'split', direction: 'vertical', children: panes.map(stack) });
+
+  const ownPx = (el: HTMLElement, axis: 'width' | 'height') => parseFloat(el.style[axis]) || 0;
+  /**
+   * jsdom lays nothing out, so this does what the browser does with a content-sized panel: an inline size wins over the
+   * content. Every row is 900px wide and every column 400px high. Draw asks for 120px across. Modify wraps: 75px high
+   * in a column of 300px or more, 123px in a narrower one.
+   */
+  const stubLayout = () =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('splitter')) return new DOMRect(0, 0, 900, 400);
+      if (!this.classList.contains('splitter-pane')) return new DOMRect(0, 0, 0, 0);
+      const pane = this.hasAttribute('data-size') ? (this.querySelector('[data-pane]')?.getAttribute('data-pane') ?? '') : '';
+      const around = this.parentElement?.closest<HTMLElement>('.splitter-pane');
+      const wide = !around || ownPx(around, 'width') >= 300;
+      const own = { draw: [120, 0], fixed: [320, 0], modify: [0, wide ? 75 : 123] }[pane] ?? [0, 0];
+      return new DOMRect(0, 0, ownPx(this, 'width') || own[0], ownPx(this, 'height') || own[1]);
+    });
+
+  async function mountWith(layout: DockLayout): Promise<void> {
+    dock = document.createElement('mp-dock-manager') as MpDockManager;
+    dock.layout = layout;
+    dock.panes = SIZED;
+    dock.paneRenderer = ({ pane }) => html`<input class="content" data-content=${pane} />`;
+    document.body.appendChild(dock);
+    await settle();
+    await settle();
+  }
+  const root = () => (dock.layout as DockLayoutSnapshot).root as DockSplitNode;
+  const widths = () =>
+    [...dock.querySelector('.dock-split > .splitter')!.querySelectorAll<HTMLElement>(':scope > .splitter-panel > .splitter-pane')].map((pane) => pane.style.width);
+
+  it.each([
+    ['narrower', [1, 14], 'draw', 120],
+    ['wider', [1, 1], 'draw', 120],
+    ['wider, at a fixed size', [1, 1], 'fixed', 320],
+    ['narrower, at a fixed size', [1, 14], 'fixed', 320],
+  ])('gets the size of its own content, not of a panel that was %s (D1)', async (_, before, pane, px) => {
+    stubLayout();
+    await mountWith(row([stack('explorer'), stack('editor')], before));
+    dock.layout = row([stack(pane), stack('editor')]);
+    await settle();
+    await settle();
+    expect(root().sizes![0]).toBeCloseTo(px / 900, 3);
+    expect(dock.querySelectorAll('.splitter-pane[data-size]')).toHaveLength(0);
+  });
+
+  it('is measured in a nested split once the split around it has its weights on screen (D2)', async () => {
+    stubLayout();
+    // The column starts at 90px and ends at 390: Draw takes 120 of 900 and the other two share the rest.
+    await mountWith(row([stack('explorer'), stack('editor'), column('search', 'settings')], [1, 8, 1]));
+    dock.layout = row([stack('draw'), stack('editor'), column('modify', 'settings')]);
+    await settle();
+    await settle();
+    await settle();
+    expect(root().sizes!.map((s) => Math.round(s * 900))).toEqual([120, 390, 390]);
+    expect((root().children[2] as DockSplitNode).sizes![0]).toBeCloseTo(75 / 400, 3);
+  });
+
+  it('shows the weights the fit stored, though the front renders the end of the fit late (D3)', async () => {
+    stubLayout();
+    const releaseFit = holdFrames();
+    dock = document.createElement('mp-dock-manager') as MpDockManager;
+    dock.layout = row([stack('draw'), stack('editor')]);
+    dock.panes = SIZED;
+    document.body.appendChild(dock);
+    for (let i = 0; i < 4; i += 1) await microtasks();
+    expect(dock.querySelectorAll('.splitter-pane[data-size]')).toHaveLength(1);
+
+    // The fit stores its weights; its render waits, and the dock's next frame runs first.
+    const releaseRender = holdRender(0);
+    releaseFit();
+    for (let i = 0; i < 3; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(dock.querySelectorAll('.splitter-pane[data-size]')).toHaveLength(1);
+    const releaseRest = holdFrames();
+    releaseRender();
+    for (let i = 0; i < 4; i += 1) await microtasks();
+    const shown = widths();
+    releaseRest();
+    expect(dock.querySelectorAll('.splitter-pane[data-size]')).toHaveLength(0);
+    expect(shown).toEqual(['120px', '780px']);
   });
 });
 

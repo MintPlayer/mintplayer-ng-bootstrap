@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import './generated';
 import type { MpSplitter } from './generated';
 import type { SplitterResizeEventDetail } from '@mintplayer/ui-core/splitter';
@@ -71,6 +71,32 @@ function record(el: HTMLElement): { type: string; detail: SplitterResizeEventDet
   );
   return log;
 }
+
+describe('a panel that becomes locked (#511)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** The render, and the observers it wakes, without an animation frame. */
+  const rendered = async (el: MpSplitter) => {
+    await Promise.all([...el.querySelectorAll('mp-splitter-panel')].map((panel) => (panel as unknown as { updateComplete: Promise<unknown> }).updateComplete));
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+
+  it.each(['auto', 320])('loses the size it had before the next frame, at size %s', async (size) => {
+    const el = await sized(3);
+    const [first] = el.querySelectorAll('mp-splitter-panel');
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0);
+    (first as unknown as { size: unknown }).size = size;
+    await rendered(el);
+    expect(panes(el)[0].hasAttribute('data-size')).toBe(true);
+    // What measures the panel in the next frame (the dock's fit) reads its own size, not the one it had.
+    expect(panes(el)[0].style.width).toBe('');
+    expect(panes(el)[0].style.flex).toBe('');
+    // The others keep theirs until the splitter lays out again.
+    expect(panes(el)[1].style.width).not.toBe('');
+    expect(panes(el)[2].style.width).not.toBe('');
+    frames.mockRestore();
+  });
+});
 
 describe('mp-splitter structure', () => {
   it('renders each panel as a divider plus a pane, the first divider hidden by the sheet', async () => {

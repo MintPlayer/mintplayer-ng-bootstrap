@@ -447,6 +447,7 @@ function attachDock(api: Api): () => void {
   const splitterAt = (path: DockPath | null) => (path ? splitterOf(byPath('.dock-split', formatPath(path))) : null);
   const panelsOf = (splitter: HTMLElement) =>
     Array.from(splitter.children).filter((el): el is HTMLElement => el.classList.contains('splitter-panel'));
+  const paneElementsOf = (splitter: HTMLElement) => panelsOf(splitter).map((panel) => panel.querySelector<HTMLElement>(':scope > .splitter-pane'));
   /** Divider k sits in front of panel k + 1. */
   const dividersOf = (splitter: HTMLElement | null): HTMLElement[] =>
     splitter
@@ -1320,8 +1321,9 @@ function attachDock(api: Api): () => void {
    * Push stored weights into each split's splitter as pixels, once per change. A split the app gave no weights
    * gets even ones (#498 D4: the layout keeps none until a fit or a resize writes them), unless one of its stacks
    * is being fitted: then the fit writes them (#504 S3). A split whose DOM still shows the split that stood at its
-   * path before is retried, like a splitter that has not attached yet (D2). Runs after every render
-   * (`afterRender`) and in the layout frame.
+   * path before is retried, like a splitter that has not attached yet (D2), and so is one that still shows a locked
+   * panel: its fit is over, but the front has not rendered that, and the splitter would leave the panel out of the
+   * weights (#511 D3). Runs after every render (`afterRender`) and in the layout frame.
    */
   const pushSplitSizes = (attempt = 0) => {
     let retry = false;
@@ -1339,7 +1341,8 @@ function attachDock(api: Api): () => void {
       const control = splitterControl(splitter);
       // The splitter renders its panels itself, after the dock in some fronts (Lit): sizes pushed before they are all
       // there are kept but not applied, so wait for them; their render calls this again (`afterRender`).
-      if (!control || split.dataset['children'] !== dockSplitSignature(node) || panelsOf(splitter).length !== node.children.length) {
+      const shown = paneElementsOf(splitter);
+      if (!control || split.dataset['children'] !== dockSplitSignature(node) || shown.length !== node.children.length || shown.some((pane) => pane?.hasAttribute('data-size'))) {
         retry = true;
         return;
       }
@@ -1351,6 +1354,19 @@ function attachDock(api: Api): () => void {
     });
     // A splitter attaches after its first render, and a front renders a new layout after this frame at times; try again next frame.
     if (retry && attempt < 10) frame(() => pushSplitSizes(attempt + 1));
+  };
+
+  /**
+   * Whether every split around this one shows its weights. A stack's size can depend on the panel it stands in (a
+   * toolbar that wraps is higher in a narrow column), and that panel may be waiting for a fit of its own (#511 D2).
+   */
+  const isSettled = (split: HTMLElement): boolean => {
+    const around = split.parentElement?.closest<HTMLElement>('.dock-split');
+    if (!around || !root.contains(around)) return true;
+    const path = parsePath(around.dataset['path']);
+    const node = path ? resolveSplitNode(path, work.root, work.floating) : null;
+    const splitter = splitterOf(around);
+    return !!node && !!splitter && pushed.get(splitter) === pushKey(node) && isSettled(around);
   };
 
   /** Fit the stacks of `panes` when they next render (#493 D2): their `size` for one frame, then a weight. */
@@ -1376,7 +1392,8 @@ function attachDock(api: Api): () => void {
    * and the split that stood at the same path before is not this one. Whether a
    * pane still has a split to be fitted in is read from the layout (D1), so a
    * split the front has not rendered yet is waited for, never given up on. A
-   * split that has no size yet (hidden, not laid out) waits too.
+   * split that has no size yet (hidden, not laid out) waits too, and so does one in a split that is itself still
+   * to get its weights (`isSettled`): nested fits run from the outside in, one render apart.
    */
   const fitPending = () => {
     const fitting = api.state().visual.fitting;
@@ -1392,9 +1409,9 @@ function attachDock(api: Api): () => void {
       const splitter = splitterOf(split);
       if (!node || !splitter || split.dataset['children'] !== dockSplitSignature(node)) return;
       const fresh = node.children.flatMap((child) => (child.kind === 'stack' ? child.panes.filter((pane) => fitting.includes(pane)) : []));
-      if (fresh.length === 0) return;
+      if (fresh.length === 0 || !isSettled(split)) return;
       const axis = node.direction === 'horizontal' ? 'width' : 'height';
-      const paneEls = panelsOf(splitter).map((panel) => panel.querySelector<HTMLElement>(':scope > .splitter-pane'));
+      const paneEls = paneElementsOf(splitter);
       const sized = node.children.map(
         (child) => child.kind === 'stack' && child.panes.some((pane) => fitting.includes(pane)) && dockStackStartSize(child, paneOptions()) !== null,
       );
