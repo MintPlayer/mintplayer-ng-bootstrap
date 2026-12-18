@@ -27,7 +27,7 @@ Status: **Decided and implemented, 2026-12-18. Open: S5 and M10.** Branch `fix/5
 | M7 | Demos: a button that replaces a weighted layout, and a priority nav in a dock toolbar (Angular, React, Vue) | yes |
 | M8 | e2e (PRD §7), the READMEs, `CHANGELOG.md` | yes |
 | M9 | Sweep and pull request: `compile-components-check`, `codegen`, `cem`, the ui-core, Lit and Angular unit specs, the conformance specs, the dock, priority nav, typeahead and navbar e2e | |
-| M10 | The owner: the nested fit in the demo (Q5). A real iPhone and Android phone: the panel above and below the nav, scrolling it, with the address bar moving | |
+| M10 | The owner: small and wide windows, with and without JavaScript (done, 2026-12-18). The nested fit in the demo (Q5). A real iPhone and Android phone: the panel above and below the nav, scrolling it, with the address bar moving | |
 
 M1–M2 don't depend on the rest. M5 and M6 come after M3, since an overlay can open over them too.
 

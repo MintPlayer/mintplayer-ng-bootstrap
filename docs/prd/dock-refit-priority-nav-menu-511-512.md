@@ -250,3 +250,9 @@ Tests come first, as in #492–#509: written before the fix and recorded red by 
 | Q3 | Should More and the navbar also escape without JavaScript? | Yes (D12, D13). The main session had recommended to leave it |
 | Q4 | How does the navbar do that? | It keeps `<details>` and everything it does today (D13) |
 | Q5 | Is one frame at an in-between height fine in a nested fit (S2: 123px, then 75px)? | Try it and see. The Angular e2e counts the frames, and the owner looks at it in the demo |
+
+**Q5, measured on what was built** (the Angular demo, "A layout that replaces another", 4 runs each in Chromium and Firefox):
+the nested palette is painted at 142px once and then at 72px, or at 72px at once. Never more than one frame in between, so it
+stays as decided, until the owner has looked at it. The `dock-task` e2e fails at two, in all three demos.
+
+**The owner's check, 2026-12-18:** works in small and wide windows, with JavaScript and without it.
