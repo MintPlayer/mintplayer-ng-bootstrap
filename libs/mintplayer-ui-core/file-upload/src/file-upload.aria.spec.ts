@@ -7,18 +7,24 @@ const inputs: FileUploadInputs = {
   accept: null,
   multiple: true,
   disabled: false,
+  folders: false,
+  listed: null,
   dropFilesCaption: 'Drop your files here',
   browseFilesCaption: 'Browse for files',
+  browseFolderCaption: 'Browse for a folder',
+  readingFolderCaption: 'Reading the folder…',
   label: 'File upload drop zone',
   inputLabel: 'Choose files to upload',
+  folderInputLabel: 'Choose a folder to upload',
   fileAddedAnnouncement: (name) => `Added ${name}`,
   filesAddedAnnouncement: (count) => `Added ${count} files`,
+  folderAddedAnnouncement: (name, count) => `Added ${count} files from ${name}`,
   progressLabel: (name) => `Upload progress for ${name}`,
   formatSize: null,
 };
 
 const upload = (name: string, size: number, progress = 0, index = 0) =>
-  ({ file: { name, size } as File, progress, index });
+  ({ file: { name, size } as File, path: name, progress, index });
 
 describe('file-upload', () => {
   it('is a named region holding a named native file input that the browse button labels', () => {
@@ -68,9 +74,22 @@ describe('file-upload', () => {
   });
 
   it('numbers new files on from those already added', () => {
-    const files = [new File(['1'], 'a.txt'), new File(['2'], 'b.txt')];
-    const list = { length: 2, item: (i: number) => files[i] ?? null } as unknown as FileList;
-    expect(toUploads(list, 3).map((u) => [u.file.name, u.index, u.progress])).toEqual([['a.txt', 3, 0], ['b.txt', 4, 0]]);
-    expect(toUploads(null, 0)).toEqual([]);
+    const found = ['a.txt', 'b.txt'].map((name) => ({ file: new File(['1'], name), path: name }));
+    expect(toUploads(found, [upload('c.txt', 1, 0, 2)]).map((u) => [u.path, u.index, u.progress])).toEqual([['a.txt', 3, 0], ['b.txt', 4, 0]]);
+  });
+
+  it('has a second named input for a folder, with a button of its own (#517)', () => {
+    expect(connectFileUpload(inputs, [], false, 'f1', false).folder).toBeNull();
+    const { folder } = connectFileUpload({ ...inputs, folders: true, name: 'docs', disabled: true }, [], false, 'f1', false);
+    expect(folder!.input).toMatchObject({ type: 'file', id: 'f1-folder', webkitdirectory: '', name: 'docs', disabled: '', 'aria-label': 'Choose a folder to upload' });
+    expect(folder!.browse['for']).toBe('f1-folder');
+    expect(folder!.caption).toBe('Browse for a folder');
+  });
+
+  it('is busy, and says why, while a folder is read (#517)', () => {
+    const view = connectFileUpload(inputs, [], false, 'f1', true, null, true);
+    expect(view.zone['aria-busy']).toBe('true');
+    expect(view.dropFilesCaption).toBe('Reading the folder…');
+    expect(connectFileUpload(inputs, [], false, 'f1', true).zone['aria-busy']).toBeNull();
   });
 });

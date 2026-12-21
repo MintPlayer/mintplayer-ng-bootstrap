@@ -20,8 +20,9 @@
     opacity: 0.65;
   }
 
-  // The keyboard reaches the zone through the input: show its focus on the browse button.
-  &:has(> .dropzone-input:focus-visible) > .btn {
+  // The keyboard reaches the zone through its inputs: show the focus on the button of the focused one.
+  &:has(> .dropzone-input:focus-visible) > .browse-files,
+  &:has(> .dropzone-folder-input:focus-visible) > .browse-folder {
     outline: 2px solid var(--bs-primary);
     outline-offset: 2px;
   }
@@ -40,6 +41,16 @@
   &:disabled {
     cursor: not-allowed;
   }
+}
+
+// Not stretched: it would cover the files input. Its button opens it.
+.dropzone-folder-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .btn {

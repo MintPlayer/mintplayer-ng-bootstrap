@@ -10,6 +10,17 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
 
 ### Added
 
+- **File upload: folders, dropped or chosen (issue #517).** With `folders` a second button chooses a folder, and a
+  dropped folder is read with everything below it. All files of one gesture come in one `filesDropped`, once the
+  folder is read; meanwhile the zone is `aria-busy` and shows `readingFolderCaption`. `listed` decides which files get
+  a row: the others are in `files` and `filesDropped` all the same. The new output `filesUnreadable` names what
+  couldn't be read. New captions and names: `browseFolderCaption`, `readingFolderCaption`, `folderInputLabel` and
+  `folderAddedAnnouncement`. `@mintplayer/ui-core/file-upload` exports the walk itself, `takeEntries` and
+  `readEntries`. With a `name`, a form without JavaScript submits a chosen folder's files under their relative paths,
+  and an empty part for whichever of the two inputs wasn't used.
+  **Breaking:** `FileUpload` has a required `path`, so code that builds one itself must give it. In ui-core,
+  `toUploads` takes the files found and the uploads there are, instead of a `FileList` and a number.
+
 - **Button bar: flyouts, and groups that fold under their names (issue #509).** A button with `flyout` holds several
   commands, marked in its corner: a press runs the first one, always, and a right click, a hold by touch or pen,
   <kbd>↓</kbd>, <kbd>Shift+F10</kbd> or the menu key lists them all. In More they stand among the others. In customize
@@ -48,6 +59,9 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
   (`canAutoHide: false` leaves it out).
 
 ### Fixed
+
+- **File upload: a file added after a row was removed gets a key of its own (found in #517).** It was numbered by the
+  length of the list, so it could get the `index` of a row that was still there.
 
 - **Dock: a tool stack in a layout that replaces another is fitted to its own content (issue #511).** Where a layout
   without `sizes` replaced one with them, a stack with a `size` took over the width or height of the panel that stood in

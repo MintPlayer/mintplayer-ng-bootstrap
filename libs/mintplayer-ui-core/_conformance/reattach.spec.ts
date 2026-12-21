@@ -2,6 +2,7 @@ import type { ComponentCore } from '../component/src/component';
 import { hostCore } from './host-core';
 import { hierarchyChartCore } from '../charts/hierarchy/src/hierarchy.core';
 import { codeSnippetCore } from '../code-snippet/src/code-snippet.core';
+import { fileUploadCore } from '../file-upload/src/file-upload.core';
 import { dockCore } from '../dock/src/dock.core';
 import { otpInputCore } from '../otp-input/src/otp-input.core';
 import { placeholderCore } from '../placeholder/src/placeholder.core';
@@ -49,6 +50,7 @@ const rows: readonly Row[] = [
   { name: 'tree-select: a request in flight', core: treeSelectCore, transient: { loading: true }, idle: { loading: false } },
   { name: 'query-builder: a drag', core: queryBuilderCore, transient: { dragging: true }, idle: { dragging: false } },
   { name: 'theme-toggle: an announcement', core: themeToggleCore, transient: { announcement: 'Dark mode' }, idle: { announcement: '' } },
+  { name: 'file-upload: a folder being read (#517)', core: fileUploadCore, inputs: { files: [] }, transient: { reading: 2 }, idle: { reading: 0 } },
   { name: 'placeholder: the loaded message', core: placeholderCore, transient: { message: 'Loaded' }, idle: { message: '' } },
 ];
 

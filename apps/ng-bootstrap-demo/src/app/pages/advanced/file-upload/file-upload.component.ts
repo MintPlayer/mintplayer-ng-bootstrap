@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal, type WritableSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, type WritableSignal } from '@angular/core';
 import { BsCodeSnippetComponent } from '@mintplayer/ng-bootstrap/code-snippet';
 import { BsFileUploadComponent, BsFileUploadFileTemplateDirective, type FileUpload } from '@mintplayer/ng-bootstrap/file-upload';
 import { dedent } from 'ts-dedent';
@@ -13,6 +13,16 @@ import { dedent } from 'ts-dedent';
 export class FileUploadComponent {
   protected readonly files = signal<FileUpload[]>([]);
   protected readonly customFiles = signal<FileUpload[]>([]);
+  protected readonly folderFiles = signal<FileUpload[]>([]);
+  protected readonly unreadable = signal<string[]>([]);
+  protected readonly isText = (upload: FileUpload) => /\.(txt|md)$/i.test(upload.path);
+  protected readonly folderResult = computed(() => {
+    const files = this.folderFiles();
+    const missing = this.unreadable().length ? ` Not readable: ${this.unreadable().join(', ')}.` : '';
+    return files.length || missing
+      ? `${files.length} found, ${files.filter(this.isText).length} listed. First: ${files[0]?.path ?? 'none'}.${missing}`
+      : 'Nothing is sent: the files stay on this computer.';
+  });
   private readonly timers = new Set<ReturnType<typeof setInterval>>();
 
   constructor() {
@@ -34,12 +44,23 @@ export class FileUploadComponent {
     this.timers.add(timer);
   }
 
+  /** Nothing to upload in the folder demo: the listed files are done at once. */
+  protected folderAdded(added: FileUpload[]) {
+    const indices = new Set(added.map((upload) => upload.index));
+    this.folderFiles.update((files) => files.map((upload) => indices.has(upload.index) ? { ...upload, progress: upload.file.size } : upload));
+  }
+
   protected remove(list: WritableSignal<FileUpload[]>, upload: FileUpload) {
     list.update((files) => files.filter((f) => f !== upload));
   }
 
   protected readonly snippetBasicHtml = dedent`
     <bs-file-upload [(files)]="files" (filesDropped)="upload($event)"></bs-file-upload>
+  `;
+
+  protected readonly snippetFoldersHtml = dedent`
+    <bs-file-upload folders [listed]="isText" [(files)]="files"
+      (filesDropped)="read($event)" (filesUnreadable)="warn($event)"></bs-file-upload>
   `;
 
   protected readonly snippetCustomHtml = dedent`

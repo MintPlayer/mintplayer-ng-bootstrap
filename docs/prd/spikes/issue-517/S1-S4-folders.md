@@ -11,6 +11,9 @@ node docs/prd/spikes/issue-517/probe-zone.mjs                       # S4
 **only Chromium's drop was measured**. Playwright's WebKit on Windows is not Safari. "Chosen" is `setInputFiles(<folder>)`,
 not the browser's own dialog.
 
+The same probe ran in `mcr.microsoft.com/playwright:v1.62.1-noble` (Linux). It differs in three places, noted below as
+"Linux"; everything else was the same.
+
 ## S1 — Do a drop and a choice give the same files and paths?
 
 Yes, in Chromium. The project holds 256 files in nested folders, with `.hidden`, `.dot/inside.txt`, `Thumbs.db`,
@@ -18,7 +21,7 @@ Yes, in Chromium. The project holds 256 files in nested folders, with `.hidden`,
 
 | | Result |
 |---|---|
-| Chosen, in each of the three engines | 256 files, the same paths |
+| Chosen, in each of the three engines | 256 files, the same paths. Linux: 254 in WebKit, which skips `.hidden` and `.dot` |
 | Chosen but not dropped | none |
 | Dropped but not chosen | only `loose.job`, which was dropped beside the folder |
 | `dataTransfer.files` for the folder | one `File`, `project`, size 0 |
@@ -36,9 +39,9 @@ Yes, in Chromium. The project holds 256 files in nested folders, with `.hidden`,
 | A folder with a 3 GB file | 4 ms |
 | A file and a folder removed between the drop and the read | `NotFoundError` for each; the rest came |
 | A path over 260 characters, dropped | `NotFoundError` on the folder where the path got too long |
-| The same, chosen | the file is missing, without an error |
+| The same, chosen | the file is missing, without an error. Linux: both the dropped and the chosen one are there |
 
-Two runs only, so the times show the order of size and no more.
+Two runs only (and one on Linux, in Docker: 8,141 and 4,797 ms), so the times show the order of size and no more.
 
 ## S3 — Script, clearing and forms
 
@@ -47,7 +50,7 @@ Two runs only, so the times show the order of size and no more.
 | `webkitGetAsEntry()` in a drop made in script | `null` | an entry | an entry |
 | `getAsFile()` in the same drop | the file | the file | the file |
 | Files readable after `input.value = ''` | yes | yes | yes |
-| File names in a submitted form | relative paths | relative paths | **the page crashed**, twice |
+| File names in a submitted form | relative paths | relative paths | **the page crashed**, every time, also on Linux |
 | The same form with a plain file | its name | its name | its name |
 
 The input that wasn't used is submitted too, as one part with an empty file name.
