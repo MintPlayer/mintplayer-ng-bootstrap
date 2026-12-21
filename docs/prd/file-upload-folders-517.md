@@ -1,8 +1,8 @@
 # PRD — File upload: folders, dropped or chosen (#517)
 
 Issue: [#517](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/517) · Plan:
-[file-upload-folders-517-plan.md](./file-upload-folders-517-plan.md) · Status: **Proposed, 2026-12-22.** Spikes S1–S4 are
-done; S5 needs a person at a desktop. Three questions for the owner in §7.
+[file-upload-folders-517-plan.md](./file-upload-folders-517-plan.md) · Status: **Decided, 2026-12-22, not implemented.** Spikes S1–S4 are
+done; S5 needs a person at a desktop. Q1–Q3 are answered in §7.
 
 ## 1. The problem
 
@@ -36,7 +36,7 @@ isSurveyFile = (upload: FileUpload) => /\.(job|rwcx)$/i.test(upload.path);
 | `browseFolderCaption` | `'Browse for a folder'` | The second button |
 | `folderInputLabel` | `'Choose a folder to upload'` | The accessible name of the second input |
 | `readingFolderCaption` | `'Reading the folder…'` | Replaces the drop caption during a walk |
-| `folderAddedAnnouncement` | `(name, count) => string` | Announced when everything in the gesture came from one folder |
+| `folderAddedAnnouncement` | `(name, count) => string` | Announced when the gesture is one folder and nothing else |
 | `filesUnreadable` (output) | `string[]` | The paths that couldn't be read, once per gesture |
 
 With `folders` off, only `path` is new.
@@ -84,7 +84,7 @@ Read in the engines' sources, not measured:
 | D6 | One `filesDropped` per gesture, after the whole walk. The new files are added to the list as it is *then*, not as it was at the drop. | The app may have changed the list during the walk. |
 | D7 | `filesUnreadable` is an output of its own, emitted just before `filesDropped` in the same task, and only when there is something to tell. A folder that fails halfway keeps what it gave, and its own path is reported. | `filesDropped` keeps its payload. An app that handles the files already knows what is missing. The component shows no message of its own. |
 | D8 | State `reading: number`, the walks under way. Above 0 the zone has `aria-busy="true"` and shows `readingFolderCaption`. A second gesture is accepted meanwhile, and has its own emit when it is ready. | Refusing a drop for a second or two would lose it. |
-| D9 | The announcement: `folderAddedAnnouncement(name, count)` when all files came from one top folder, with 0 for an empty one ("No files found in …" by default); otherwise the announcements there are. `count` is every file, listed or not. | "120 files from a Files" would be wrong when the `.job` beside it is one of them. |
+| D9 | The announcement: `folderAddedAnnouncement(name, count)` when the gesture is exactly one folder and nothing else, with 0 for an empty one ("No files found in …" by default); otherwise the announcements there are. `count` is every file, listed or not. | "120 files from a Files" would be wrong when the `.job` beside it is one of them. |
 | D10 | A walk that outlives its attach is abandoned: it checks `api.signal` after the wait, before `setState`, `emit` **and `announceToPage`**. The disposer sets `reading` to 0. | CLAUDE.md, "An attach lives until it is torn down". `announceToPage` isn't guarded by the api. A drop can't be redone by the next attach. |
 | D11 | A second native input, `.dropzone-folder-input`, hidden visually inside the zone, with its own label. The focus rule becomes one per pair. It renders only with `folders`. | A second stretched input would cover the first and take its clicks. |
 | D12 | The folder input has the same `name`. Hydrated, an unnamed one is cleared after a choice, as the files input is. | No-JS tier 1: the form submits both. A server then gets paths as file names, and an empty part for the input that wasn't used; the docs say so. |
@@ -117,10 +117,10 @@ an `index` after a removal; a disposal during a walk, with no announcement after
 **e2e** (new; no demo e2e project covers file-upload now): choosing a folder with `setInputFiles(<folder>)`, and in Chromium a
 real drop through CDP's `Input.dispatchDragEvent`, as the spike does.
 
-## 7. Questions for the owner
+## 7. Questions, answered 2026-12-22 (Mercator, passed on by the owner)
 
-| # | Question | Recommendation |
+| # | Question | Answer |
 |---|---|---|
-| Q1 | `path` as a required property breaks code that builds `FileUpload` objects itself. In this repo that is only specs; in Spark only a spec that casts to `any`. By the changelog's rule a breaking change makes ui-core and web-components a major. | Required, as the issue asks, and named as breaking in the changelog. Optional would make every reader handle an `undefined` that never comes. |
-| Q2 | D5: the unlisted files are in `files` too. The issue leaves the choice open. | Yes. |
-| Q3 | Mercator's first gesture (the `.job` with its folder) is announced as "Added 120 files", without the folder's name (D9). | Yes; an app can override `filesAddedAnnouncement`. |
+| Q1 | `path` as a required property breaks code that builds `FileUpload` objects itself. In this repo that is only specs; in Spark only a spec that casts to `any`. By the changelog's rule a breaking change makes ui-core and web-components a major. | **Required**, as the issue asks, and named as breaking in the changelog. Optional would make every reader handle an `undefined` that never comes. |
+| Q2 | D5: the unlisted files are in `files` too. The issue leaves the choice open. | **Yes.** |
+| Q3 | Mercator's first gesture (the `.job` with its folder) is announced as "Added 120 files", without the folder's name (D9). | **Yes.** The folder is named only for a single folder with nothing else. An app can override `filesAddedAnnouncement`. |

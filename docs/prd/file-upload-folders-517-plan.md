@@ -2,7 +2,7 @@
 
 PRD: [file-upload-folders-517.md](./file-upload-folders-517.md)
 
-Status: **Proposed, 2026-12-22.** Branch `feat/file-upload-folders-517`, from `master` at `1c01049b0`. One pull request for
+Status: **Decided, 2026-12-22, not implemented.** Branch `feat/file-upload-folders-517`, from `master` at `1c01049b0`. One pull request for
 everything. Tests first. The sweep runs once, at the end. Push once.
 
 | Milestone | Scope | Done |
@@ -12,7 +12,7 @@ everything. Tests first. The sweep runs once, at the end. Push once.
 | S3 | A made-up drop, clearing the input, and what a form submits, in three engines | yes, WebKit's folder submit open |
 | S4 | Two buttons over one stretched input, in three engines | yes |
 | S5 | By hand: a real drop in Firefox and Safari, a folder submit in Safari, a long path through the real dialog. Doesn't block | open |
-| M0 | The owner answers Q1–Q3 | |
+| M0 | Q1–Q3 answered (PRD §7) | yes |
 | M1 | Specs, red: `read-entries.spec.ts`, the core's, the aria spec, the reattach row | |
 | M2 | `read-entries.ts` (D1–D4) | |
 | M3 | Core: `path`, `folders`, `listed`, `reading`, the outputs, the announcements, `index` (D5–D10, D13) | |
@@ -21,8 +21,6 @@ everything. Tests first. The sweep runs once, at the end. Push once.
 | M6 | e2e, the core's doc comment, the manifest's `doc`, `CHANGELOG.md` | |
 | M7 | Sweep and pull request: `compile-components-check`, `codegen`, `cem`, the ui-core, Lit, Angular, React and Vue unit and conformance specs, the file-upload e2e | |
 | M8 | The owner: S5 on the demo page, a phone, a screen reader | |
-
-M2 doesn't depend on Q1–Q3.
 
 ## What each milestone changes
 
