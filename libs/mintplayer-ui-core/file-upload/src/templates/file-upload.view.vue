@@ -14,6 +14,10 @@ defineSlots<{ fileTemplate?: (props: { upload: FileUpload }) => unknown }>();
       <input v-bind="view.input" />
       <span v-bind="view.caption">{{ view.dropFilesCaption }}</span>
       <label v-bind="view.browse">{{ view.browseFilesCaption }}</label>
+      <template v-if="view.folder">
+        <input v-bind="view.folder.input" />
+        <label v-bind="view.folder.browse">{{ view.folder.caption }}</label>
+      </template>
     </div>
     <ul v-bind="view.list">
       <li v-for="row in view.rows" :key="row.key" v-bind="row.item">

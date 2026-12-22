@@ -7,6 +7,11 @@ const SOURCE = `import { BsFileUpload, type FileUpload } from '@mintplayer/react
 const [files, setFiles] = useState<FileUpload[]>([]);
 <BsFileUpload files={files} onFilesChange={setFiles} onFilesDropped={upload} />`;
 
+const FOLDER_SOURCE = `<BsFileUpload folders listed={isText} files={files} onFilesChange={setFiles}
+  onFilesDropped={read} onFilesUnreadable={warn} />`;
+
+const isText = (upload: FileUpload) => /\.(txt|md)$/i.test(upload.path);
+
 const CUSTOM_SOURCE = `<BsFileUpload files={files} onFilesChange={setFiles} onFilesDropped={upload}
   fileTemplate={({ upload }) => (
     <div className="d-flex gap-2">
@@ -39,6 +44,29 @@ function useFakeUpload() {
   return { files, setFiles, upload, remove };
 }
 
+function FolderDemo() {
+  const [files, setFiles] = useState<FileUpload[]>([]);
+  const [unreadable, setUnreadable] = useState<string[]>([]);
+  const missing = unreadable.length ? ` Not readable: ${unreadable.join(', ')}.` : '';
+  const result = files.length || missing
+    ? `${files.length} found, ${files.filter(isText).length} listed. First: ${files[0]?.path ?? 'none'}.${missing}`
+    : 'Nothing is sent: the files stay on this computer.';
+  return (
+    <>
+      <BsFileUpload
+        folders
+        name="folder-demo"
+        label="Folder drop zone"
+        listed={isText}
+        files={files}
+        onFilesChange={setFiles}
+        onFilesUnreadable={setUnreadable}
+      />
+      <p className="text-body-secondary mt-2" data-testid="folder-result">{result}</p>
+    </>
+  );
+}
+
 export function FileUploadPage() {
   const basic = useFakeUpload();
   const custom = useFakeUpload();
@@ -56,6 +84,23 @@ export function FileUploadPage() {
         <h2>Basic usage</h2>
         <BsFileUpload files={basic.files} onFilesChange={basic.setFiles} onFilesDropped={basic.upload} />
         <BsCodeSnippet code={SOURCE} language="tsx" />
+      </section>
+
+      <section>
+        <h2>Folders</h2>
+        <p>
+          With <code>folders</code> a second button chooses a folder, and a dropped folder is read with everything below
+          it. Each file has its <code>path</code>. <code>listed</code> decides which files get a row, here the text and
+          Markdown files; the others are in <code>files</code> and <code>onFilesDropped</code> all the same. Without it
+          every file gets a row, so filter when a folder can hold thousands. Files that cannot be read are named in{' '}
+          <code>onFilesUnreadable</code>.
+        </p>
+        <p>
+          Chrome and Edge ask whether to upload every file of a chosen folder, even when the page only reads them. They
+          don&apos;t ask for a drop. If nothing leaves the computer, as here, say so beside the button.
+        </p>
+        <FolderDemo />
+        <BsCodeSnippet code={FOLDER_SOURCE} language="tsx" />
       </section>
 
       <section>

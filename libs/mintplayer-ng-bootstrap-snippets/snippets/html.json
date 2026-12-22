@@ -40,7 +40,7 @@
         "description": "File uploader",
         "body": [
             "<bs-file-upload [files]=\"${1:files}\" (filesDropped)=\"on${1/(.)(.*)/${1:/upcase}$2/}Dropped(\\$event)\">",
-            "\t<div *bsFileUploadTemplate=\"let upload\">",
+            "\t<div *bsFileUploadFileTemplate=\"let upload\">",
             "\t\t${2}",
             "\t</div>",
             "</bs-file-upload>"

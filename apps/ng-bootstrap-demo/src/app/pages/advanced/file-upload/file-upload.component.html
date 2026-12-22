@@ -14,6 +14,26 @@
 
 <bs-code-snippet [code]="snippetBasicHtml" [language]="'html'"></bs-code-snippet>
 
+<h2>Folders</h2>
+
+<p>
+    With <code>folders</code> a second button chooses a folder, and a dropped folder is read with everything below it.
+    Each file has its <code>path</code>. <code>[listed]</code> decides which files get a row, here the text and
+    Markdown files; the others are in <code>files</code> and <code>(filesDropped)</code> all the same. Without it every
+    file gets a row, so filter when a folder can hold thousands. Files that cannot be read are named in
+    <code>(filesUnreadable)</code>.
+</p>
+<p>
+    Chrome and Edge ask whether to upload every file of a chosen folder, even when the page only reads them. They don't
+    ask for a drop. If nothing leaves the computer, as here, say so beside the button.
+</p>
+
+<bs-file-upload folders name="folder-demo" label="Folder drop zone" [listed]="isText" [(files)]="folderFiles"
+    (filesDropped)="folderAdded($event)" (filesUnreadable)="unreadable.set($event)"></bs-file-upload>
+<p class="text-body-secondary mt-2" data-testid="folder-result">{{ folderResult() }}</p>
+
+<bs-code-snippet [code]="snippetFoldersHtml" [language]="'html'"></bs-code-snippet>
+
 <h2>Custom rows</h2>
 
 <bs-file-upload [(files)]="customFiles" (filesDropped)="upload($event, customFiles)">
