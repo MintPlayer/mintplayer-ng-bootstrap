@@ -26,8 +26,27 @@ versioning:
 #   groups:                         # packages that always share one version
 #     - name: core
 #       packages: [Acme.Core, Acme.Core.*]
-#   packages:
+  packages:
 #     Acme.Generators: { anchor: free }   # free, or the framework package whose major it follows
+    # The compiler generates the four fronts from ui-core at build time, and git ignores what it writes
+    # (libs/*/*/src/generated). A change to ui-core or to the compiler is a change to each front, so it releases them
+    # too (#519). `inputs` takes folders or files, no globs, at most 16 a package.
+    "@mintplayer/ng-bootstrap":
+      inputs:
+        - libs/mintplayer-ui-core
+        - libs/mintplayer-component-compiler
+    "@mintplayer/react-bootstrap":
+      inputs:
+        - libs/mintplayer-ui-core
+        - libs/mintplayer-component-compiler
+    "@mintplayer/vue-bootstrap":
+      inputs:
+        - libs/mintplayer-ui-core
+        - libs/mintplayer-component-compiler
+    "@mintplayer/web-components":
+      inputs:
+        - libs/mintplayer-ui-core
+        - libs/mintplayer-component-compiler
 
 # CodeCoverage merge queue: label a pull request `merge-queue` (or press "Add to merge queue" on its check) and the
 # app rebases it on master, waits for the checks and squash-merges it. Guide: MintPlayer.Spark docs/code-coverage/merge-queue.md
