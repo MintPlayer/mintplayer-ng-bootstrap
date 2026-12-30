@@ -64,7 +64,9 @@ class Arranger<D> {
     let own = this.kinds.find(block.kind).ports
     let turned = turnedPorts(own)
     if block.ports != null && !samePorts(block.ports, turned) { return block.ports }
-    return if this.right { turned } else { null }
+    if !this.right { return null }
+    // The same list when it has them already: then nothing changes.
+    return block.ports ?? turned
   }
 
   // Where a port is across the flow, with the flow downwards.

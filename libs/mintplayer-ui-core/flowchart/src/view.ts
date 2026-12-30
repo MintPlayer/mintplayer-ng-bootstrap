@@ -361,3 +361,6 @@ const lineGrips = (e: Edge) => [
   grip('to', e.target, 'end'),
   ...e.connection.waypoints.map((p, i) => grip(`bend:${i}`, p, 'bend')),
 ];
+
+/** A text as it stands between the quotes of an attribute selector. (jsdom, where apps test, has no CSS.escape.) */
+export const quoted = (text: string): string => text.replace(/["\\]/g, '\\$&');

@@ -15,7 +15,7 @@ defineProps<{ view: FlowchartOutlineView }>();
           <span>{{ i.text }}</span>
           <span v-bind="i.kind">{{ i.kindText }}</span>
         </button>
-        <input v-else v-bind="i.rename" :value.prop="i.text" />
+        <input v-else-if="i.rename" v-bind="i.rename" :value.prop="i.text" />
         <button v-if="i.more" v-bind="i.more"><span v-bind="view.iconBag" v-html="view.moreIcon"></span></button>
         <ul v-if="i.exitList" v-bind="i.exitList">
           <li v-for="e in i.exits" :key="e.key"><button v-bind="e.bag">{{ e.text }}</button></li>

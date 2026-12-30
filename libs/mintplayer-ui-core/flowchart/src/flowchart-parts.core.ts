@@ -8,6 +8,7 @@ import { findGroup, Rect } from './generated/document';
 import { shapePath } from './generated/shapes';
 import { FLOW_ICONS } from './icons';
 import { FlowMenus, menuView, type FlowMenuState, type FlowMenuView } from './menu';
+import { quoted } from './view';
 
 /** The palette, the minimap and the outline each show the editor that the app gave to the chart as well. */
 export interface FlowPartInputs {
@@ -303,7 +304,7 @@ export const flowchartOutlineCore = defineCore<FlowPartInputs, FlowOutlineState,
     /** The item whose button had the focus; a rebuilt list gives it back by id. */
     let at: string | null = null;
     let want: string | null = null;
-    const itemEl = (id: string) => host.querySelector<HTMLElement>(`[data-flow-item-id="${CSS.escape(id)}"]`);
+    const itemEl = (id: string) => host.querySelector<HTMLElement>(`[data-flow-item-id="${quoted(id)}"]`);
     const giveFocus = () => {
       const field = host.querySelector<HTMLInputElement>('[data-flow-rename]');
       if (field && !field.dataset['flowReady']) {
@@ -414,6 +415,7 @@ export const flowchartOutlineCore = defineCore<FlowPartInputs, FlowOutlineState,
       if (!li || !id || !field.closest('[data-flow-go]')) return;
       const e = editor();
       const block = li.getAttribute('data-flow-item-of') === 'block';
+      at = id;
       if (event.key === 'F2' && !e.readonly) api.setState({ renaming: { of: block && !e.node(id)?.folded ? 'block' : 'group', id } });
       else if ((event.key === 'Delete' || event.key === 'Backspace') && block && !e.readonly) {
         // The focus goes on to the next item of the list.

@@ -19,7 +19,7 @@ defineSlots<{ block?: (args: { block: FlowBlock }) => unknown }>();
     <nav v-if="view.levels" v-bind="view.levels">
       <button v-for="c in view.crumbs" :key="c.key" v-bind="c.bag">{{ c.text }}</button>
     </nav>
-    <div v-bind="view.surface">
+    <div mp-attrs v-bind="view.surface">
       <div v-bind="view.scene" :style="view.sceneStyle">
         <div v-for="f in view.bands" :key="f.key" v-bind="f.bag" :style="f.style"><div v-bind="f.head">{{ f.label }}</div></div>
         <div v-for="f in view.frames" :key="f.key" v-bind="f.bag" :style="f.style">

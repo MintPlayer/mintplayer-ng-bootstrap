@@ -81,6 +81,7 @@ const ResizablePage    = lazyNamed(() => import('./pages/advanced/ResizablePage'
 const FileUploadPage   = lazyNamed(() => import('./pages/advanced/FileUploadPage'),  'FileUploadPage');
 const PriorityNavPage  = lazyNamed(() => import('./pages/advanced/PriorityNavPage'), 'PriorityNavPage');
 const SortablePage     = lazyNamed(() => import('./pages/advanced/SortablePage'), 'SortablePage');
+const FlowchartPage    = lazyNamed(() => import('./pages/advanced/FlowchartPage'), 'FlowchartPage');
 const ButtonBarPage    = lazyNamed(() => import('./pages/advanced/ButtonBarPage'), 'ButtonBarPage');
 const SchedulerPage    = lazyNamed(() => import('./pages/enterprise/SchedulerPage'), 'SchedulerPage');
 const TimelinePage     = lazyNamed(() => import('./pages/enterprise/TimelinePage'),  'TimelinePage');
@@ -158,6 +159,7 @@ export function App() {
           <Route path="/advanced/file-upload" element={<FileUploadPage />} />
           <Route path="/advanced/priority-nav" element={<PriorityNavPage />} />
           <Route path="/advanced/sortable" element={<SortablePage />} />
+          <Route path="/advanced/flowchart" element={<FlowchartPage />} />
           <Route path="/advanced/button-bar" element={<ButtonBarPage />} />
           {/* Enterprise */}
           <Route path="/enterprise/accordion" element={<AccordionPage />} />

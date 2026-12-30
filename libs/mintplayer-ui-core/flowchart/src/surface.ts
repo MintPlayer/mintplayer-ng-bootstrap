@@ -12,7 +12,7 @@ import { shapePath, textBox } from './generated/shapes';
 import { nearestPort, nodeAt, snapped, toGrid, touching, type Guide } from './generated/spatial';
 import { FlowMenus } from './menu';
 import type { FlowEnd, FlowPoint } from './types';
-import { boxStyle, placeOf, sceneTransform } from './view';
+import { boxStyle, placeOf, quoted, sceneTransform } from './view';
 
 export type FlowchartApi = CoreApi<FlowchartInputs, FlowchartState, FlowchartEvents>;
 
@@ -272,10 +272,10 @@ export class FlowSurface {
   }
 
   #blockEl(id: string): HTMLElement | null {
-    return this.#scene.querySelector<HTMLElement>(`.flow-block[data-flow-id="${CSS.escape(id)}"]`);
+    return this.#scene.querySelector<HTMLElement>(`.flow-block[data-flow-id="${quoted(id)}"]`);
   }
   #lineEl(id: string): SVGGElement | null {
-    return this.#scene.querySelector<SVGGElement>(`.flow-line[data-flow-line="${CSS.escape(id)}"]`);
+    return this.#scene.querySelector<SVGGElement>(`.flow-line[data-flow-line="${quoted(id)}"]`);
   }
 
   // --- marks ---
@@ -627,7 +627,7 @@ export class FlowSurface {
       if (!same(size(n.rect), size(old.nodes[i]?.rect))) this.#paintShape(el, n);
     });
     scene.frames.forEach((f) => {
-      const el = this.#scene.querySelector(`.flow-frame[data-flow-group="${CSS.escape(f.id)}"]`);
+      const el = this.#scene.querySelector(`.flow-frame[data-flow-group="${quoted(f.id)}"]`);
       if (el) Object.entries(boxStyle(f.rect)).forEach(([name, value]) => this.#write(el, name, value));
     });
     lines.forEach((line, id) => this.#paintLine(id, line));
@@ -957,7 +957,7 @@ export class FlowSurface {
   }
 
   /** For the keyboard: at the block, the connection, or the middle of the window. */
-  #menuAtFocus(items?: readonly FlowCommand[], title = this.#menuTitle()): void {
+  #menuAtFocus(items?: readonly FlowCommand[], title?: string): void {
     const { selection, focus, size } = this.#state;
     if (!items && focus && !selection.blocks.length && !selection.connections.length) this.#editor.select({ blocks: [focus] });
     const { blocks, connections } = this.#state.selection;
@@ -965,7 +965,7 @@ export class FlowSurface {
     const edge = connections.length ? this.#editor.edge(connections[0]) : null;
     const box = this.#surface.getBoundingClientRect();
     const at = node ? this.#client({ x: node.rect.x + 12, y: node.rect.bottom }) : edge ? this.#client(this.#editor.lineOf(edge).label) : { x: box.left + size.width / 2, y: box.top + size.height / 2 };
-    this.#menus.open(title, items ?? flowCommands(this.#editor), { x: clamp(at.x, box.left, box.right - 40), y: clamp(at.y, box.top, box.bottom - 40) });
+    this.#menus.open(title ?? this.#menuTitle(), items ?? flowCommands(this.#editor), { x: clamp(at.x, box.left, box.right - 40), y: clamp(at.y, box.top, box.bottom - 40) });
   }
 
   #ask(command: FlowCommand): void {
