@@ -37,6 +37,7 @@ export class FlowchartComponent {
   protected readonly program = new FlowEditor({
     chart: BLINK,
     kinds: PIN_KINDS,
+    layout: layeredLayout,
     canChange: () => !this.running() || 'Stop the program first.',
   });
   protected readonly running = signal(false);
@@ -45,6 +46,7 @@ export class FlowchartComponent {
 
   protected readonly chart = signal<FlowChart | null>(FAN);
   protected readonly viewOnly = signal(true);
+  protected readonly layout = layeredLayout;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearInterval(this.timer));
@@ -97,7 +99,7 @@ export class FlowchartComponent {
   protected readonly snippetTs = dedent`
     readonly editor = new FlowEditor({
       chart: saved,
-      layout: layeredLayout, // from @mintplayer/ui-core/flowchart-layout; gives an Arrange button
+      layout: layeredLayout, // from @mintplayer/ui-core/flowchart-layout; gives a Reflow button
       canConnect: (from, to) => from.block.kind !== 'terminator' || 'Nothing comes after the end.',
     });
   `;

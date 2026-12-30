@@ -21,7 +21,7 @@ export default {
           chart: { default: 'null', kind: false, model: true, doc: 'The document, plain JSON. Another one than the component wrote itself clears the undo history.' },
           editor: { default: 'null', kind: false, doc: "The app's own `FlowEditor`. Then `chart`, `kinds`, `layout`, `viewOnly` and `messages` are not used: the editor has them." },
           kinds: { default: 'null', kind: false, doc: 'The kinds of block; default the symbols of ISO 5807.' },
-          layout: { default: 'null', kind: false, doc: '`layeredLayout` from `@mintplayer/ui-core/flowchart-layout`: gives an "Arrange" button.' },
+          layout: { default: 'null', kind: false, doc: '`layeredLayout` from `@mintplayer/ui-core/flowchart-layout`: gives a "Reflow" button.' },
           viewOnly: { default: 'false', doc: 'Pan, zoom, select and open, but no changes.' },
           messages: { default: '{}', kind: false, doc: 'Texts to replace, for a translation.' },
           wheel: { default: "'focus'", kind: 'string', doc: '`focus`: a plain wheel scrolls the page until the chart has the focus. `always`: it always moves the chart.' },

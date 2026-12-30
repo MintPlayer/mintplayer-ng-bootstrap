@@ -13,7 +13,7 @@ const SOURCE = `// All it takes: a chart, two-way. Give it a height.
 // With a palette, a minimap and an outline: one editor for all.
 const [editor] = useState(() => new FlowEditor({
   chart: saved,
-  layout: layeredLayout, // from @mintplayer/ui-core/flowchart-layout; gives an Arrange button
+  layout: layeredLayout, // from @mintplayer/ui-core/flowchart-layout; gives a Reflow button
   canConnect: (from, to) => from.block.kind !== 'terminator' || 'Nothing comes after the end.',
 }));
 
@@ -36,7 +36,7 @@ export function FlowchartPage() {
 
   const [running, setRunning] = useState(false);
   const isRunning = useRef(false);
-  const [program] = useState(() => new FlowEditor({ chart: BLINK, kinds: PIN_KINDS, canChange: () => !isRunning.current || 'Stop the program first.' }));
+  const [program] = useState(() => new FlowEditor({ chart: BLINK, kinds: PIN_KINDS, layout: layeredLayout, canChange: () => !isRunning.current || 'Stop the program first.' }));
   // Marks go straight to the blocks: no edit, no undo step and no render.
   useEffect(() => {
     isRunning.current = running;
@@ -137,7 +137,7 @@ export function FlowchartPage() {
         <h2>View only</h2>
         <p><label><input type="checkbox" checked={viewOnly} onChange={(event) => setViewOnly(event.target.checked)} /> View only</label></p>
         <div className="flowchart-demo__small" data-testid="view-only">
-          <BsFlowchart chart={chart} onChartChange={setChart} viewOnly={viewOnly} aria-label="Fan, to look at" />
+          <BsFlowchart chart={chart} onChartChange={setChart} layout={layeredLayout} viewOnly={viewOnly} aria-label="Fan, to look at" />
         </div>
       </section>
     </div>

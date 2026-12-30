@@ -48,6 +48,8 @@ export interface FlowButtonView {
   readonly key: string;
   readonly bag: CoreBag;
   readonly icon: string;
+  /** Beside the icon, for a command that no icon explains. */
+  readonly text: string | null;
 }
 
 export interface FlowchartView {
@@ -237,7 +239,7 @@ function toolbar(editor: FlowEditor, s: FlowState, controls: boolean, hydrated: 
   const some = blocks.length + connections.length > 0;
   const node = blocks.length === 1 && !connections.length ? editor.sceneOf(s).nodes.find((n) => n.id === blocks[0]) : null;
   const block = node && !node.folded;
-  const button = (icon: FlowIcon, command: string, text: string, options: { off?: boolean; pressed?: boolean; popup?: boolean } = {}): FlowButtonView => ({
+  const button = (icon: FlowIcon, command: string, text: string, options: { off?: boolean; pressed?: boolean; popup?: boolean; named?: boolean } = {}): FlowButtonView => ({
     key: command,
     bag: {
       type: 'button',
@@ -252,6 +254,7 @@ function toolbar(editor: FlowEditor, s: FlowState, controls: boolean, hydrated: 
       'aria-disabled': hydrated && options.off ? 'true' : null,
     },
     icon: FLOW_ICONS[icon],
+    text: options.named ? text : null,
   });
   const group = (key: string, buttons: FlowButtonView[]) => ({ key, bag: { class: 'flow-toolbar-group' }, buttons });
   const view = group('view', [button('zoomOut', 'zoom-out', m.zoomOut), button('zoomIn', 'zoom-in', m.zoomIn), button('fit', 'fit', m.fit)]);
@@ -263,9 +266,10 @@ function toolbar(editor: FlowEditor, s: FlowState, controls: boolean, hydrated: 
       : [
           group('history', [button('undo', 'undo', m.undo, { off: !s.canUndo }), button('redo', 'redo', m.redo, { off: !s.canRedo })]),
           view,
+          // Also while something is selected: a block that was just dragged is.
+          ...(editor.options.layout ? [group('layout', [button('arrange', 'arrange', m.arrange, { named: true })])] : []),
           group('do', [
             button('several', 'several', m.selectMore, { pressed: s.mode.type === 'several' }),
-            ...(!some && editor.options.layout ? [button('arrange', 'arrange', m.arrange)] : []),
             ...(block || connections.length === 1 && !blocks.length ? [button('text', 'text', block ? m.editText : m.label)] : []),
             ...(block ? [button('connect', 'connect', m.connect), button('next', 'next', m.addNext(''), { popup: true })] : []),
             ...(some ? [button('remove', 'remove', m.remove)] : []),

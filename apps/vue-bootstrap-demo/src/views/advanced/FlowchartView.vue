@@ -10,7 +10,7 @@ import { BLINK, detailOf, FAN, PIN_KINDS } from './flowchart.data';
 // Plain constants: a `ref` would make a proxy of an editor.
 const editor = new FlowEditor({ chart: FAN, layout: layeredLayout });
 const running = ref(false);
-const program = new FlowEditor({ chart: BLINK, kinds: PIN_KINDS, canChange: () => !running.value || 'Stop the program first.' });
+const program = new FlowEditor({ chart: BLINK, kinds: PIN_KINDS, layout: layeredLayout, canChange: () => !running.value || 'Stop the program first.' });
 
 const chart = shallowRef<FlowChart | null>(FAN);
 const viewOnly = ref(true);
@@ -56,7 +56,7 @@ const SOURCE = `<!-- All it takes: a chart, two-way. Give it a height. -->
 const TS_SOURCE = `// A plain constant: a ref would make a proxy of it.
 const editor = new FlowEditor({
   chart: saved,
-  layout: layeredLayout, // from @mintplayer/ui-core/flowchart-layout; gives an Arrange button
+  layout: layeredLayout, // from @mintplayer/ui-core/flowchart-layout; gives a Reflow button
   canConnect: (from, to) => from.block.kind !== 'terminator' || 'Nothing comes after the end.',
 });`;
 const MARKS_SOURCE = `<BsFlowchart :editor="program" aria-label="Blink">
@@ -145,7 +145,7 @@ const MARKS_TS_SOURCE = `program.mark({ active: ['long'], errors: { high: 'Pin 1
       <h2>View only</h2>
       <p><label><input v-model="viewOnly" type="checkbox" /> View only</label></p>
       <div class="flowchart-demo__small" data-testid="view-only">
-        <BsFlowchart v-model:chart="chart" :view-only="viewOnly" aria-label="Fan, to look at" />
+        <BsFlowchart v-model:chart="chart" :layout="layeredLayout" :view-only="viewOnly" aria-label="Fan, to look at" />
       </div>
     </section>
   </div>

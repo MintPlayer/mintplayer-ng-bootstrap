@@ -13,7 +13,7 @@ defineSlots<{ block?: (args: { block: FlowBlock }) => unknown }>();
   <div mp-host ref="root" v-bind="view.root">
     <div v-if="view.toolbar" v-bind="view.toolbar">
       <div v-for="g in view.groups" :key="g.key" v-bind="g.bag">
-        <button v-for="b in g.buttons" :key="b.key" v-bind="b.bag"><span v-bind="view.iconBag" v-html="b.icon"></span></button>
+        <button v-for="b in g.buttons" :key="b.key" v-bind="b.bag"><span v-bind="view.iconBag" v-html="b.icon"></span><span v-if="b.text">{{ b.text }}</span></button>
       </div>
     </div>
     <nav v-if="view.levels" v-bind="view.levels">

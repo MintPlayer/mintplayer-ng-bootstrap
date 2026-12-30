@@ -85,6 +85,6 @@
     <label><input type="checkbox" [checked]="viewOnly()" (change)="viewOnly.set($any($event.target).checked)" /> View only</label>
   </p>
   <div class="flowchart-demo__small" data-testid="view-only">
-    <bs-flowchart [(chart)]="chart" [viewOnly]="viewOnly()" aria-label="Fan, to look at" />
+    <bs-flowchart [(chart)]="chart" [layout]="layout" [viewOnly]="viewOnly()" aria-label="Fan, to look at" />
   </div>
 </section>

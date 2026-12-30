@@ -42,6 +42,24 @@ test.describe('flowchart (#187)', () => {
     await expect.poll(async () => Math.round((await middle(of)).x)).toBe(Math.round(from.x));
   });
 
+  test('Reflow stays there while a block is selected, puts it back in line, and is one undo step', async ({ page }) => {
+    const reflow = area(page, 'editor').getByRole('button', { name: 'Reflow', exact: true });
+    await reflow.click();
+    const of = block(page, /^Process, Fan off/);
+    const inLine = Math.round((await middle(of)).x);
+    await of.focus();
+    await page.keyboard.press('Alt+ArrowRight');
+    await page.keyboard.press('Alt+ArrowRight');
+    await expect.poll(async () => Math.round((await middle(of)).x)).toBeGreaterThan(inLine);
+    const moved = Math.round((await middle(of)).x);
+    await reflow.click();
+    await expect.poll(async () => Math.round((await middle(of)).x)).toBe(inLine);
+    await reflow.click();
+    await expect(area(page, 'editor').getByText('Everything is in its place already.').first()).toBeVisible();
+    await area(page, 'editor').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => Math.round((await middle(of)).x)).toBe(moved);
+  });
+
   test('Escape during a drag leaves everything where it was', async ({ page }) => {
     const of = block(page, /^Process, Fan off/);
     const from = await middle(of);

@@ -1054,7 +1054,11 @@ export class FlowSurface {
       case 'zoom-in': return editor.zoomBy(1.25);
       case 'zoom-out': return editor.zoomBy(0.8);
       case 'fit': return editor.fit();
-      case 'arrange': return void editor.arrange();
+      case 'arrange':
+        editor.clearNotice();
+        // A refusal gives its own reason.
+        if (!editor.arrange() && !this.#state.notice) editor.refuse(editor.messages.arranged);
+        return;
       case 'several': return editor.setMode({ type: mode.type === 'several' ? 'idle' : 'several' });
       case 'cancel':
         if (mode.type === 'several') editor.setMode({ type: 'idle' });

@@ -142,7 +142,7 @@ function severalCommands(editor: FlowEditor, selection: FlowSelection): FlowComm
     ...(ids.length
       ? [
           { id: 'tone', label: m.tone, items: toneCommands(editor, ids, null) },
-          ...(editor.options.layout ? [{ id: 'arrange', label: m.arrange, run: () => void editor.arrange({ ids }) }] : []),
+          ...(editor.options.layout ? [{ id: 'arrange', label: m.arrangeSelection, run: () => void editor.arrange({ ids }) }] : []),
           { id: 'move', label: m.move, keys: 'Alt+↑↓←→', run: () => editor.setMode({ type: 'move', ids }) },
           ...clipboard(editor),
         ]

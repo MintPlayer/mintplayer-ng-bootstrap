@@ -71,6 +71,8 @@ export interface FlowMessages {
   readonly levels: string;
   readonly top: string;
   readonly arrange: string;
+  readonly arrangeSelection: string;
+  readonly arranged: string;
   readonly tone: string;
   readonly noTone: string;
   readonly label: string;
@@ -204,7 +206,9 @@ export const DEFAULT_FLOW_MESSAGES: FlowMessages = {
   newSubchart: 'Make a sub-chart',
   levels: 'Where you are',
   top: 'Chart',
-  arrange: 'Arrange',
+  arrange: 'Reflow',
+  arrangeSelection: 'Reflow the selection',
+  arranged: 'Everything is in its place already.',
   tone: 'Colour',
   noTone: 'No colour',
   label: 'Label',
