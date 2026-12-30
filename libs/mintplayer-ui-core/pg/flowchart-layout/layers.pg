@@ -1,0 +1,499 @@
+import { List, Map } from "std.collections"
+import "std.sequences"
+import "../flowchart/document"
+import { Simplex } from "./simplex"
+
+// Layered layout of boxes, always from top to bottom; `layout.pg` turns it for the other direction.
+
+class Box {
+  let width: i32
+  let height: i32
+  // -1 without lanes.
+  let lane: i32
+  // A place on a long line, and not a block.
+  let bend: bool
+  var layer: i32
+  var x: i32
+  var y: i32
+  var weight: i32
+
+  constructor(width: i32, height: i32, lane: i32, bend: bool = false) {
+    this.width = width
+    this.height = height
+    this.lane = lane
+    this.bend = bend
+    this.layer = 0
+    this.x = 0
+    this.y = 0
+    this.weight = 0
+  }
+}
+
+// fromX, toX: where the line leaves and arrives, from the left of the box. rank: which exit of its box it is.
+class Link {
+  var from: i32
+  var to: i32
+  var fromX: i32
+  var toX: i32
+  let rank: i32
+  var turned: bool
+  var weight: i32
+
+  constructor(from: i32, to: i32, fromX: i32, toX: i32, rank: i32) {
+    this.from = from
+    this.to = to
+    this.fromX = fromX
+    this.toX = toX
+    this.rank = rank
+    this.turned = false
+    this.weight = 1
+  }
+}
+
+class Layers {
+  let boxes: List<Box>
+  let links: List<Link>
+  // The lanes' sizes after the layout; empty without lanes.
+  let lanes: List<i32>
+  private let gap: i32
+  private let layerGap: i32
+  private let blocks: i32
+  private var rows: List<List<i32>>
+  // After long links are cut into pieces of one layer each.
+  private let pieces: List<Link>
+
+  constructor(boxes: List<Box>, links: List<Link>, laneCount: i32, gap: i32, layerGap: i32) {
+    this.boxes = boxes
+    this.links = links
+    this.lanes = List.filled(laneCount, 0)
+    this.gap = gap
+    this.layerGap = layerGap
+    this.blocks = boxes.count
+    this.rows = List<List<i32>>()
+    this.pieces = List<Link>()
+  }
+
+  fn run() {
+    if this.blocks == 0 { return }
+    let roots = this.breakCircles()
+    this.weigh(roots[0])
+    this.assign(roots)
+    this.cutLong()
+    this.sort()
+    this.place()
+  }
+
+  private fn exits(): List<List<i32>> {
+    let out = List<List<i32>>()
+    for i in 0..this.blocks { out.add(List<i32>()) }
+    for i in 0..this.links.count { out[this.links[i].from].add(i) }
+    // The first exit first: it leads the main path.
+    return out.map((own) => own.sortWith((a, b) => this.links[a].rank - this.links[b].rank))
+  }
+
+  // Depth first from the blocks nothing leads to, in the order of the document. A link to a block that is still being
+  // walked through closes a circle, and is turned round for the time of the layout. Gives back where each part starts.
+  private fn breakCircles(): List<i32> {
+    let out = this.exits()
+    let into = List.filled(this.blocks, 0)
+    for l in this.links { into[l.to] = into[l.to] + 1 }
+    // 0 not seen, 1 on the way, 2 done.
+    let state = List.filled(this.blocks, 0)
+    let starts = List<i32>()
+    for i in 0..this.blocks { if into[i] == 0 { starts.add(i) } }
+    for i in 0..this.blocks { if into[i] != 0 { starts.add(i) } }
+    for s in starts {
+      if state[s] != 0 { continue }
+      let stack = List<i32>()
+      let step = List<i32>()
+      stack.add(s)
+      step.add(0)
+      state[s] = 1
+      while stack.count > 0 {
+        let at = stack[stack.count - 1]
+        let i = step[step.count - 1]
+        if i >= out[at].count {
+          state[at] = 2
+          stack.removeLast()
+          step.removeLast()
+          continue
+        }
+        step[step.count - 1] = i + 1
+        let link = this.links[out[at][i]]
+        if state[link.to] == 1 { link.turned = true; continue }
+        if state[link.to] == 0 {
+          state[link.to] = 1
+          stack.add(link.to)
+          step.add(0)
+        }
+      }
+    }
+    // One start for each part that hangs together, the first in the order above.
+    let part = List.filled(this.blocks, -1)
+    let roots = List<i32>()
+    let near = List<List<i32>>()
+    for i in 0..this.blocks { near.add(List<i32>()) }
+    for l in this.links { near[l.from].add(l.to); near[l.to].add(l.from) }
+    for s in starts {
+      if part[s] >= 0 { continue }
+      roots.add(s)
+      let todo = List<i32>()
+      todo.add(s)
+      part[s] = s
+      while todo.count > 0 {
+        for n in near[todo.removeLast()] { if part[n] < 0 { part[n] = s; todo.add(n) } }
+      }
+    }
+    return roots
+  }
+
+  // The main path pulls hardest, then every other first exit; a returning link hardly at all.
+  private fn weigh(start: i32) {
+    let out = this.exits()
+    for own in out {
+      var first = true
+      for i in own {
+        let link = this.links[i]
+        if link.turned || link.from == link.to { continue }
+        link.weight = if first { 8 } else { 2 }
+        first = false
+      }
+    }
+    var at = start
+    var steps = 0
+    while at >= 0 && steps <= this.blocks {
+      this.boxes[at].weight = 1
+      var next = -1
+      for i in out[at] {
+        let link = this.links[i]
+        if next >= 0 || link.turned || link.from == link.to { continue }
+        link.weight = 60
+        next = link.to
+      }
+      at = next
+      steps += 1
+    }
+    for l in this.links {
+      if !l.turned { continue }
+      let from = l.from
+      let fromX = l.fromX
+      l.from = l.to
+      l.to = from
+      l.fromX = l.toX
+      l.toX = fromX
+    }
+  }
+
+  private fn assign(roots: List<i32>) {
+    let simplex = Simplex(this.blocks + 1)
+    for l in this.links { if l.from != l.to { simplex.edge(l.from, l.to, 1, l.weight) } }
+    for r in roots { simplex.edge(this.blocks, r, 1, 1) }
+    let places = simplex.solve()
+    var least = 2147483647
+    for i in 0..this.blocks { least = smaller(least, places[i]) }
+    for i in 0..this.blocks { this.boxes[i].layer = places[i] - least }
+  }
+
+  // A returning line gets no place of its own: it would push the exits of a decision aside, and the router leads it round.
+  private fn cutLong() {
+    for l in this.links {
+      if l.from == l.to || l.turned { continue }
+      let first = this.boxes[l.from].layer
+      let last = this.boxes[l.to].layer
+      var at = l.from
+      var atX = l.fromX
+      for layer in first + 1..last {
+        let bend = Box(12, 0, this.boxes[l.to].lane, true)
+        bend.layer = layer
+        this.boxes.add(bend)
+        let piece = Link(at, this.boxes.count - 1, atX, 6, l.rank)
+        piece.weight = l.weight
+        this.pieces.add(piece)
+        at = this.boxes.count - 1
+        atX = 6
+      }
+      let piece = Link(at, l.to, atX, l.toX, l.rank)
+      piece.weight = l.weight
+      this.pieces.add(piece)
+    }
+  }
+
+  // --- the order within the layers ---
+
+  private fn sort() {
+    let down = List<List<i32>>()
+    let up = List<List<i32>>()
+    for i in 0..this.boxes.count { down.add(List<i32>()); up.add(List<i32>()) }
+    for i in 0..this.pieces.count {
+      down[this.pieces[i].from].add(i)
+      up[this.pieces[i].to].add(i)
+    }
+    var depth = 0
+    for b in this.boxes { depth = larger(depth, b.layer + 1) }
+    let rows = List<List<i32>>()
+    for i in 0..depth { rows.add(List<i32>()) }
+    // The start: depth first, so that what belongs together stands together, exits from left to right.
+    let seen = List.filled(this.boxes.count, false)
+    for i in 0..this.boxes.count {
+      if up[i].count == 0 { this.walk(i, down, seen, rows) }
+    }
+    for i in 0..this.boxes.count { this.walk(i, down, seen, rows) }
+    this.rows = rows.map((row) => row.sortWith((a, b) => this.boxes[a].lane - this.boxes[b].lane))
+
+    var best = this.copyRows()
+    var fewest = this.crossings()
+    var idle = 0
+    var round = 0
+    while round < 24 && idle < 6 && fewest > 0 {
+      if round % 2 == 0 {
+        for r in 1..this.rows.count { this.rows[r] = this.byMedian(r, up, true) }
+      } else {
+        var r = this.rows.count - 2
+        while r >= 0 { this.rows[r] = this.byMedian(r, down, false); r -= 1 }
+      }
+      this.swap(up, down)
+      let now = this.crossings()
+      if now < fewest {
+        fewest = now
+        best = this.copyRows()
+        idle = 0
+      } else {
+        idle += 1
+      }
+      round += 1
+    }
+    this.rows = best
+  }
+
+  private fn walk(start: i32, down: List<List<i32>>, seen: List<bool>, rows: List<List<i32>>) {
+    let stack = List<i32>()
+    stack.add(start)
+    while stack.count > 0 {
+      let at = stack.removeLast()
+      if seen[at] { continue }
+      seen[at] = true
+      rows[this.boxes[at].layer].add(at)
+      // Last in, first out: the exit furthest left goes in last.
+      for i in down[at].sortWith((a, b) => this.pieces[b].fromX - this.pieces[a].fromX) { stack.add(this.pieces[i].to) }
+    }
+  }
+
+  private fn copyRows(): List<List<i32>> => this.rows.map((row) => row.toList())
+
+  private fn order(): List<i32> {
+    let order = List.filled(this.boxes.count, 0)
+    for row in this.rows { for i in 0..row.count { order[row[i]] = i } }
+    return order
+  }
+
+  // The place of a link's other end, finer than its box: exits of one box have an order too.
+  private fn spot(order: List<i32>, piece: Link, atFrom: bool): i32 {
+    let box = if atFrom { piece.from } else { piece.to }
+    let x = if atFrom { piece.fromX } else { piece.toX }
+    return order[box] * 1000 + between(0, x * 1000 / larger(1, this.boxes[box].width), 999)
+  }
+
+  private fn byMedian(r: i32, links: List<List<i32>>, above: bool): List<i32> {
+    let order = this.order()
+    let medians = List.filled(this.boxes.count, -1)
+    for at in this.rows[r] {
+      let spots = links[at].map((i) => this.spot(order, this.pieces[i], above)).sortWith((a, b) => a - b)
+      if spots.count == 0 { continue }
+      let mid = spots.count / 2
+      medians[at] = if spots.count % 2 == 1 { spots[mid] } else { (spots[mid - 1] + spots[mid]) / 2 }
+    }
+    // A box without links on that side keeps its place; the others are sorted round it.
+    let loose = this.rows[r].filter((at) => medians[at] >= 0)
+      .sortWith((a, b) => if medians[a] != medians[b] { medians[a] - medians[b] } else { order[a] - order[b] })
+    var next = 0
+    let row = List<i32>()
+    for at in this.rows[r] {
+      if medians[at] < 0 { row.add(at); continue }
+      row.add(loose[next])
+      next += 1
+    }
+    return row.sortWith((a, b) => this.boxes[a].lane - this.boxes[b].lane)
+  }
+
+  // Two neighbours change places while that takes crossings away.
+  private fn swap(up: List<List<i32>>, down: List<List<i32>>) {
+    var better = true
+    var rounds = 0
+    while better && rounds < 8 {
+      better = false
+      rounds += 1
+      let order = this.order()
+      for row in this.rows {
+        for i in 1..row.count {
+          let a = row[i - 1]
+          let b = row[i]
+          if this.boxes[a].lane != this.boxes[b].lane { continue }
+          let now = this.between2(order, up[a], up[b], true) + this.between2(order, down[a], down[b], false)
+          let then = this.between2(order, up[b], up[a], true) + this.between2(order, down[b], down[a], false)
+          if then < now {
+            row[i - 1] = b
+            row[i] = a
+            order[b] = i - 1
+            order[a] = i
+            better = true
+          }
+        }
+      }
+    }
+  }
+
+  // Crossings between the links of a left and a right box.
+  private fn between2(order: List<i32>, left: List<i32>, right: List<i32>, atFrom: bool): i32 {
+    var n = 0
+    for i in left {
+      let a = this.spot(order, this.pieces[i], atFrom)
+      for j in right { if a > this.spot(order, this.pieces[j], atFrom) { n += 1 } }
+    }
+    return n
+  }
+
+  private fn crossings(): i32 {
+    let order = this.order()
+    let byLayer = List<List<i32>>()
+    for r in this.rows { byLayer.add(List<i32>()) }
+    for i in 0..this.pieces.count { byLayer[this.boxes[this.pieces[i].from].layer].add(i) }
+    var n = 0
+    for own in byLayer {
+      // Sorted by the upper end, a crossing is a pair whose lower ends are the other way round.
+      let sorted = own.sortWith((a, b) => {
+        let first = this.spot(order, this.pieces[a], true) - this.spot(order, this.pieces[b], true)
+        return if first != 0 { first } else { this.spot(order, this.pieces[a], false) - this.spot(order, this.pieces[b], false) }
+      })
+      let lower = sorted.map((i) => this.spot(order, this.pieces[i], false))
+      let tree = List.filled(this.rows[0].count + lower.count + 2, 0)
+      let ranks = lower.toList().sortWith((a, b) => a - b)
+      for k in 0..lower.count {
+        let rank = firstPlace(ranks, lower[k])
+        // How many before it end further right.
+        var i = lower.count
+        while i > 0 { n += tree[i]; i -= i & -i }
+        i = lastPlace(ranks, lower[k])
+        while i > 0 { n -= tree[i]; i -= i & -i }
+        i = rank + 1
+        while i <= lower.count { tree[i] = tree[i] + 1; i += i & -i }
+      }
+    }
+    return n
+  }
+
+  // --- places ---
+
+  // One place for all bends of a long line, as long as it crosses no other: it is drawn straight, and there is much less
+  // to solve. Lines that don't cross keep their order from layer to layer, so this can't ask for a circle.
+  private fn points(): List<i32> {
+    let order = this.order()
+    let point = List.filled(this.boxes.count, -1)
+    let above = List.filled(this.boxes.count, -1)
+    let byLayer = List<List<i32>>()
+    for r in this.rows { byLayer.add(List<i32>()) }
+    for i in 0..this.pieces.count {
+      let p = this.pieces[i]
+      if this.boxes[p.from].bend && this.boxes[p.to].bend { byLayer[this.boxes[p.from].layer].add(i) }
+    }
+    for own in byLayer {
+      let sorted = own.sortWith((a, b) => order[this.pieces[a].from] - order[this.pieces[b].from])
+      // Nothing before it ends further right, and nothing after it further left.
+      let least = List.filled(sorted.count + 1, 2147483647)
+      var k = sorted.count - 1
+      while k >= 0 { least[k] = smaller(least[k + 1], order[this.pieces[sorted[k]].to]); k -= 1 }
+      var most = -1
+      for i in 0..sorted.count {
+        let p = this.pieces[sorted[i]]
+        let at = order[p.to]
+        if most < at && least[i + 1] > at { above[p.to] = p.from }
+        most = larger(most, at)
+      }
+    }
+    var count = 0
+    for row in this.rows {
+      for i in row {
+        if above[i] >= 0 { point[i] = point[above[i]] } else { point[i] = count; count += 1 }
+      }
+    }
+    point.add(count)
+    return point
+  }
+
+  private fn place() {
+    let boxes = this.boxes.count
+    let point = this.points()
+    let shared = point.removeLast()
+    // The pieces that aren't inside one straight line.
+    let ties = this.pieces.filter((p) => point[p.from] != point[p.to])
+    let lanes = this.lanes.count
+    let simplex = Simplex(shared + ties.count + (if lanes > 0 { lanes + 1 } else { 1 }))
+    for row in this.rows {
+      for i in 1..row.count {
+        let a = this.boxes[row[i - 1]]
+        let b = this.boxes[row[i]]
+        let gap = if a.bend || b.bend { this.gap / 2 } else { this.gap }
+        simplex.edge(point[row[i - 1]], point[row[i]], a.width + gap, 0)
+      }
+    }
+    // Each link pulls its two ends to one place: a point that lies left of both, tied to each.
+    for i in 0..ties.count {
+      let p = ties[i]
+      let long = (if this.boxes[p.from].bend { 1 } else { 0 }) + (if this.boxes[p.to].bend { 1 } else { 0 })
+      // Between lanes a line has to bend anyway; within one it can be straight.
+      let across = if this.boxes[p.from].lane >= 0 && this.boxes[p.from].lane == this.boxes[p.to].lane { 3 } else { 1 }
+      let weight = across * p.weight * (if long == 0 { 1 } else { if long == 1 { 2 } else { 4 } })
+      simplex.edge(shared + i, point[p.from], larger(0, p.toX - p.fromX), weight)
+      simplex.edge(shared + i, point[p.to], larger(0, p.fromX - p.toX), weight)
+    }
+    if lanes > 0 {
+      let first = shared + ties.count
+      for i in 0..lanes { simplex.edge(first + i, first + i + 1, 200, 1) }
+      for i in 0..boxes {
+        let b = this.boxes[i]
+        let lane = between(0, b.lane, lanes - 1)
+        simplex.edge(first + lane, point[i], this.gap / 2, 0)
+        simplex.edge(point[i], first + lane + 1, b.width + this.gap / 2, 0)
+      }
+    } else {
+      // Parts that share no layer still have to hang together.
+      for i in 0..this.rows.count { simplex.edge(shared + ties.count, point[this.rows[i][0]], 0, 0) }
+    }
+    let places = simplex.solve()
+    var left = 2147483647
+    for i in 0..boxes { left = smaller(left, places[point[i]]) }
+    if lanes > 0 {
+      let first = shared + ties.count
+      left = places[first]
+      for i in 0..lanes { this.lanes[i] = places[first + i + 1] - places[first + i] }
+    }
+    for i in 0..boxes { this.boxes[i].x = places[point[i]] - left }
+
+    var y = 0
+    for row in this.rows {
+      var tall = 0
+      for i in row { tall = larger(tall, this.boxes[i].height) }
+      for i in row { this.boxes[i].y = y + (tall - this.boxes[i].height) / 2 }
+      y += tall + this.layerGap
+    }
+  }
+}
+
+fn firstPlace(sorted: List<i32>, value: i32): i32 {
+  var low = 0
+  var high = sorted.count
+  while low < high {
+    let mid = (low + high) >> 1
+    if sorted[mid] < value { low = mid + 1 } else { high = mid }
+  }
+  return low
+}
+
+fn lastPlace(sorted: List<i32>, value: i32): i32 {
+  var low = 0
+  var high = sorted.count
+  while low < high {
+    let mid = (low + high) >> 1
+    if sorted[mid] <= value { low = mid + 1 } else { high = mid }
+  }
+  return low
+}

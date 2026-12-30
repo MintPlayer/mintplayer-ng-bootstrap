@@ -1,0 +1,235 @@
+import { List, Map, Set } from "std.collections"
+import "std.sequences"
+import "../flowchart/document"
+import "../flowchart/edit"
+import "../flowchart/scene"
+import "../flowchart/shapes"
+import "../flowchart/actions"
+import { Box, Layers, Link } from "./layers"
+
+// direction: "down" or "right". A chart with lanes flows along them, whatever this says.
+record LayoutOptions(direction: string = "down", gap: i32 = 50, layerGap: i32 = 64)
+
+// The standard symbols have their entry on top. When a chart flows to the right, their ports turn along.
+fn turnedSide(side: string): string => match side { "top" => "left", "bottom" => "right", "right" => "bottom", _ => "top" }
+fn turnedBack(side: string): string => match side { "left" => "top", "right" => "bottom", "bottom" => "right", _ => "left" }
+fn turnedPorts(ports: List<Port>): List<Port> => ports.map((p) => p with { side = turnedSide(p.side) })
+
+fn samePorts(a: List<Port>?, b: List<Port>): bool {
+  if a == null || a.count != b.count { return false }
+  for i in 0..b.count { if !(a[i] == b[i]) { return false } }
+  return true
+}
+
+// What stands for a block at one level: the block, or the group it is in there.
+class Item {
+  let id: string
+  let group: bool
+  // The blocks in it, with their places from its top left corner.
+  let blocks: Map<string, Point>
+  var width: i32
+  var height: i32
+  constructor(id: string, group: bool, width: i32, height: i32) {
+    this.id = id
+    this.group = group
+    this.blocks = Map<string, Point>()
+    this.width = width
+    this.height = height
+  }
+}
+
+class Arranger<D> {
+  private let chart: Chart<D>
+  private let kinds: Kinds
+  private let options: LayoutOptions
+  private let right: bool
+  private let wanted: Set<string>
+  private let blocks: Map<string, Block<D>>
+  let laneSizes: List<i32>
+
+  constructor(chart: Chart<D>, kinds: Kinds, options: LayoutOptions, wanted: Set<string>) {
+    this.chart = chart
+    this.kinds = kinds
+    this.options = options
+    let lanes = chart.lanes
+    this.right = if lanes == null { options.direction == "right" } else { lanes.direction != "vertical" }
+    this.wanted = wanted
+    this.blocks = Map<string, Block<D>>()
+    for b in chart.blocks { this.blocks.set(b.id, b) }
+    this.laneSizes = List<i32>()
+  }
+
+  // The ports a block should have in this direction; null for those of its kind.
+  fn portsFor(block: Block<D>): List<Port>? {
+    let own = this.kinds.find(block.kind).ports
+    let turned = turnedPorts(own)
+    if block.ports != null && !samePorts(block.ports, turned) { return block.ports }
+    return if this.right { turned } else { null }
+  }
+
+  // Where a port is across the flow, with the flow downwards.
+  private fn across(id: string, port: string): i32 {
+    let block = this.blocks.get(id)
+    if block == null { return 0 }
+    let ports = this.portsFor(block) ?? this.kinds.find(block.kind).ports
+    let size = if this.right { block.height } else { block.width }
+    let p = findPort(ports, port)
+    if p == null { return size / 2 }
+    let side = if this.right { turnedBack(p.side) } else { p.side }
+    // A line from the side goes on outside the block.
+    if side == "left" { return -20 }
+    if side == "right" { return size + 20 }
+    return size * portPlace(ports, p) / 100
+  }
+
+  // One group's inside (or the whole chart), from its own corner.
+  fn arrange(group: string?, steps: i32): Item {
+    let items = List<Item>()
+    let whose = Map<string, i32>()
+    let done = Set<string>()
+    for b in this.chart.blocks {
+      if !this.wanted.has(b.id) { continue }
+      if group != null && !inGroup(this.chart, b.group, group) { continue }
+      let child = this.childOf(b.group, group)
+      if child == null || steps > this.chart.groups.count {
+        let item = if this.right { Item(b.id, false, b.height, b.width) } else { Item(b.id, false, b.width, b.height) }
+        item.blocks.set(b.id, Point(0, 0))
+        whose.set(b.id, items.count)
+        items.add(item)
+      } else {
+        if done.add(child) { items.add(this.framed(child, steps + 1)) }
+        whose.set(b.id, items.indexWhere((i) => i.id == child && i.group))
+      }
+    }
+    let lanes = this.chart.lanes
+    let useLanes = lanes != null && group == null && steps == 0
+    let boxes = items.map((i) => Box(i.width, i.height, if useLanes { this.laneOf(i) } else { -1 }))
+    let links = List<Link>()
+    for c in this.chart.connections {
+      let from = whose.get(c.source.block)
+      let to = whose.get(c.target.block)
+      if from == null || to == null { continue }
+      if from == to { continue }
+      links.add(Link(from, to, this.offset(items[from], c.source), this.offset(items[to], c.target), this.rankOf(c)))
+    }
+    let layers = Layers(boxes, links, if useLanes && lanes != null { lanes.items.count } else { 0 }, this.options.gap, this.options.layerGap)
+    layers.run()
+    if useLanes { this.laneSizes.addAll(layers.lanes) }
+    let result = Item(group ?? "", true, 0, 0)
+    for i in 0..items.count {
+      let box = layers.boxes[i]
+      for id in items[i].blocks.keys() {
+        let p = items[i].blocks.get(id) ?? Point(0, 0)
+        result.blocks.set(id, Point(box.x + p.x, box.y + p.y))
+      }
+      result.width = larger(result.width, box.x + box.width)
+      result.height = larger(result.height, box.y + box.height)
+    }
+    return result
+  }
+
+  private fn offset(item: Item, end: End): i32 => (item.blocks.get(end.block)?.x ?? 0) + this.across(end.block, end.port)
+
+  // Which exit of its block a connection leaves by, in the order of the ports.
+  private fn rankOf(c: Connection): i32 {
+    let block = this.blocks.get(c.source.block)
+    if block == null { return 0 }
+    return portsOf(block, this.kinds).indexWhere((p) => p.id == c.source.port)
+  }
+
+  private fn laneOf(item: Item): i32 {
+    let lanes = this.chart.lanes
+    if lanes == null { return -1 }
+    for id in item.blocks.keys() {
+      let lane = this.blocks.get(id)?.lane
+      if lane != null { return larger(0, lanes.items.indexWhere((l) => l.id == lane)) }
+    }
+    return 0
+  }
+
+  // The group directly in `group` that holds a block of the group `own`; null when the block is in `group` itself.
+  private fn childOf(own: string?, group: string?): string? {
+    var at = own
+    var steps = 0
+    while at != null && at != group && steps <= this.chart.groups.count {
+      let parent = findGroup(this.chart, at)?.parent
+      if parent == group { return at }
+      at = parent
+      steps += 1
+    }
+    return null
+  }
+
+  // A group's inside with its frame round it. A folded group keeps its inside as it is, and takes the room of one block.
+  private fn framed(id: string, steps: i32): Item {
+    let group = findGroup(this.chart, id)
+    let folded = group != null && group.folded
+    if folded {
+      let item = if this.right { Item(id, true, FOLDED_HEIGHT, FOLDED_WIDTH) } else { Item(id, true, FOLDED_WIDTH, FOLDED_HEIGHT) }
+      var box: Rect? = null
+      for b in this.chart.blocks { if inGroup(this.chart, b.group, id) { box = if box == null { b.rect } else { joined(box, b.rect) } } }
+      if box == null { return item }
+      let left = box.centerX - FOLDED_WIDTH / 2
+      for b in this.chart.blocks {
+        if !inGroup(this.chart, b.group, id) { continue }
+        item.blocks.set(b.id, if this.right { Point(b.y - box.y, b.x - left) } else { Point(b.x - left, b.y - box.y) })
+      }
+      return item
+    }
+    let inner = this.arrange(id, steps)
+    let item = Item(id, true, 0, 0)
+    // The title is on top on the screen: across the flow when that goes to the right.
+    let left = if this.right { GROUP_HEAD } else { GROUP_PAD }
+    let top = if this.right { GROUP_PAD } else { GROUP_HEAD }
+    for b in inner.blocks.keys() {
+      let p = inner.blocks.get(b) ?? Point(0, 0)
+      item.blocks.set(b, Point(p.x + left, p.y + top))
+    }
+    item.width = inner.width + left + GROUP_PAD
+    item.height = inner.height + top + GROUP_PAD
+    return item
+  }
+
+  fn point(p: Point): Point => if this.right { Point(p.y, p.x) } else { p }
+}
+
+// The whole chart, or only `ids`, as one edit. The same chart always gives the same places.
+fn layered<D>(chart: Chart<D>, kinds: Kinds, options: LayoutOptions, ids: List<string>): Draft<D> {
+  let draft = Draft<D>(chart)
+  let all = ids.count == 0
+  let wanted = if all { blockIds(chart) } else { members(chart, ids) }
+  if wanted.count == 0 { return draft }
+  var old: Rect? = null
+  for b in chart.blocks { if wanted.has(b.id) { old = if old == null { b.rect } else { joined(old, b.rect) } } }
+  let arranger = Arranger<D>(chart, kinds, options, wanted)
+  let placed = arranger.arrange(null, 0)
+  let lanes = chart.lanes
+  var fresh = lanes
+  if lanes != null && all {
+    let items = List<Lane>()
+    for i in 0..lanes.items.count { items.add(lanes.items[i] with { size = arranger.laneSizes[i] }) }
+    fresh = lanes with { items = items }
+    let same = !lanes.items.any((l) => !items.any((n) => n.id == l.id && n.size == l.size))
+    if !same { draft.setLanes(fresh) }
+  }
+  // A long line may be what stands furthest left; the blocks decide where the chart is.
+  var least = Point(2147483647, 2147483647)
+  for id in placed.blocks.keys() {
+    let at = arranger.point(placed.blocks.get(id) ?? least)
+    least = Point(smaller(least.x, at.x), smaller(least.y, at.y))
+  }
+  // It stays where it was; with lanes it starts at theirs.
+  let inLanes = fresh != null && all
+  let x = if inLanes && fresh != null && fresh.direction == "vertical" { 0 } else { (old?.x ?? 0) - least.x }
+  let y = if inLanes && fresh != null && fresh.direction != "vertical" { 0 } else { (old?.y ?? 0) - least.y }
+  for b in chart.blocks {
+    let at = placed.blocks.get(b.id)
+    if at == null { continue }
+    let p = arranger.point(at)
+    draft.setBlock(relaned(b with { x = x + p.x, y = y + p.y, ports = arranger.portsFor(b) }, fresh))
+  }
+  for c in chart.connections {
+    if c.waypoints.count > 0 && (wanted.has(c.source.block) || wanted.has(c.target.block)) { draft.setConnection(c with { waypoints = List<Point>() }) }
+  }
+  return draft
+}

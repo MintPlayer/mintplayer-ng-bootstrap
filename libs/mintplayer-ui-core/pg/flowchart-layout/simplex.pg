@@ -1,0 +1,265 @@
+import { List } from "std.collections"
+import { larger, smaller } from "../flowchart/document"
+
+// Network simplex: whole-number places for the points of a graph without circles, so that every edge is at least its
+// own length long and the sum of (length times weight) is as small as can be. Used twice: for the layers, and for the
+// places within them. After Gansner, Koutsofios, North and Vo, "A Technique for Drawing Directed Graphs" (1993).
+class Simplex {
+  private let count: i32
+  private let tails: List<i32>
+  private let heads: List<i32>
+  private let lengths: List<i32>
+  private let weights: List<i32>
+  private let touching: List<List<i32>>
+  private let places: List<i32>
+  // The spanning tree: the edge to the parent (-1 at the root), the parent, and a numbering in which a point's subtree is low..own.
+  private let inTree: List<bool>
+  private let parentEdge: List<i32>
+  private let parent: List<i32>
+  private let low: List<i32>
+  private let own: List<i32>
+  private let order: List<i32>
+  // What it costs to make a tree edge one longer.
+  private let cut: List<i32>
+
+  constructor(count: i32) {
+    this.count = count
+    this.tails = List<i32>()
+    this.heads = List<i32>()
+    this.lengths = List<i32>()
+    this.weights = List<i32>()
+    this.touching = List<List<i32>>()
+    for i in 0..count { this.touching.add(List<i32>()) }
+    this.places = List.filled(count, 0)
+    this.inTree = List<bool>()
+    this.parentEdge = List.filled(count, -1)
+    this.parent = List.filled(count, -1)
+    this.low = List.filled(count, 0)
+    this.own = List.filled(count, 0)
+    this.order = List<i32>()
+    this.cut = List<i32>()
+  }
+
+  fn edge(tail: i32, head: i32, length: i32, weight: i32) {
+    let e = this.tails.count
+    this.tails.add(tail)
+    this.heads.add(head)
+    this.lengths.add(length)
+    this.weights.add(weight)
+    this.inTree.add(false)
+    this.cut.add(0)
+    this.touching[tail].add(e)
+    this.touching[head].add(e)
+  }
+
+  private fn slack(e: i32): i32 => this.places[this.heads[e]] - this.places[this.tails[e]] - this.lengths[e]
+
+  // The graph must hang together. The lowest place is 0.
+  fn solve(): List<i32> {
+    if this.count == 0 { return this.places }
+    this.start()
+    this.grow()
+    this.number(0)
+    this.cuts()
+    // Every step makes the sum smaller or keeps it. The limit is for the rare case in which it keeps going round.
+    var from = 0
+    var steps = 0
+    // A huge chart stops earlier: its places are then right, only not the very best.
+    let limit = smaller(50 * this.count + 1000, larger(200, 60000000 / (this.count + this.tails.count)))
+    while steps < limit {
+      let leaving = this.leaving(from)
+      if leaving < 0 { break }
+      from = leaving + 1
+      let entering = this.entering(leaving)
+      if entering < 0 { break }
+      this.exchange(leaving, entering)
+      steps += 1
+    }
+    var least = this.places[0]
+    for p in this.places { if p < least { least = p } }
+    for i in 0..this.count { this.places[i] = this.places[i] - least }
+    return this.places
+  }
+
+  // Every point as early as its edges allow.
+  private fn start() {
+    let waiting = List.filled(this.count, 0)
+    for h in this.heads { waiting[h] = waiting[h] + 1 }
+    let ready = List<i32>()
+    for i in 0..this.count { if waiting[i] == 0 { ready.add(i) } }
+    var next = 0
+    while next < ready.count {
+      let at = ready[next]
+      next += 1
+      for e in this.touching[at] {
+        if this.tails[e] != at { continue }
+        let head = this.heads[e]
+        let place = this.places[at] + this.lengths[e]
+        if place > this.places[head] { this.places[head] = place }
+        waiting[head] = waiting[head] - 1
+        if waiting[head] == 0 { ready.add(head) }
+      }
+    }
+  }
+
+  // A tree of edges without slack, moved up to the nearest point outside whenever it can't go on.
+  private fn grow() {
+    let reached = List.filled(this.count, false)
+    let inside = List<i32>()
+    reached[0] = true
+    inside.add(0)
+    var looked = 0
+    while true {
+      while looked < inside.count {
+        let at = inside[looked]
+        looked += 1
+        for e in this.touching[at] {
+          let other = if this.tails[e] == at { this.heads[e] } else { this.tails[e] }
+          if reached[other] || this.slack(e) != 0 { continue }
+          reached[other] = true
+          this.inTree[e] = true
+          inside.add(other)
+        }
+      }
+      if inside.count == this.count { return }
+      var nearest = -1
+      var least = 0
+      for e in 0..this.tails.count {
+        if reached[this.tails[e]] == reached[this.heads[e]] { continue }
+        let s = this.slack(e)
+        if nearest < 0 || s < least { nearest = e; least = s }
+      }
+      if nearest < 0 { return }
+      let by = if reached[this.heads[nearest]] { -least } else { least }
+      for i in inside { this.places[i] = this.places[i] + by }
+      let outside = if reached[this.heads[nearest]] { this.tails[nearest] } else { this.heads[nearest] }
+      reached[outside] = true
+      this.inTree[nearest] = true
+      inside.add(outside)
+    }
+  }
+
+  // Parents and subtrees from `top` down, without recursion: a chart can be one long line.
+  private fn number(top: i32) {
+    this.order.clear()
+    let stack = List<i32>()
+    let step = List<i32>()
+    stack.add(top)
+    step.add(0)
+    var next = this.low[top]
+    while stack.count > 0 {
+      let at = stack[stack.count - 1]
+      let i = step[step.count - 1]
+      let edges = this.touching[at]
+      if i < edges.count {
+        step[step.count - 1] = i + 1
+        let e = edges[i]
+        if !this.inTree[e] || e == this.parentEdge[at] { continue }
+        let child = if this.tails[e] == at { this.heads[e] } else { this.tails[e] }
+        this.parent[child] = at
+        this.parentEdge[child] = e
+        this.low[child] = next
+        stack.add(child)
+        step.add(0)
+        continue
+      }
+      this.own[at] = next
+      next += 1
+      this.order.add(at)
+      stack.removeLast()
+      step.removeLast()
+    }
+  }
+
+  private fn below(point: i32, top: i32): bool => this.own[point] >= this.low[top] && this.own[point] <= this.own[top]
+
+  // From the leaves up: what leaves a subtree is what leaves its parts, plus the point's own edges.
+  private fn cuts() {
+    let net = List.filled(this.count, 0)
+    for e in 0..this.tails.count {
+      net[this.tails[e]] = net[this.tails[e]] + this.weights[e]
+      net[this.heads[e]] = net[this.heads[e]] - this.weights[e]
+    }
+    for at in this.order {
+      let e = this.parentEdge[at]
+      if e < 0 { continue }
+      this.cut[e] = if this.tails[e] == at { net[at] } else { -net[at] }
+      let up = this.parent[at]
+      net[up] = net[up] + net[at]
+    }
+  }
+
+  // The one that gains most among the next few: fewer steps than the first, and cheaper than the best of all.
+  private fn leaving(from: i32): i32 {
+    let edges = this.tails.count
+    var best = -1
+    var seen = 0
+    for i in 0..edges {
+      let e = (from + i) % edges
+      if !this.inTree[e] || this.cut[e] >= 0 { continue }
+      if best < 0 || this.cut[e] < this.cut[best] { best = e }
+      seen += 1
+      if seen == 30 { break }
+    }
+    return best
+  }
+
+  // The edge with the least slack that leads from the head's side of `out` to the tail's side.
+  private fn entering(out: i32): i32 {
+    let tail = this.tails[out]
+    let head = this.heads[out]
+    // The side that is a subtree.
+    let top = if this.parentEdge[tail] == out { tail } else { head }
+    let topIsTail = top == tail
+    var best = -1
+    var least = 0
+    for e in 0..this.tails.count {
+      if this.inTree[e] { continue }
+      let tailBelow = this.below(this.tails[e], top)
+      let headBelow = this.below(this.heads[e], top)
+      if tailBelow == headBelow { continue }
+      if headBelow != topIsTail { continue }
+      let s = this.slack(e)
+      if best < 0 || s < least { best = e; least = s }
+      if s == 0 { break }
+    }
+    return best
+  }
+
+  private fn exchange(out: i32, into: i32) {
+    let s = this.slack(into)
+    let tail = this.tails[out]
+    let top = if this.parentEdge[tail] == out { tail } else { this.heads[out] }
+    if s != 0 {
+      // The head's side moves away, so `out` grows and `into` has no slack left.
+      let by = if top == tail { -s } else { s }
+      for i in 0..this.count { if this.below(i, top) { this.places[i] = this.places[i] + by } }
+    }
+    // The cuts change only on the circle that `into` closes.
+    let gain = -this.cut[out]
+    let meet = this.meeting(this.tails[into], this.heads[into])
+    var at = this.heads[into]
+    while at != meet {
+      let e = this.parentEdge[at]
+      this.cut[e] = this.cut[e] + (if this.tails[e] == at { gain } else { -gain })
+      at = this.parent[at]
+    }
+    at = this.tails[into]
+    while at != meet {
+      let e = this.parentEdge[at]
+      this.cut[e] = this.cut[e] + (if this.heads[e] == at { gain } else { -gain })
+      at = this.parent[at]
+    }
+    this.cut[into] = gain
+    this.cut[out] = 0
+    this.inTree[into] = true
+    this.inTree[out] = false
+    this.number(meet)
+  }
+
+  private fn meeting(a: i32, b: i32): i32 {
+    var at = a
+    while !this.below(b, at) { at = this.parent[at] }
+    return at
+  }
+}

@@ -1,5 +1,6 @@
 import { Announcer } from '@mintplayer/ui-core/announce';
 import { defineCore, type CoreApi } from '@mintplayer/ui-core/component';
+import { PinchGesture, wheelFactor } from '@mintplayer/ui-core/pan-zoom';
 import {
   FITTED_VIEW,
   panView,
@@ -282,7 +283,7 @@ export const hierarchyChartCore = defineCore<
     /** Escape hides the tooltip for this node until the pointer or focus moves elsewhere (WCAG 1.4.13). */
     let dismissedFor: string | null = null;
     let hoveredId: string | null = null;
-    const pinchPointers = new Map<number, { x: number; y: number }>();
+    const pinch = new PinchGesture();
     let dragPointer: number | null = null;
     let dragLast = { x: 0, y: 0 };
     let dragTotal = 0;
@@ -505,26 +506,14 @@ export const hierarchyChartCore = defineCore<
         return;
       }
       ev.preventDefault(); // claimed: chart zoom instead of page zoom, over the chart only
-      // deltaMode normalization + clamp: engines report ±1 line to ±100 px per notch.
-      const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? (root.clientHeight || 400) : 1;
-      const delta = Math.max(-100, Math.min(100, ev.deltaY * unit));
       const anchor = chartAnchor(ev);
-      setZoomLevel(state().view.zoom * Math.exp(-delta * 0.005), anchor.x, anchor.y);
-    };
-
-    const pinchDistance = () => {
-      const [p1, p2] = [...pinchPointers.values()];
-      return Math.hypot(p2.x - p1.x, p2.y - p1.y);
-    };
-    const pinchMidpoint = () => {
-      const [p1, p2] = [...pinchPointers.values()];
-      return { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      setZoomLevel(state().view.zoom * wheelFactor(ev, root.clientHeight), anchor.x, anchor.y);
     };
 
     const onPointerDown = (ev: PointerEvent) => {
       if (ev.pointerType === 'touch') {
         // No preventDefault on a touch pointerdown: it suppresses the click that drives tap-to-re-root.
-        if (gesturesOf(inputs()).has('pinch')) pinchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+        if (gesturesOf(inputs()).has('pinch')) pinch.down(ev.pointerId, ev.clientX, ev.clientY);
         return;
       }
       // Mouse/pen: primary-button drag pans the zoomed view; at 1x plain clicking is untouched.
@@ -538,23 +527,17 @@ export const hierarchyChartCore = defineCore<
 
     /** @returns true when the move belonged to a pinch or a drag (no hover then). */
     const trackViewGesture = (ev: PointerEvent): boolean => {
-      if (ev.pointerType === 'touch' && pinchPointers.has(ev.pointerId)) {
-        if (pinchPointers.size !== 2) {
-          pinchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-          return false;
-        }
-        const beforeDistance = pinchDistance();
-        const beforeMid = pinchMidpoint();
-        pinchPointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-        if (beforeDistance > 0) {
-          const mid = pinchMidpoint();
-          const anchor = chartAnchor({ clientX: mid.x, clientY: mid.y });
+      if (ev.pointerType === 'touch' && pinch.has(ev.pointerId)) {
+        const pinching = pinch.pinching;
+        const step = pinch.move(ev.pointerId, ev.clientX, ev.clientY);
+        if (step) {
+          const anchor = chartAnchor({ clientX: step.x, clientY: step.y });
           // Continuous: spread magnifies, squeeze shrinks, midpoint movement pans.
-          setZoomLevel(state().view.zoom * (pinchDistance() / beforeDistance), anchor.x, anchor.y);
+          setZoomLevel(state().view.zoom * step.scale, anchor.x, anchor.y);
           const rect = chartEl()?.getBoundingClientRect();
-          if (rect?.width && rect.height) panBy((mid.x - beforeMid.x) / rect.width, (mid.y - beforeMid.y) / rect.height);
+          if (rect?.width && rect.height) panBy(step.dx / rect.width, step.dy / rect.height);
         }
-        return true;
+        return pinching;
       }
       if (dragPointer === ev.pointerId) {
         const dx = ev.clientX - dragLast.x;
@@ -571,7 +554,7 @@ export const hierarchyChartCore = defineCore<
 
     /** pointerup ends the gesture; pointercancel abandons it. */
     const endViewGesture = (ev: PointerEvent) => {
-      pinchPointers.delete(ev.pointerId);
+      pinch.up(ev.pointerId);
       if (dragPointer === ev.pointerId) dragPointer = null;
     };
 

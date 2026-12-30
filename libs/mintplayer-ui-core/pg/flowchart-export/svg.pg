@@ -1,0 +1,83 @@
+import { List, Map } from "std.collections"
+import "std.sequences"
+import "std.strings"
+import "../flowchart/document"
+import "../flowchart/scene"
+import "../flowchart/shapes"
+import "../flowchart/router"
+import "../flowchart/line"
+
+// The SVG text of a chart: shapes, lines and texts as real SVG, so that a drawing program can read it. What only a
+// browser knows comes from the caller: colours, the font, how a text breaks into lines, and an app's own content.
+
+record Colors(background: string, text: string, line: string, fill: string, stroke: string, frame: string, frameFill: string)
+record Tone(fill: string, stroke: string, text: string)
+record SvgText(font: string, size: i32, lineHeight: i32)
+
+fn xml(text: string): string {
+  let safe = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
+  var out = ""
+  // Control characters aren't allowed in XML, not even escaped.
+  for i in 0..safe.len() {
+    let c = safe.codePointAt(i)
+    if c >= 32 || c == 10 || c == 9 { out += safe.charAt(i) }
+  }
+  return out
+}
+
+fn lines(lines: List<string>, x: i32, middle: i32, style: SvgText, fill: string): string {
+  var out = ""
+  let top = middle - style.lineHeight * (lines.count - 1) / 2 + style.size * 35 / 100
+  for i in 0..lines.count {
+    out += "<text x=\"${x}\" y=\"${top + i * style.lineHeight}\" text-anchor=\"middle\" fill=\"${xml(fill)}\">${xml(lines[i])}</text>"
+  }
+  return out
+}
+
+fn frame(f: Frame, colors: Colors, style: SvgText): string =>
+  "<rect x=\"${f.rect.x}\" y=\"${f.rect.y}\" width=\"${f.rect.width}\" height=\"${f.rect.height}\" rx=\"6\" fill=\"${xml(colors.frameFill)}\" stroke=\"${xml(colors.frame)}\"/>"
+  + "<text x=\"${f.rect.x + 10}\" y=\"${f.rect.y + 6 + style.size}\" fill=\"${xml(colors.text)}\">${xml(f.label)}</text>"
+
+// `breaks`: a node's text in lines. `content`: an app's own drawing of a block as markup, "" for the standard one.
+fn svgText(scene: Scene, colors: Colors, style: SvgText, toneOf: (string) => Tone?, breaks: (Node) => List<string>, content: (Node) => string, padding: i32, css: string): string {
+  let routes = Routes(scene)
+  let uprights = Uprights(scene, routes)
+  var box = scene.bounds
+  var edges = ""
+  var labels = ""
+  for e in scene.edges {
+    let points = routes.of(e.id)
+    for p in points { box = joined(box, Rect(p.x, p.y, 0, 0)) }
+    let d = drawn(e, points, uprights.jumps(points, e.id))
+    let dash = if e.connection.stroke == "dashed" { " stroke-dasharray=\"6 5\"" } else { "" }
+    let width = if e.connection.stroke == "thick" { 4 } else { 2 }
+    edges += "<path d=\"${d.d}\" fill=\"none\" stroke=\"${xml(colors.line)}\" stroke-width=\"${width}\"${dash}/>"
+    if d.head != "" { edges += "<path d=\"${d.head}\" fill=\"${xml(colors.line)}\"/>" }
+    if e.connection.label != "" {
+      labels += "<text x=\"${d.label.x}\" y=\"${d.label.y + style.size * 35 / 100}\" text-anchor=\"middle\" fill=\"${xml(colors.text)}\" stroke=\"${xml(colors.background)}\" stroke-width=\"5\" paint-order=\"stroke\">${xml(e.connection.label)}</text>"
+    }
+  }
+  var nodes = ""
+  for n in scene.nodes {
+    let toned = n.tone
+    let tone: Tone? = if toned == null { null } else { toneOf(toned) }
+    let fill = if !isFilled(n.shape) { "none" } else { tone?.fill ?? colors.fill }
+    nodes += "<g transform=\"translate(${n.rect.x} ${n.rect.y})\">"
+    if n.shape != "" { nodes += "<path d=\"${shapePath(n.shape, n.rect.width, n.rect.height)}\" fill=\"${xml(fill)}\" stroke=\"${xml(tone?.stroke ?? colors.stroke)}\" stroke-width=\"2\"/>" }
+    let own = content(n)
+    if own != "" {
+      nodes += "<foreignObject width=\"${n.rect.width}\" height=\"${n.rect.height}\">${own}</foreignObject>"
+    } else {
+      let t = textBox(n.shape, n.rect.width, n.rect.height)
+      nodes += lines(breaks(n), t.centerX, t.centerY, style, tone?.text ?? colors.text)
+    }
+    nodes += "</g>"
+  }
+  let all = grown(box, padding)
+  var out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${all.width}\" height=\"${all.height}\" viewBox=\"${all.x} ${all.y} ${all.width} ${all.height}\" font-family=\"${xml(style.font)}\" font-size=\"${style.size}\">"
+  if css != "" { out += "<style>${xml(css)}</style>" }
+  if colors.background != "" { out += "<rect x=\"${all.x}\" y=\"${all.y}\" width=\"${all.width}\" height=\"${all.height}\" fill=\"${xml(colors.background)}\"/>" }
+  for f in scene.bands { out += frame(f, colors, style) }
+  for f in scene.frames { out += frame(f, colors, style) }
+  return out + edges + nodes + labels + "</svg>"
+}
