@@ -1,0 +1,44 @@
+{
+  "targets": [
+    "typescript"
+  ],
+  "sourceRoot": "pg",
+  "include": [
+    {
+      "pattern": "pg/history/**/*.pg",
+      "target": "typescript",
+      "output": "history/src/generated/%(Filename)",
+      "owned": true
+    },
+    {
+      "pattern": "pg/pan-zoom/**/*.pg",
+      "target": "typescript",
+      "output": "pan-zoom/src/generated/%(Filename)",
+      "owned": true
+    },
+    {
+      "pattern": "pg/flowchart/**/*.pg",
+      "target": "typescript",
+      "output": "flowchart/src/generated/%(Filename)",
+      "owned": true
+    },
+    {
+      "pattern": "pg/flowchart-layout/**/*.pg",
+      "target": "typescript",
+      "output": "flowchart-layout/src/generated/%(Filename)",
+      "owned": true
+    },
+    {
+      "pattern": "pg/flowchart-mermaid/**/*.pg",
+      "target": "typescript",
+      "output": "flowchart-mermaid/src/generated/%(Filename)",
+      "owned": true
+    },
+    {
+      "pattern": "pg/flowchart-export/**/*.pg",
+      "target": "typescript",
+      "output": "flowchart-export/src/generated/%(Filename)",
+      "owned": true
+    }
+  ]
+}

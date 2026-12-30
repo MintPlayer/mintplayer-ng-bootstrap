@@ -1,0 +1,171 @@
+import { List, Set } from "std.collections"
+import "std.sequences"
+import "./document"
+import "./scene"
+import "./check"
+
+// Where things are with regard to each other: the arrow keys, snapping, the rubber band, and the outline.
+
+// The nearest block in a direction ("up", "down", "left", "right"), or null. Straight ahead counts more than near.
+fn neighbour(scene: Scene, id: string, direction: string): string? {
+  let from = findNode(scene, id)
+  if from == null { return if scene.nodes.count > 0 { scene.nodes[0].id } else { null } }
+  var best: string? = null
+  var least = 0
+  for n in scene.nodes {
+    if n.id == id { continue }
+    let dx = n.rect.centerX - from.rect.centerX
+    let dy = n.rect.centerY - from.rect.centerY
+    let ahead = match direction { "up" => -dy, "down" => dy, "left" => -dx, _ => dx }
+    let aside = absolute(if direction == "up" || direction == "down" { dx } else { dy })
+    // Within 45 degrees or so; further aside belongs to another key.
+    if ahead <= 0 || aside > 2 * ahead { continue }
+    let cost = ahead + 2 * aside
+    if best == null || cost < least {
+      best = n.id
+      least = cost
+    }
+  }
+  return best
+}
+
+// The connections of a block in the order of the document, that leave it or that come in.
+fn edgesOf(scene: Scene, id: string, leaving: bool): List<Edge> =>
+  scene.edges.filter((e) => if leaving { e.source.node == id } else { e.target.node == id })
+
+fn touching(scene: Scene, box: Rect): List<string> =>
+  scene.nodes.filter((n) => overlaps(n.rect, box)).map((n) => n.id)
+
+record Guide(vertical: bool, at: i32, from: i32, to: i32)
+record Snap(dx: i32, dy: i32, guides: List<Guide>)
+
+fn toGrid(value: i32, grid: i32): i32 {
+  if grid <= 1 { return value }
+  let half = grid / 2
+  return if value >= 0 { (value + half) / grid * grid } else { -((-value + half) / grid * grid) }
+}
+
+// Where a moving box catches: on the edges and middles of others within `reach`, otherwise on the grid. The guide lines
+// run from the one box to the other.
+fn snapped(moving: Rect, others: List<Rect>, grid: i32, reach: i32): Snap {
+  let guides = List<Guide>()
+  var dx = 0
+  var dy = 0
+  var nearX = reach + 1
+  var nearY = reach + 1
+  let xs: List<i32> = [moving.x, moving.centerX, moving.right]
+  let ys: List<i32> = [moving.y, moving.centerY, moving.bottom]
+  for o in others {
+    let ox: List<i32> = [o.x, o.centerX, o.right]
+    let oy: List<i32> = [o.y, o.centerY, o.bottom]
+    // Middles against middles, edges against edges.
+    for i in 0..3 {
+      for j in 0..3 {
+        if (i == 1) != (j == 1) { continue }
+        let x = ox[j] - xs[i]
+        if absolute(x) < nearX { nearX = absolute(x); dx = x }
+        let y = oy[j] - ys[i]
+        if absolute(y) < nearY { nearY = absolute(y); dy = y }
+      }
+    }
+  }
+  if nearX > reach { dx = toGrid(moving.x, grid) - moving.x }
+  if nearY > reach { dy = toGrid(moving.y, grid) - moving.y }
+  let at = Rect(moving.x + dx, moving.y + dy, moving.width, moving.height)
+  for o in others {
+    if nearX <= reach {
+      for x in [at.x, at.centerX, at.right] {
+        if x == o.x && x != at.centerX || x == o.centerX && x == at.centerX || x == o.right && x != at.centerX {
+          addGuide(guides, Guide(true, x, smaller(at.y, o.y), larger(at.bottom, o.bottom)))
+        }
+      }
+    }
+    if nearY <= reach {
+      for y in [at.y, at.centerY, at.bottom] {
+        if y == o.y && y != at.centerY || y == o.centerY && y == at.centerY || y == o.bottom && y != at.centerY {
+          addGuide(guides, Guide(false, y, smaller(at.x, o.x), larger(at.right, o.right)))
+        }
+      }
+    }
+  }
+  return Snap(dx, dy, guides)
+}
+
+// One line per place, as long as the longest.
+fn addGuide(guides: List<Guide>, guide: Guide) {
+  let at = guides.indexWhere((g) => g.vertical == guide.vertical && g.at == guide.at)
+  if at < 0 { guides.add(guide); return }
+  let old = guides[at]
+  guides[at] = Guide(old.vertical, old.at, smaller(old.from, guide.from), larger(old.to, guide.to))
+}
+
+// The nearest port within `reach` of a point, among those `allowed` says yes to.
+fn nearestPort(scene: Scene, x: i32, y: i32, reach: i32, allowed: (string, string) => bool): Anchor? {
+  var best: Anchor? = null
+  var least = reach * reach + 1
+  for n in scene.nodes {
+    if x < n.rect.x - reach || x > n.rect.right + reach || y < n.rect.y - reach || y > n.rect.bottom + reach { continue }
+    for p in n.ports {
+      let a = anchorOf(n, p)
+      let d = (a.x - x) * (a.x - x) + (a.y - y) * (a.y - y)
+      if d < least && allowed(n.id, p.id) {
+        best = a
+        least = d
+      }
+    }
+  }
+  return best
+}
+
+// The topmost block at a point.
+fn nodeAt(scene: Scene, x: i32, y: i32): Node? =>
+  scene.nodes.lastOrNull((n) => x >= n.rect.x && x <= n.rect.right && y >= n.rect.y && y <= n.rect.bottom)
+
+record OutlineExit(connection: string, label: string, target: string)
+// A block, a folded group, or the heading of an unfolded one.
+record OutlineItem(id: string, heading: bool, depth: i32, exits: List<OutlineExit>, entries: i32)
+
+// The chart as a list, in the order of the document; what is in a group comes under its heading.
+fn outlineOf<D>(chart: Chart<D>, scene: Scene): List<OutlineItem> {
+  let items = List<OutlineItem>()
+  let done = Set<string>()
+  for n in scene.nodes { outlineNode(chart, scene, n, items, done) }
+  return items
+}
+
+fn outlineNode<D>(chart: Chart<D>, scene: Scene, node: Node, items: List<OutlineItem>, done: Set<string>) {
+  if done.has(node.id) { return }
+  let group = node.group
+  if group != null && !done.has(group) {
+    // The headings above it, and then all of the outermost new group at once.
+    outlineGroup(chart, scene, outermostNew(chart, group, done), items, done)
+    return
+  }
+  done.add(node.id)
+  let depth = if group == null { 0 } else { groupDepth(chart, group) + 1 }
+  let exits = edgesOf(scene, node.id, true).map((e) => OutlineExit(e.id, e.connection.label, e.target.node))
+  items.add(OutlineItem(node.id, false, depth, exits, edgesOf(scene, node.id, false).count))
+}
+
+fn outermostNew<D>(chart: Chart<D>, group: string, done: Set<string>): string {
+  var at = group
+  var steps = 0
+  while steps <= chart.groups.count {
+    let parent = findGroup(chart, at)?.parent
+    if parent == null || done.has(parent) { return at }
+    at = parent
+    steps += 1
+  }
+  return at
+}
+
+fn groupDepth<D>(chart: Chart<D>, group: string): i32 {
+  let g = findGroup(chart, group)
+  return if g == null { 0 } else { depthOf(chart, g) }
+}
+
+fn outlineGroup<D>(chart: Chart<D>, scene: Scene, group: string, items: List<OutlineItem>, done: Set<string>) {
+  if !done.add(group) { return }
+  items.add(OutlineItem(group, true, groupDepth(chart, group), List<OutlineExit>(), 0))
+  for n in scene.nodes { if inGroup(chart, n.group, group) { outlineNode(chart, scene, n, items, done) } }
+}

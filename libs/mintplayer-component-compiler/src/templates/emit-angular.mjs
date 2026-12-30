@@ -44,7 +44,7 @@ function definePartial(ctx, name, defined) {
   const partial = ctx.partials.get(name);
   defined.set(name, partial);
   // A partial reads only its own props, which are the ng-template's let- variables.
-  const own = { src: partial, prop: (prop) => `pp_${prop}`, locals: new Set(), uses: ctx.uses, partials: ctx.partials, called: new Set(), components: ctx.components, composed: ctx.composed };
+  const own = { src: partial, prop: (prop) => `pp_${prop}`, locals: new Set(), uses: ctx.uses, partials: ctx.partials, called: new Set(), components: ctx.components, composed: ctx.composed, svgRoot: !!partial.svg };
   const body = children(own, partial.root.children, 1);
   const lets = partial.props.members.map((m) => ` let-pp_${m.name}="${m.name}"`).join('');
   const template = `<ng-template #${partialRef(partial)} ${partialGuard(partial).attribute}${lets}>\n${body}</ng-template>\n`;
@@ -189,10 +189,12 @@ function bare(ctx, el, depth) {
   }
   const ref = refName(el);
   if (ref) attrs.push(`#${ref}`);
-  const open = `<${el.tag}${attrs.length ? ' ' + attrs.join(' ') : ''}>`;
+  // The outermost elements of a partial called in an <svg>: Angular gives those inside them the same namespace.
+  const tag = ctx.svgRoot && el.tag !== 'svg' ? `svg:${el.tag}` : el.tag;
+  const open = `<${tag}${attrs.length ? ' ' + attrs.join(' ') : ''}>`;
   if (VOID_TAGS.has(el.tag)) return `${pad(depth)}${open}\n`;
-  const inner = children(ctx, el.children, depth + 1);
-  return inner ? `${pad(depth)}${open}\n${inner}${pad(depth)}</${el.tag}>\n` : `${pad(depth)}${open}</${el.tag}>\n`;
+  const inner = children(ctx.svgRoot ? { ...ctx, svgRoot: false } : ctx, el.children, depth + 1);
+  return inner ? `${pad(depth)}${open}\n${inner}${pad(depth)}</${tag}>\n` : `${pad(depth)}${open}</${tag}>\n`;
 }
 
 /** A queried child's lent slot: the TemplateRef the component collects in `contentSlots()`. */

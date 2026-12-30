@@ -14,7 +14,7 @@ Project-wide technical conventions for the `@mintplayer/*-bootstrap` workspace. 
    the component (or page component) that renders it. **"Make it global again" is never the fix** for a
    styling bug: fix it locally in the component's sheet. If you think global is the fix, stop and ask.
 3. **No framework front consumes or wraps a web component.** Every component is ONE framework-neutral
-   TypeScript core (state, commands, keyboard, ARIA bags, all essential logic) in `@mintplayer/ui-core`,
+   core in TypeScript, written by hand or generated from Polyglot (state, commands, keyboard, ARIA bags, all essential logic) in `@mintplayer/ui-core`,
    consumed by four fronts — Angular, React, Vue and the Lit web component — each rendering its own
    template. An Angular/React/Vue front never renders an `<mp-*>` element. (See "Headless core + fronts".)
 4. **Keep the app's main bundle minimal.** No component TypeScript and no component SCSS in an app's

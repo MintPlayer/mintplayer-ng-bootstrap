@@ -596,5 +596,37 @@ export function groupPartials(sources, components) {
     calls(partials.get(name)).forEach((next) => visit(next, [...path, name]));
   };
   partials.forEach((_, name) => visit(name, []));
+  markSvgPartials([...byFile.values()], partials);
   return partials;
+}
+
+/**
+ * Marks the partials that are called inside an <svg> (`src.svg`, #187 D16). A partial is a template of its own in Angular
+ * and Lit, which would otherwise make its elements in the HTML namespace, where a <g> draws nothing. The compiler knows every call,
+ * so nobody has to declare it; one called both inside and outside an <svg> can't be right in both places.
+ */
+function markSvgPartials(sources, partials) {
+  const uses = new Map([...partials.keys()].map((name) => [name, new Set()]));
+  const seen = new Set();
+  const walk = (src, node, svg) => {
+    if (node.type === NODE.ELEMENT && node.tag !== src.name && src.partialImports.has(node.tag)) {
+      uses.get(node.tag).add(svg);
+      enter(partials.get(node.tag), svg);
+    }
+    const inner = node.tag === 'svg' ? true : node.tag === 'foreignObject' ? false : svg;
+    // A call to itself: the same namespace as where it stands.
+    if (node.type === NODE.ELEMENT && node.tag === src.name && uses.has(src.name)) uses.get(src.name).add(svg);
+    (node.children ?? []).forEach((child) => walk(src, child, inner));
+  };
+  const enter = (src, svg) => {
+    const key = `${src.name} ${svg}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    walk(src, src.root, svg);
+  };
+  sources.filter((src) => partials.get(src.name) !== src).forEach((src) => enter(src, false));
+  partials.forEach((src, name) => {
+    if (uses.get(name).size > 1) throw new Error(`${src.file}: this partial is called both inside and outside an <svg>; make it two`);
+    src.svg = uses.get(name).has(true);
+  });
 }

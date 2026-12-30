@@ -1,0 +1,77 @@
+import { List } from "std.collections"
+
+// Undo and redo over anything that has an inverse. A step holds one entry or several: entries that belong to one
+// intention (holding an arrow key) join the step before them and are undone together.
+class History<T> {
+  private let past: List<List<T>>
+  private let future: List<List<T>>
+  private var joinKey: string
+  private let limit: i32
+
+  constructor(limit: i32 = 200) {
+    this.past = List<List<T>>()
+    this.future = List<List<T>>()
+    this.joinKey = ""
+    this.limit = limit
+  }
+
+  let canUndo: bool => this.past.count > 0
+  let canRedo: bool => this.future.count > 0
+
+  // `key`: entries with the same key, one after another, are one step. "" never joins.
+  fn push(entry: T, key: string = "") {
+    this.future.clear()
+    if key != "" && key == this.joinKey && this.past.count > 0 {
+      this.past[this.past.count - 1].add(entry)
+      return
+    }
+    let step = List<T>()
+    step.add(entry)
+    this.past.add(step)
+    this.joinKey = key
+    if this.past.count > this.limit { this.past.removeAt(0) }
+  }
+
+  // The next step is a new one, whatever its key.
+  fn seal() { this.joinKey = "" }
+
+  // What `undo` would take back, last entry first; nothing changes. Empty without a step.
+  fn peekUndo(): List<T> {
+    let entries = List<T>()
+    if this.past.count == 0 { return entries }
+    let step = this.past[this.past.count - 1]
+    var i = step.count - 1
+    while i >= 0 {
+      entries.add(step[i])
+      i -= 1
+    }
+    return entries
+  }
+
+  // What `redo` would do again, first entry first; nothing changes.
+  fn peekRedo(): List<T> {
+    let entries = List<T>()
+    if this.future.count == 0 { return entries }
+    entries.addAll(this.future[this.future.count - 1])
+    return entries
+  }
+
+  // Apart from peeking, so that a change that is refused leaves the history as it was.
+  fn undone() {
+    if this.past.count == 0 { return }
+    this.future.add(this.past.removeLast())
+    this.seal()
+  }
+
+  fn redone() {
+    if this.future.count == 0 { return }
+    this.past.add(this.future.removeLast())
+    this.seal()
+  }
+
+  fn clear() {
+    this.past.clear()
+    this.future.clear()
+    this.seal()
+  }
+}

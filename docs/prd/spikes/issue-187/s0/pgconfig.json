@@ -1,0 +1,18 @@
+{
+  "targets": ["typescript"],
+  "sourceRoot": "pg",
+  "include": [
+    {
+      "pattern": "pg/flowchart/**/*.pg",
+      "target": "typescript",
+      "output": "out/flowchart/src/generated/%(Filename)",
+      "owned": true
+    },
+    {
+      "pattern": "pg/flowchart-layout/**/*.pg",
+      "target": "typescript",
+      "output": "out/flowchart-layout/src/generated/%(Filename)",
+      "owned": true
+    }
+  ]
+}

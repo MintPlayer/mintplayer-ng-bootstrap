@@ -4,6 +4,8 @@ import { hierarchyChartCore } from '../charts/hierarchy/src/hierarchy.core';
 import { codeSnippetCore } from '../code-snippet/src/code-snippet.core';
 import { fileUploadCore } from '../file-upload/src/file-upload.core';
 import { dockCore } from '../dock/src/dock.core';
+import { flowchartCore } from '../flowchart/src/flowchart.core';
+import { flowchartOutlineCore } from '../flowchart/src/flowchart-parts.core';
 import { otpInputCore } from '../otp-input/src/otp-input.core';
 import { placeholderCore } from '../placeholder/src/placeholder.core';
 import { priorityNavCore } from '../priority-nav/src/priority-nav.core';
@@ -51,6 +53,21 @@ const rows: readonly Row[] = [
   { name: 'query-builder: a drag', core: queryBuilderCore, transient: { dragging: true }, idle: { dragging: false } },
   { name: 'theme-toggle: an announcement', core: themeToggleCore, transient: { announcement: 'Dark mode' }, idle: { announcement: '' } },
   { name: 'file-upload: a folder being read (#517)', core: fileUploadCore, inputs: { files: [] }, transient: { reading: 2 }, idle: { reading: 0 } },
+  {
+    name: 'flowchart: an open menu and an announcement (#187)',
+    core: flowchartCore,
+    inputs: { chart: null, editor: null, kinds: null, layout: null, viewOnly: false, messages: {}, wheel: 'focus', controls: true },
+    html: '<div class="flow-surface"><div class="flow-scene"></div></div>',
+    transient: { menu: { serial: 1, title: '', items: [], x: 0, y: 0, size: null }, said: 'Moved' },
+    idle: { menu: null, said: '' },
+  },
+  {
+    name: 'flowchart-outline: a text being typed (#187)',
+    core: flowchartOutlineCore,
+    inputs: { editor: null },
+    transient: { renaming: { of: 'block', id: 'a' } },
+    idle: { renaming: null },
+  },
   { name: 'placeholder: the loaded message', core: placeholderCore, transient: { message: 'Loaded' }, idle: { message: '' } },
 ];
 

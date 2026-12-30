@@ -1,0 +1,202 @@
+import { List } from "std.collections"
+import { Math } from "std.math"
+import "std.sequences"
+import "./document"
+import "./scene"
+import "./shapes"
+import "./router"
+
+// From points to what is drawn: rounded corners, curves, jumps over other lines, arrowheads, and where a label stands.
+
+const CORNER: i32 = 8
+const JUMP: i32 = 6
+const ARROW: i32 = 11
+
+// d: the line. head: the arrowheads, a filled path, "" without. label: the middle of the text.
+record Drawn(d: string, head: string, label: Point)
+
+fn distance(a: Point, b: Point): f64 {
+  let dx = (f64)(b.x - a.x)
+  let dy = (f64)(b.y - a.y)
+  return Math.sqrt(dx * dx + dy * dy)
+}
+
+// The point `far` px from a towards b.
+fn towards(a: Point, b: Point, far: f64): Point {
+  let whole = distance(a, b)
+  if whole == 0.0 { return a }
+  let part = far / whole
+  return Point(a.x + rounded((f64)(b.x - a.x) * part), a.y + rounded((f64)(b.y - a.y) * part))
+}
+
+// `jumps`: the x of each crossing on a level piece, by the index of the piece's end.
+fn roundedPath(points: List<Point>, jumps: (i32) => List<i32>): string {
+  if points.count < 2 { return "" }
+  var d = "M ${points[0].x} ${points[0].y}"
+  for i in 1..points.count {
+    let a = points[i - 1]
+    let b = points[i]
+    if a.y == b.y {
+      let step = if b.x > a.x { 1 } else { -1 }
+      for x in jumps(i) { d += " L ${x - step * JUMP} ${a.y} A ${JUMP} ${JUMP} 0 0 ${if step > 0 { 1 } else { 0 }} ${x + step * JUMP} ${a.y}" }
+    }
+    if i == points.count - 1 { d += " L ${b.x} ${b.y}"; continue }
+    let c = points[i + 1]
+    let r = Math.min((f64)CORNER, Math.min(distance(a, b), distance(b, c)) / 2.0)
+    let into = towards(b, a, r)
+    let out = towards(b, c, r)
+    d += " L ${into.x} ${into.y} Q ${b.x} ${b.y} ${out.x} ${out.y}"
+  }
+  return d
+}
+
+fn outward(side: string, by: i32): Point => match side {
+  "top" => Point(0, -by),
+  "right" => Point(by, 0),
+  "bottom" => Point(0, by),
+  _ => Point(-by, 0),
+}
+
+// Leaves and arrives at right angles to the blocks, and passes through the waypoints without a corner.
+fn curvedPath(edge: Edge, points: List<Point>): string {
+  let reach = between(30, rounded(distance(edge.source.point, edge.target.point) / 2.0), 120)
+  let last = points.count - 1
+  var d = "M ${points[0].x} ${points[0].y}"
+  for i in 1..points.count {
+    let a = points[i - 1]
+    let b = points[i]
+    let leave = if i == 1 { outward(edge.source.side, reach) } else { slope(points, i - 1) }
+    let arrive = if i == last { outward(edge.target.side, reach) } else { negative(slope(points, i)) }
+    d += " C ${a.x + leave.x} ${a.y + leave.y} ${b.x + arrive.x} ${b.y + arrive.y} ${b.x} ${b.y}"
+  }
+  return d
+}
+
+fn slope(points: List<Point>, at: i32): Point => Point((points[at + 1].x - points[at - 1].x) / 6, (points[at + 1].y - points[at - 1].y) / 6)
+fn negative(p: Point): Point => Point(-p.x, -p.y)
+
+// A triangle with its point at `tip`, coming from `from`.
+fn arrowhead(tip: Point, from: Point): string {
+  let whole = distance(from, tip)
+  if whole == 0.0 { return "" }
+  let ux = (f64)(tip.x - from.x) / whole
+  let uy = (f64)(tip.y - from.y) / whole
+  let back = (f64)ARROW
+  let half = back / 2.0
+  let ax = rounded((f64)tip.x - ux * back - uy * half)
+  let ay = rounded((f64)tip.y - uy * back + ux * half)
+  let bx = rounded((f64)tip.x - ux * back + uy * half)
+  let by = rounded((f64)tip.y - uy * back - ux * half)
+  return "M ${tip.x} ${tip.y} L ${ax} ${ay} L ${bx} ${by} Z"
+}
+
+// A label stands at the exit it belongs to; on a line of the user's own, halfway.
+fn labelPlace(edge: Edge, points: List<Point>): Point {
+  if points.count < 2 { return edge.source.point }
+  if edge.connection.line == "orthogonal" {
+    let a = points[0]
+    let b = points[1]
+    return towards(a, b, Math.min(distance(a, b) / 2.0, if a.y == b.y { 34.0 } else { 22.0 }))
+  }
+  let at = (points.count - 1) / 2
+  let a = points[at]
+  let b = points[at + 1]
+  return Point((a.x + b.x) / 2, (a.y + b.y) / 2)
+}
+
+fn drawn(edge: Edge, points: List<Point>, jumps: (i32) => List<i32>): Drawn {
+  if points.count < 2 { return Drawn("", "", edge.source.point) }
+  let c = edge.connection
+  let curved = c.line == "curved"
+  let last = points.count - 1
+  let lastFrom = if curved { movedBy(edge.target.point, outward(edge.target.side, 20)) } else { points[last - 1] }
+  let firstFrom = if curved { movedBy(edge.source.point, outward(edge.source.side, 20)) } else { points[1] }
+  var head = ""
+  if c.arrow == "end" || c.arrow == "both" { head = arrowhead(points[last], lastFrom) }
+  if c.arrow == "start" || c.arrow == "both" { head += arrowhead(points[0], firstFrom) }
+  return Drawn(if curved { curvedPath(edge, points) } else { roundedPath(points, jumps) }, head, labelPlace(edge, points))
+}
+
+fn movedBy(p: Point, by: Point): Point => Point(p.x + by.x, p.y + by.y)
+
+fn noJumps(): (i32) => List<i32> => (i: i32) => List<i32>()
+
+// The upright pieces of all lines, in order of their x: what level pieces jump over.
+class Uprights {
+  private let pieces: List<Upright>
+
+  constructor(scene: Scene, routes: Routes) {
+    let found = List<Upright>()
+    for e in scene.edges {
+      if e.connection.line == "curved" { continue }
+      let points = routes.of(e.id)
+      for i in 1..points.count {
+        let a = points[i - 1]
+        let b = points[i]
+        if a.x == b.x { found.add(Upright(a.x, smaller(a.y, b.y), larger(a.y, b.y), e.id)) }
+      }
+    }
+    this.pieces = found.sortWith((a, b) => a.x - b.x)
+  }
+
+  // Crossings of a level piece, in the direction it is drawn, with room for each jump.
+  private fn on(a: Point, b: Point, id: string): List<i32> {
+    let found = List<i32>()
+    let from = smaller(a.x, b.x) + CORNER + JUMP
+    let to = larger(a.x, b.x) - CORNER - JUMP
+    var low = 0
+    var high = this.pieces.count
+    while low < high {
+      let mid = (low + high) >> 1
+      if this.pieces[mid].x < from { low = mid + 1 } else { high = mid }
+    }
+    while low < this.pieces.count && this.pieces[low].x <= to {
+      let p = this.pieces[low]
+      if p.id != id && a.y > p.from + CORNER && a.y < p.to - CORNER {
+        if found.count == 0 || p.x - found[found.count - 1] > 2 * JUMP { found.add(p.x) }
+      }
+      low += 1
+    }
+    if b.x >= a.x { return found }
+    let back = List<i32>()
+    var i = found.count - 1
+    while i >= 0 { back.add(found[i]); i -= 1 }
+    return back
+  }
+
+  fn jumps(points: List<Point>, id: string): (i32) => List<i32> => (i: i32) => this.on(points[i - 1], points[i], id)
+}
+
+record Upright(x: i32, from: i32, to: i32, id: string)
+
+// How far a point is from a line, and which piece of it is nearest: a tap on a line, and where a new bend goes.
+record Hit(id: string, piece: i32, far: f64)
+
+fn nearestPiece(id: string, points: List<Point>, x: i32, y: i32): Hit {
+  var best = Hit(id, -1, 1000000.0)
+  for i in 1..points.count {
+    let a = points[i - 1]
+    let b = points[i]
+    let dx = (f64)(b.x - a.x)
+    let dy = (f64)(b.y - a.y)
+    let whole = dx * dx + dy * dy
+    let raw = if whole == 0.0 { 0.0 } else { ((f64)(x - a.x) * dx + (f64)(y - a.y) * dy) / whole }
+    let t = Math.max(0.0, Math.min(1.0, raw))
+    let ex = (f64)a.x + t * dx - (f64)x
+    let ey = (f64)a.y + t * dy - (f64)y
+    let far = Math.sqrt(ex * ex + ey * ey)
+    if far < best.far { best = Hit(id, i, far) }
+  }
+  return best
+}
+
+// The index among the waypoints at which a new bend at (x, y) belongs, so that the line keeps its order.
+fn bendIndex(edge: Edge, points: List<Point>, x: i32, y: i32): i32 {
+  let hit = nearestPiece(edge.id, points, x, y)
+  var index = 0
+  for w in edge.connection.waypoints {
+    let own = nearestPiece(edge.id, points, w.x, w.y)
+    if own.piece < hit.piece || own.piece == hit.piece && distance(points[larger(0, own.piece - 1)], w) < distance(points[larger(0, hit.piece - 1)], Point(x, y)) { index += 1 }
+  }
+  return index
+}

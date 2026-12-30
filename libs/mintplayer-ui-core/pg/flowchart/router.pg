@@ -1,0 +1,475 @@
+import { List, Map, Set } from "std.collections"
+import "std.sequences"
+import "./document"
+import "./scene"
+
+// Right-angled routes round blocks: A* over the lines that the blocks near a connection and its ends make, with a price
+// for each bend. Whole numbers and fixed tie-breaks, so a server and a browser find the same route.
+//
+// A route depends on its ends and on the blocks in its surroundings, and on nothing else. So after a change only the
+// connections with a changed block in their surroundings need another look, and the result is the same as that of
+// routing everything.
+
+// How far a line stays from a block, and the length of the piece that leaves a port.
+const CLEAR: i32 = 16
+const SURROUNDINGS: i32 = 80
+const BEND: i32 = 60
+// The gap between lines that would lie on each other.
+const APART: i32 = 10
+
+record Route(id: string, points: List<Point>)
+
+// 0 up, 1 right, 2 down, 3 left; -1 any.
+fn directionOf(side: string): i32 => match side { "top" => 0, "right" => 1, "bottom" => 2, _ => 3 }
+
+// The end of the straight piece that leaves a port: outside the block's box, also where the outline lies further in.
+fn stub(anchor: Anchor, rect: Rect): Point => match anchor.side {
+  "top" => Point(anchor.x, rect.y - CLEAR),
+  "right" => Point(rect.right + CLEAR, anchor.y),
+  "bottom" => Point(anchor.x, rect.bottom + CLEAR),
+  _ => Point(rect.x - CLEAR, anchor.y),
+}
+
+fn surroundings(edge: Edge): Rect {
+  var box = joined(Rect(edge.source.x, edge.source.y, 0, 0), Rect(edge.target.x, edge.target.y, 0, 0))
+  for p in edge.connection.waypoints { box = joined(box, Rect(p.x, p.y, 0, 0)) }
+  return grown(box, SURROUNDINGS)
+}
+
+// A binary heap of states by cost; equal costs by the lower state, so the order never depends on chance.
+class Heap {
+  private let costs: List<i32>
+  private let states: List<i32>
+  constructor() {
+    this.costs = List<i32>()
+    this.states = List<i32>()
+  }
+  let isEmpty: bool => this.states.count == 0
+
+  fn push(cost: i32, state: i32) {
+    this.costs.add(cost)
+    this.states.add(state)
+    var at = this.states.count - 1
+    while at > 0 {
+      let parent = (at - 1) >> 1
+      let above = this.costs[parent]
+      if above < cost || above == cost && this.states[parent] <= state { break }
+      this.costs[at] = above
+      this.states[at] = this.states[parent]
+      at = parent
+    }
+    this.costs[at] = cost
+    this.states[at] = state
+  }
+
+  fn pop(): i32 {
+    let top = this.states[0]
+    let cost = this.costs.removeLast()
+    let state = this.states.removeLast()
+    let count = this.states.count
+    if count == 0 { return top }
+    var at = 0
+    while true {
+      var child = 2 * at + 1
+      if child >= count { break }
+      if child + 1 < count {
+        let a = this.costs[child]
+        let b = this.costs[child + 1]
+        if b < a || b == a && this.states[child + 1] < this.states[child] { child += 1 }
+      }
+      let below = this.costs[child]
+      if below > cost || below == cost && this.states[child] >= state { break }
+      this.costs[at] = below
+      this.states[at] = this.states[child]
+      at = child
+    }
+    this.costs[at] = cost
+    this.states[at] = state
+    return top
+  }
+}
+
+fn sortedUnique(values: List<i32>): List<i32> {
+  let sorted = values.sortWith((a, b) => a - b)
+  let next = List<i32>()
+  for v in sorted { if next.count == 0 || next[next.count - 1] != v { next.add(v) } }
+  return next
+}
+
+fn placeOf(values: List<i32>, value: i32): i32 {
+  var low = 0
+  var high = values.count - 1
+  while low < high {
+    let mid = (low + high) >> 1
+    if values[mid] < value { low = mid + 1 } else { high = mid }
+  }
+  return low
+}
+
+// The lines a search may use, and what a step along each of them costs extra.
+class Grid {
+  let xs: List<i32>
+  let ys: List<i32>
+  private let across: List<i32>
+  private let down: List<i32>
+
+  constructor(blocks: List<Rect>, points: List<Point>) {
+    let xs = List<i32>()
+    let ys = List<i32>()
+    for b in blocks {
+      xs.add(b.x - CLEAR)
+      xs.add(b.right + CLEAR)
+      ys.add(b.y - CLEAR)
+      ys.add(b.bottom + CLEAR)
+    }
+    for p in points {
+      xs.add(p.x)
+      ys.add(p.y)
+    }
+    this.xs = sortedUnique(xs)
+    this.ys = sortedUnique(ys)
+    // For the step to the right of, and below, each crossing: 0 free, 1 close to a block, 2 through one.
+    this.across = List.filled(this.xs.count * this.ys.count, 0)
+    this.down = List.filled(this.xs.count * this.ys.count, 0)
+    for b in blocks {
+      this.block(grown(b, CLEAR), 1)
+      this.block(b, 2)
+    }
+  }
+
+  private fn block(r: Rect, level: i32) {
+    let columns = this.xs.count
+    let x0 = placeOf(this.xs, r.x)
+    let y0 = placeOf(this.ys, r.y)
+    var y = larger(0, y0 - 1)
+    while y < this.ys.count && this.ys[y] < r.bottom {
+      let inY = this.ys[y] > r.y
+      let nextY = if y + 1 < this.ys.count { this.ys[y + 1] } else { this.ys[y] }
+      var x = larger(0, x0 - 1)
+      while x < columns && this.xs[x] < r.right {
+        let at = y * columns + x
+        let nextX = if x + 1 < columns { this.xs[x + 1] } else { this.xs[x] }
+        if inY && nextX > r.x && this.across[at] < level { this.across[at] = level }
+        if this.xs[x] > r.x && nextY > r.y && this.down[at] < level { this.down[at] = level }
+        x += 1
+      }
+      y += 1
+    }
+  }
+
+  // A blocked step isn't impossible, only so dear that any way round is cheaper: two blocks that touch still get a line.
+  fn price(level: i32, length: i32): i32 => if level == 0 { length } else { if level == 1 { 5 * length + 200 } else { 40 * length + 5000 } }
+
+  // From `from`, leaving in direction `leave`, to `to`, arriving in direction `arrive`.
+  fn search(from: Point, leave: i32, to: Point, arrive: i32, midX: i32, midY: i32): List<Point> {
+    let columns = this.xs.count
+    let rows = this.ys.count
+    let start = placeOf(this.ys, from.y) * columns + placeOf(this.xs, from.x)
+    let goal = placeOf(this.ys, to.y) * columns + placeOf(this.xs, to.x)
+    if start == goal { return [from] }
+    let best = List.filled(columns * rows * 4, 2147483647)
+    let cameFrom = List.filled(columns * rows * 4, -1)
+    let heap = Heap()
+    for d in 0..4 {
+      if leave >= 0 && d != leave { continue }
+      best[start * 4 + d] = 0
+      heap.push(0, start * 4 + d)
+    }
+    var found = -1
+    while !heap.isEmpty {
+      let state = heap.pop()
+      let d = state & 3
+      let at = state >> 2
+      if at == goal { found = state; break }
+      let x = at % columns
+      let y = at / columns
+      let cost = best[state]
+      let px = this.xs[x]
+      let py = this.ys[y]
+      for turn in 0..4 {
+        // Never straight back.
+        if turn == ((d + 2) & 3) { continue }
+        var next = -1
+        var length = 0
+        if turn == 0 && y > 0 { next = at - columns; length = this.price(this.down[next], py - this.ys[y - 1]) }
+        if turn == 1 && x + 1 < columns { next = at + 1; length = this.price(this.across[at], this.xs[x + 1] - px) }
+        if turn == 2 && y + 1 < rows { next = at + columns; length = this.price(this.down[at], this.ys[y + 1] - py) }
+        if turn == 3 && x > 0 { next = at - 1; length = this.price(this.across[next], px - this.xs[x - 1]) }
+        if next < 0 { continue }
+        var step = cost + length
+        // A bend halfway looks better than one near an end, all else being equal.
+        if turn != d { step += if (turn & 1) == 0 { if px == midX { BEND } else { BEND + 1 } } else { if py == midY { BEND } else { BEND + 1 } } }
+        if next == goal && arrive >= 0 && turn != arrive { step += if turn == ((arrive + 2) & 3) { 4 * BEND } else { BEND } }
+        let to4 = next * 4 + turn
+        if step >= best[to4] { continue }
+        best[to4] = step
+        cameFrom[to4] = state
+        let farX = absolute(to.x - this.xs[next % columns])
+        let farY = absolute(to.y - this.ys[next / columns])
+        heap.push(step + farX + farY + (if farX > 0 && farY > 0 { BEND } else { 0 }), to4)
+      }
+    }
+    let points = List<Point>()
+    var state = found
+    while state >= 0 {
+      let at = state >> 2
+      points.add(Point(this.xs[at % columns], this.ys[at / columns]))
+      state = cameFrom[state]
+    }
+    let forward = List<Point>()
+    var i = points.count - 1
+    while i >= 0 { forward.add(points[i]); i -= 1 }
+    return forward
+  }
+}
+
+// Without the points in the middle of a straight piece, and without doubles.
+fn simplified(points: List<Point>): List<Point> {
+  let next = List<Point>()
+  for p in points {
+    if next.count > 0 {
+      let last = next[next.count - 1]
+      if last.x == p.x && last.y == p.y { continue }
+      if next.count > 1 {
+        let before = next[next.count - 2]
+        if before.x == last.x && last.x == p.x || before.y == last.y && last.y == p.y { next.removeLast() }
+      }
+    }
+    next.add(p)
+  }
+  return next
+}
+
+fn routed(edge: Edge, scene: Scene): List<Point> => routedAmong(edge, scene.nodes)
+
+fn routedAmong(edge: Edge, nodes: List<Node>): List<Point> {
+  let near = surroundings(edge)
+  let blocks = List<Rect>()
+  var from = Rect(edge.source.x, edge.source.y, 0, 0)
+  var to = Rect(edge.target.x, edge.target.y, 0, 0)
+  for n in nodes {
+    if n.id == edge.source.node { from = n.rect }
+    if n.id == edge.target.node { to = n.rect }
+    if overlaps(n.rect, near) { blocks.add(n.rect) }
+  }
+  let first = stub(edge.source, from)
+  let last = stub(edge.target, to)
+  let stops = List<Point>()
+  stops.add(first)
+  stops.addAll(edge.connection.waypoints)
+  stops.add(last)
+  let lines = stops.toList()
+  for i in 1..stops.count { lines.add(Point((stops[i - 1].x + stops[i].x) / 2, (stops[i - 1].y + stops[i].y) / 2)) }
+  let grid = Grid(blocks, lines)
+  let points = List<Point>()
+  points.add(edge.source.point)
+  var leave = directionOf(edge.source.side)
+  for i in 1..stops.count {
+    let end = i == stops.count - 1
+    let arrive = if end { (directionOf(edge.target.side) + 2) & 3 } else { -1 }
+    let a = stops[i - 1]
+    let b = stops[i]
+    points.addAll(grid.search(a, leave, b, arrive, (a.x + b.x) / 2, (a.y + b.y) / 2))
+    // Go on as it came in, or turn; not back over itself.
+    if points.count > 1 && !end { leave = heading(points[points.count - 2], points[points.count - 1]) }
+  }
+  points.add(last)
+  points.add(edge.target.point)
+  return simplified(points)
+}
+
+fn heading(a: Point, b: Point): i32 =>
+  if a.x == b.x { if b.y < a.y { 0 } else { 2 } } else { if a.y == b.y { if b.x > a.x { 1 } else { 3 } } else { -1 } }
+
+// A plain elbow, for when there is no time to look for a way.
+fn elbow(edge: Edge, scene: Scene): List<Point> => routedAmong(edge, List<Node>())
+
+fn straightPoints(edge: Edge): List<Point> {
+  let points = List<Point>()
+  points.add(edge.source.point)
+  points.addAll(edge.connection.waypoints)
+  points.add(edge.target.point)
+  return points
+}
+
+fn pointsOf(edge: Edge, scene: Scene): List<Point> =>
+  if edge.connection.line == "orthogonal" { routed(edge, scene) } else { straightPoints(edge) }
+
+fn crossesRect(points: List<Point>, r: Rect): bool {
+  for i in 1..points.count {
+    let a = points[i - 1]
+    let b = points[i]
+    let piece = Rect(smaller(a.x, b.x), smaller(a.y, b.y), absolute(a.x - b.x) + 1, absolute(a.y - b.y) + 1)
+    if overlaps(piece, r) { return true }
+  }
+  return false
+}
+
+// The routes of one scene, before and after parallel lines are moved apart.
+class Routes {
+  private let plain: Map<string, List<Point>>
+  private let spread: Map<string, List<Point>>
+  private var scene: Scene
+
+  constructor(scene: Scene) {
+    this.scene = scene
+    this.plain = Map<string, List<Point>>()
+    this.spread = Map<string, List<Point>>()
+    for e in scene.edges { this.plain.set(e.id, pointsOf(e, scene)) }
+    this.separate()
+  }
+
+  fn of(id: string): List<Point> => this.spread.get(id) ?? List<Point>()
+
+  // The routes for another scene, looking again only where something changed.
+  fn update(next: Scene) {
+    let old = this.scene
+    let changed = changedRects(old, next)
+    let before = Map<string, Edge>()
+    for e in old.edges { before.set(e.id, e) }
+    let kept = Set<string>()
+    for e in next.edges {
+      kept.add(e.id)
+      let was = before.get(e.id)
+      let same = was != null && sameCourse(was, e)
+      if same {
+        let near = surroundings(e)
+        if e.connection.line != "orthogonal" || !changed.any((r) => overlaps(r, near)) { continue }
+      }
+      this.plain.set(e.id, pointsOf(e, next))
+    }
+    for e in old.edges { if !kept.has(e.id) { this.plain.remove(e.id) } }
+    this.scene = next
+    this.separate()
+  }
+
+  private fn separate() {
+    this.spread.clear2()
+    for r in apart(this.scene, this.plain) { this.spread.set(r.id, r.points) }
+  }
+
+  // While `ids` are dragged: only the connections on them, and those that now run into them.
+  fn during(next: Scene, ids: List<string>): List<Route> {
+    let inside = Set<string>()
+    for id in ids { inside.add(id) }
+    let rects = next.nodes.filter((n) => inside.has(n.id)).map((n) => n.rect)
+    let routes = List<Route>()
+    for e in next.edges {
+      let own = inside.has(e.source.node) || inside.has(e.target.node)
+      if !own {
+        if e.connection.line != "orthogonal" { continue }
+        let points = this.of(e.id)
+        if !rects.any((r) => crossesRect(points, r)) { continue }
+      }
+      routes.add(Route(e.id, pointsOf(e, next)))
+    }
+    return routes
+  }
+}
+
+extension fn Map<string, List<Point>>.clear2() { for k in this.keys() { this.remove(k) } }
+
+fn sameCourse(a: Edge, b: Edge): bool {
+  if !(a.source == b.source) || !(a.target == b.target) || a.connection.line != b.connection.line { return false }
+  let p = a.connection.waypoints
+  let q = b.connection.waypoints
+  if p.count != q.count { return false }
+  for i in 0..p.count { if !(p[i] == q[i]) { return false } }
+  return true
+}
+
+fn changedRects(old: Scene, next: Scene): List<Rect> {
+  let before = Map<string, Rect>()
+  for n in old.nodes { before.set(n.id, n.rect) }
+  let changed = List<Rect>()
+  for n in next.nodes {
+    let was = before.get(n.id)
+    if was == null { changed.add(n.rect); continue }
+    if !(was == n.rect) {
+      changed.add(was)
+      changed.add(n.rect)
+    }
+    before.remove(n.id)
+  }
+  changed.addAll(before.values())
+  return changed
+}
+
+// Lines that would lie on each other are moved beside each other. Connections with an end in common may share their way.
+fn apart(scene: Scene, plain: Map<string, List<Point>>): List<Route> {
+  let routes = List<Route>()
+  // The pieces that are already placed, by the line they are on.
+  let upright = Map<i32, List<Piece>>()
+  let level = Map<i32, List<Piece>>()
+  for e in scene.edges {
+    let points = plain.get(e.id) ?? List<Point>()
+    if e.connection.line != "orthogonal" {
+      routes.add(Route(e.id, points))
+      continue
+    }
+    var next = points
+    // The first and the last piece hold on to their ports.
+    for i in 2..larger(2, points.count - 1) {
+      let a = next[i - 1]
+      let b = next[i]
+      // A bend the user put there stays.
+      if e.connection.waypoints.any((w) => w == a || w == b) { continue }
+      let vertical = a.x == b.x
+      let at = if vertical { a.x } else { a.y }
+      let from = if vertical { smaller(a.y, b.y) } else { smaller(a.x, b.x) }
+      let to = if vertical { larger(a.y, b.y) } else { larger(a.x, b.x) }
+      let taken = if vertical { upright } else { level }
+      for step in 0..7 {
+        let shift = if step % 2 == 1 { APART * ((step + 1) / 2) } else { -APART * (step / 2) }
+        if occupied(taken, at + shift, from, to, e) { continue }
+        if shift != 0 {
+          let bent = next.toList()
+          bent[i - 1] = if vertical { Point(at + shift, a.y) } else { Point(a.x, at + shift) }
+          bent[i] = if vertical { Point(at + shift, b.y) } else { Point(b.x, at + shift) }
+          if scene.nodes.any((n) => overlaps(grown(n.rect, 2), Rect(smaller(bent[i - 1].x, bent[i].x), smaller(bent[i - 1].y, bent[i].y), absolute(a.x - b.x) + 1, absolute(a.y - b.y) + 1))) { continue }
+          next = bent
+        }
+        break
+      }
+    }
+    for i in 1..next.count {
+      let a = next[i - 1]
+      let b = next[i]
+      let vertical = a.x == b.x
+      let at = if vertical { a.x } else { a.y }
+      let taken = if vertical { upright } else { level }
+      let piece = Piece(
+        if vertical { smaller(a.y, b.y) } else { smaller(a.x, b.x) },
+        if vertical { larger(a.y, b.y) } else { larger(a.x, b.x) },
+        e.source.node,
+        e.source.port,
+        e.target.node,
+        e.target.port
+      )
+      let line = taken.get(at)
+      if line == null {
+        let fresh = List<Piece>()
+        fresh.add(piece)
+        taken.set(at, fresh)
+      } else {
+        line.add(piece)
+      }
+    }
+    routes.add(Route(e.id, simplified(next)))
+  }
+  return routes
+}
+
+record Piece(from: i32, to: i32, source: string, sourcePort: string, target: string, targetPort: string)
+
+fn occupied(taken: Map<i32, List<Piece>>, at: i32, from: i32, to: i32, edge: Edge): bool {
+  var near = at - APART + 4
+  while near <= at + APART - 4 {
+    let line = taken.get(near)
+    if line != null && line.any((p) => p.from < to && from < p.to
+      && !(p.source == edge.source.node && p.sourcePort == edge.source.port)
+      && !(p.target == edge.target.node && p.targetPort == edge.target.port)) { return true }
+    near += 1
+  }
+  return false
+}

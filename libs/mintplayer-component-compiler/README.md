@@ -184,6 +184,8 @@ the template of every front. A template without a manifest is still compiled on 
   - A partial has no standalone output. Each front folds it into the template that imports it: an
     Angular `ng-template` called through `ngTemplateOutlet`, a React function component, a Vue SFC,
     a Lit template function.
+  - A partial called inside an `<svg>` is made in the SVG namespace: the compiler sees where it is called. One called
+    both inside and outside an `<svg>` is an error.
   - A partial nobody imports, and a cycle between partials, are errors.
 - **Composed elements.** `<mp-x>` is another manifest element, of this group, of another group, or of
   a config listed in `registry`. It compiles to `<bs-x>` (Angular), `<BsX>` (React, Vue) or `<mp-x>`

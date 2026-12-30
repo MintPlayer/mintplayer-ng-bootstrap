@@ -1,0 +1,120 @@
+import { List, Map, Set } from "std.collections"
+import "std.sequences"
+import "./document"
+import "./scene"
+
+// What is wrong with a document from outside. Nothing is repaired: the reader decides. `path` as in an edit.
+record Problem(code: string, id: string, path: List<string>)
+
+fn problems<D>(chart: Chart<D>): List<Problem> {
+  let found = List<Problem>()
+  collect(chart, List<string>(), found)
+  return found
+}
+
+fn collect<D>(chart: Chart<D>, path: List<string>, found: List<Problem>) {
+  let blocks = Set<string>()
+  let groups = Set<string>()
+  let connections = Set<string>()
+  let lanes = Set<string>()
+  for g in chart.groups { if !groups.add(g.id) { found.add(Problem("double-id", g.id, path)) } }
+  let own = chart.lanes
+  if own != null {
+    for l in own.items { if !lanes.add(l.id) { found.add(Problem("double-id", l.id, path)) } }
+  }
+  for b in chart.blocks {
+    // A folded group is drawn under its own id, among the blocks.
+    if !blocks.add(b.id) || groups.has(b.id) { found.add(Problem("double-id", b.id, path)) }
+    let group = b.group
+    if group != null && !groups.has(group) { found.add(Problem("unknown-group", b.id, path)) }
+    let lane = b.lane
+    if lane != null && !lanes.has(lane) { found.add(Problem("unknown-lane", b.id, path)) }
+    let ports = b.ports
+    if ports != null {
+      let names = Set<string>()
+      for p in ports { if !names.add(p.id) { found.add(Problem("double-port", b.id, path)) } }
+    }
+  }
+  for c in chart.connections {
+    if !connections.add(c.id) { found.add(Problem("double-id", c.id, path)) }
+    if !blocks.has(c.source.block) || !blocks.has(c.target.block) { found.add(Problem("unknown-block", c.id, path)) }
+  }
+  for g in chart.groups {
+    let parent = g.parent
+    if parent == null { continue }
+    if !groups.has(parent) { found.add(Problem("unknown-group", g.id, path)) }
+    if inGroup(chart, parent, g.id) { found.add(Problem("group-in-itself", g.id, path)) }
+  }
+  for b in chart.blocks {
+    let inner = b.chart
+    if inner != null {
+      let deeper = path.toList()
+      deeper.add(b.id)
+      collect(inner, deeper, found)
+    }
+  }
+}
+
+// Can `to` be reached from `from`, leaving out one connection?
+fn reaches<D>(chart: Chart<D>, from: string, to: string, without: string): bool {
+  let seen = Set<string>()
+  let todo = List<string>()
+  todo.add(from)
+  while todo.count > 0 {
+    let at = todo.removeLast()
+    if at == to { return true }
+    if !seen.add(at) { continue }
+    for c in chart.connections {
+      if c.source.block == at && c.id != without { todo.add(c.target.block) }
+    }
+  }
+  return false
+}
+
+// May `from` lead to `to`? "" is yes, otherwise the rule that says no. `replacing`: the connection whose end moves.
+fn refusal<D>(chart: Chart<D>, kinds: Kinds, from: End, to: End, loops: bool, replacing: string): string {
+  let a = findBlock(chart, from.block)
+  let b = findBlock(chart, to.block)
+  if a == null || b == null { return "missing" }
+  let source = findPort(portsOf(a, kinds), from.port)
+  let target = findPort(portsOf(b, kinds), to.port)
+  if source == null || target == null { return "missing" }
+  if from == to || source.direction == "in" || target.direction == "out" { return "direction" }
+  var out = 0
+  var into = 0
+  for c in chart.connections {
+    if c.id == replacing { continue }
+    if c.source == from && c.target == to { return "double" }
+    if c.source == from || c.target == from { out += 1 }
+    if c.target == to || c.source == to { into += 1 }
+  }
+  if source.limit > 0 && out >= source.limit { return "limit" }
+  if target.limit > 0 && into >= target.limit { return "limit" }
+  if !loops && reaches(chart, to.block, from.block, replacing) { return "loop" }
+  return ""
+}
+
+// Everything that leads to `id`, or that `id` leads to; without `id`.
+fn related<D>(chart: Chart<D>, id: string, before: bool): List<string> {
+  let seen = Set<string>()
+  let todo = List<string>()
+  todo.add(id)
+  while todo.count > 0 {
+    let at = todo.removeAt0()
+    for c in chart.connections {
+      let next = if before { if c.target.block == at { c.source.block } else { "" } } else { if c.source.block == at { c.target.block } else { "" } }
+      if next != "" && next != id && seen.add(next) { todo.add(next) }
+    }
+  }
+  return seen.toList()
+}
+
+extension fn List<string>.removeAt0(): string {
+  let first = this[0]
+  this.removeAt(0)
+  return first
+}
+
+// The block's exits that lead nowhere yet and may.
+fn freeExits(connections: List<Connection>, block: string, ports: List<Port>): List<Port> =>
+  ports.filter((p) => p.direction == "out" && !connections.any((c) => c.source.block == block && c.source.port == p.id))

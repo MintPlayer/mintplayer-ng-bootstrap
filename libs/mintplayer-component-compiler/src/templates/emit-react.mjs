@@ -213,7 +213,7 @@ function bare(ctx, el, depth) {
   if (nodeProps.length) {
     // The values are read during render, where the template's v-if narrowing still holds; the
     // ref only writes them. A live value is written only when it differs, so a caret survives.
-    const node = el.tag === 'input' ? 'HTMLInputElement' : 'HTMLElement & Record<string, unknown>';
+    const node = el.tag === 'input' ? 'HTMLInputElement' : el.tag === 'textarea' ? 'HTMLTextAreaElement' : 'HTMLElement & Record<string, unknown>';
     const writes = nodeProps.map((p, i) => (p.sync ? `if (node.value !== String(p${i})) node.value = String(p${i});` : `node.${p.name} = p${i};`));
     attrs.push(`ref={((${nodeProps.map((_, i) => `p${i}`).join(', ')}) => (node: ${node} | null) => { if (node) { ${writes.join(' ')} } })(${nodeProps.map((p) => p.exp).join(', ')})}`);
   }

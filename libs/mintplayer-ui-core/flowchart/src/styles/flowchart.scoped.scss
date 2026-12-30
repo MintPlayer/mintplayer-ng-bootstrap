@@ -1,0 +1,799 @@
+// The flowchart's stylesheet (#187), shared by all four fronts and by the palette, the minimap and the outline. Every compound
+// gains [data-mps=flowchart]. Attributes that the core writes itself (marks, a gesture) are on nodes that carry the stamp.
+//
+// Left to right by coordinate: the scene is a drawing, and doesn't mirror in a right-to-left page. The rest does.
+
+.flowchart,
+.flowchart-palette,
+.flowchart-minimap,
+.flowchart-outline {
+  // Solid: translucent lines get darker where they meet.
+  --flow-line: color-mix(in srgb, var(--bs-body-color, #212529) 70%, var(--bs-body-bg, #fff));
+  --flow-fill: var(--bs-body-bg, #fff);
+  --flow-stroke: var(--flow-line);
+  --flow-text: var(--bs-body-color, #212529);
+  --flow-accent: var(--bs-primary, #0d6efd);
+  --flow-active: var(--bs-success, #198754);
+  --flow-error: var(--bs-danger, #dc3545);
+  position: relative;
+  box-sizing: border-box;
+  color: var(--flow-text);
+}
+
+.flowchart {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 16rem;
+  border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: var(--bs-border-radius, 0.375rem);
+  background: var(--bs-body-bg, #fff);
+}
+
+// --- toolbar ---
+
+.flow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding: 0.375rem;
+  border-block-end: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.flow-toolbar-group {
+  display: flex;
+  gap: 0.125rem;
+}
+
+.flow-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+  padding: 0.25rem;
+
+  &:has(> :nth-child(2)) {
+    padding-inline: 0.5rem;
+  }
+
+  &[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.flow-icon {
+  display: inline-flex;
+  pointer-events: none;
+}
+
+.flow-levels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-inline: 0.375rem;
+  border-block-end: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.flow-crumb {
+  &:not(:last-child)::after {
+    content: '/' / '';
+    margin-inline-start: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
+  }
+
+  &[aria-current] {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+.flow-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.375rem 0.75rem;
+  border-block-start: 1px solid var(--bs-border-color, #dee2e6);
+  background: var(--bs-tertiary-bg, #f8f9fa);
+}
+
+// --- surface ---
+
+.flow-surface {
+  position: relative;
+  flex: 1 1 0;
+  min-block-size: 0;
+  // Without script the whole chart can be scrolled to.
+  overflow: auto;
+  direction: ltr;
+  background: var(--bs-body-bg, #fff);
+}
+
+.flowchart[data-mp-hydrated] .flow-surface {
+  overflow: hidden;
+  // The chart's own pan and pinch. The page scrolls from outside the chart.
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.flow-surface:focus-visible {
+  outline: 3px solid var(--flow-accent);
+  outline-offset: -3px;
+}
+
+// No will-change: with it the texts are drawn once and then scaled, and blur (measured, S2).
+.flow-scene {
+  position: absolute;
+  inset-block-start: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.flow-lines,
+.flow-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.flow-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--bs-secondary-color, #6c757d);
+  pointer-events: none;
+}
+
+// --- lanes and groups ---
+
+.flow-band,
+.flow-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.flow-band:nth-child(even) {
+  background: var(--bs-tertiary-bg, #f8f9fa);
+}
+
+.flow-band-head {
+  padding: 0.375rem 0.75rem;
+  font-weight: 600;
+}
+
+.flow-frame {
+  border-style: dashed;
+  border-color: var(--flow-stroke);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--bs-tertiary-bg, #f8f9fa) 60%, transparent);
+}
+
+.flow-frame-head {
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: 2rem;
+  padding: 0.25rem 0.5rem 0 2.25rem;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flowchart[data-mp-hydrated]:not([data-readonly]) .flow-frame-head {
+  cursor: move;
+}
+
+.flow-fold {
+  position: absolute;
+  z-index: 1;
+  top: 0.125rem;
+  left: 0.25rem;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+
+  &::before {
+    content: '−' / '';
+    font-weight: 700;
+  }
+
+  &:hover {
+    background: var(--bs-secondary-bg, #e9ecef);
+  }
+}
+
+// --- lines ---
+
+.flow-path {
+  fill: none;
+  stroke: var(--flow-line);
+  stroke-width: 2;
+}
+
+.flow-head {
+  fill: var(--flow-line);
+}
+
+.flow-label {
+  fill: var(--flow-text);
+  stroke: var(--bs-body-bg, #fff);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-size: 0.8125rem;
+}
+
+.flow-line[data-stroke='dashed'] .flow-path {
+  stroke-dasharray: 6 5;
+}
+
+.flow-line[data-stroke='thick'] .flow-path {
+  stroke-width: 4;
+}
+
+.flow-line[data-selected],
+.flow-line[data-onto] {
+  --flow-line: var(--flow-accent);
+
+  .flow-path {
+    stroke-width: 3.5;
+  }
+}
+
+.flow-line[data-active] {
+  --flow-line: var(--flow-active);
+
+  .flow-path {
+    stroke-width: 4;
+  }
+}
+
+.flow-line[data-error] {
+  --flow-line: var(--flow-error);
+}
+
+// --- blocks ---
+
+.flow-block {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.flowchart[data-mp-hydrated]:not([data-readonly]) .flow-block {
+  cursor: move;
+}
+
+.flow-shape {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.flow-outline {
+  fill: var(--flow-fill);
+  stroke: var(--flow-stroke);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.flow-open {
+  fill: none;
+}
+
+@each $tone in (primary, secondary, success, danger, warning, info) {
+  .flow-block[data-tone='#{$tone}'],
+  .flow-kind[data-tone='#{$tone}'],
+  .flow-map-block[data-tone='#{$tone}'] {
+    --flow-fill: var(--bs-#{$tone}-bg-subtle);
+    --flow-stroke: var(--bs-#{$tone});
+    --flow-text: var(--bs-#{$tone}-text-emphasis);
+  }
+}
+
+.flow-text {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--flow-text);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.flow-words {
+  white-space: pre-line;
+}
+
+.flow-block[data-selected] {
+  --flow-stroke: var(--flow-accent);
+
+  .flow-outline {
+    stroke-width: 3;
+  }
+}
+
+// The keyboard's place: a ring outside the shape, whatever the shape.
+.flow-block:focus-visible {
+  outline: 3px solid var(--flow-accent);
+  outline-offset: 5px;
+  border-radius: 2px;
+}
+
+// Running, or wrong: a thick ring and an icon, not colour alone.
+.flow-block[data-active] .flow-outline {
+  stroke: var(--flow-active);
+  stroke-width: 6;
+}
+
+.flow-block[data-error] .flow-outline {
+  stroke: var(--flow-error);
+  stroke-width: 4;
+  stroke-dasharray: 8 3;
+}
+
+.flow-mark {
+  position: absolute;
+  top: -0.75rem;
+  left: -0.75rem;
+  display: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.flow-block[data-active] .flow-mark {
+  display: block;
+  background: var(--flow-active);
+
+  &::before {
+    // With the sign for text: without it some systems draw an emoji.
+    content: '\25B6\FE0E';
+  }
+}
+
+.flow-block[data-error] .flow-mark {
+  display: block;
+  background: var(--flow-error);
+
+  &::before {
+    content: '!';
+    font-weight: 700;
+  }
+}
+
+.flow-nested {
+  position: absolute;
+  right: 0.375rem;
+  bottom: 0.25rem;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border: 2px solid var(--flow-stroke);
+  box-shadow: 3px -3px 0 -1px var(--flow-fill), 3px -3px 0 1px var(--flow-stroke);
+  pointer-events: none;
+}
+
+.flow-ports {
+  fill: var(--bs-body-bg, #fff);
+  stroke: var(--flow-accent);
+  stroke-width: 2;
+  opacity: 0;
+}
+
+.flow-block[data-selected] .flow-ports,
+.flow-block:hover .flow-ports,
+.flow-block:focus-visible .flow-ports,
+.flowchart[data-flow-mode='connect'] .flow-ports,
+.flowchart[data-flow-mode='reconnect'] .flow-ports,
+.flowchart[data-flow-gesture='connect'] .flow-ports {
+  opacity: 1;
+}
+
+// --- what is there for the block or line that is selected: always the same size on the screen ---
+
+.flow-add,
+.flow-grip {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(calc(1 / var(--flow-zoom, 1)));
+}
+
+.flow-add {
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 2px solid var(--flow-accent);
+  border-radius: 50%;
+  background: var(--bs-body-bg, #fff);
+  color: var(--flow-accent);
+  font-weight: 700;
+  line-height: 1;
+
+  &::before {
+    content: '+' / '';
+  }
+
+  &:hover {
+    background: var(--flow-accent);
+    color: #fff;
+  }
+}
+
+// The press is taken from 24 px round the drawn grip.
+.flow-grip {
+  inline-size: 24px;
+  block-size: 24px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 7px;
+    border: 2px solid var(--flow-accent);
+    background: var(--bs-body-bg, #fff);
+  }
+}
+
+.flow-grip-end::before,
+.flow-grip-bend::before {
+  border-radius: 50%;
+}
+
+.flow-grip-nw,
+.flow-grip-se {
+  cursor: nwse-resize;
+}
+
+.flow-grip-ne,
+.flow-grip-sw {
+  cursor: nesw-resize;
+}
+
+.flowchart[data-flow-gesture] .flow-add,
+.flowchart[data-flow-gesture] .flow-grip {
+  visibility: hidden;
+}
+
+.flowchart[data-flow-gesture='pan'] .flow-surface {
+  cursor: grabbing;
+}
+
+.flowchart[data-flow-mode='place'] .flow-surface,
+.flowchart[data-flow-mode='move'] .flow-surface,
+.flowchart[data-flow-mode='bend'] .flow-surface,
+.flowchart[data-flow-mode='connect'] .flow-surface,
+.flowchart[data-flow-mode='reconnect'] .flow-surface {
+  cursor: crosshair;
+}
+
+.flow-guides,
+.flow-draft,
+.flow-target,
+.flow-ghost,
+.flow-rubber {
+  fill: none;
+  stroke: var(--flow-accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.flow-draft,
+.flow-target {
+  stroke-width: 2.5;
+}
+
+.flow-ghost {
+  stroke-dasharray: 6 4;
+}
+
+.flow-rubber {
+  fill: color-mix(in srgb, var(--flow-accent) 12%, transparent);
+}
+
+.flow-editing {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  padding: 0.25rem;
+  border: 2px solid var(--flow-accent);
+  border-radius: 0.25rem;
+  background: var(--bs-body-bg, #fff);
+  color: var(--bs-body-color, #212529);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  resize: none;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+
+  // The border says where the text goes.
+  &:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--flow-accent) 40%, transparent);
+  }
+}
+
+// iOS zooms the page into a field with smaller text.
+@media (pointer: coarse) {
+  .flow-editing {
+    font-size: 1rem;
+    line-height: 1.25rem;
+  }
+}
+
+// --- menu ---
+
+.flow-menu-holder {
+  display: contents;
+}
+
+.flow-menu {
+  position: absolute;
+  z-index: 10;
+  max-block-size: min(70vh, 28rem);
+  overflow: auto;
+  // The front binds left and top: the pointer's place, in every direction of text.
+  inset-inline-end: auto;
+}
+
+.flow-menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  min-block-size: 2rem;
+}
+
+.flow-menu-keys {
+  opacity: 0.65;
+}
+
+.flow-menu-size {
+  display: grid;
+  grid-template-columns: auto 6rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem;
+
+  > button {
+    grid-column: 1 / -1;
+  }
+}
+
+.flow-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// --- palette ---
+
+.flowchart-palette {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  overflow: auto;
+}
+
+.flow-kind {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--bs-border-radius, 0.375rem);
+  background: transparent;
+  color: var(--bs-body-color, #212529);
+  text-align: start;
+  // A finger scrolls the list; it taps a kind and then the place.
+  touch-action: pan-x pan-y;
+
+  &:hover:not(:disabled) {
+    background: var(--bs-secondary-bg, #e9ecef);
+  }
+
+  &.active {
+    border-color: var(--flow-accent);
+    background: var(--bs-primary-bg-subtle, #cfe2ff);
+    color: var(--bs-primary-text-emphasis, #052c65);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+.flow-kind-shape {
+  flex: none;
+
+  .flow-outline {
+    stroke-width: 5;
+  }
+}
+
+// --- minimap ---
+
+.flowchart-minimap {
+  display: block;
+  block-size: 9rem;
+  border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: var(--bs-border-radius, 0.375rem);
+  background: var(--bs-body-bg, #fff);
+  cursor: pointer;
+  direction: ltr;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.flow-map {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.flow-map-block {
+  fill: var(--flow-stroke);
+
+  &[data-selected] {
+    fill: var(--flow-accent);
+  }
+}
+
+.flow-map-window {
+  fill: color-mix(in srgb, var(--flow-accent) 12%, transparent);
+  stroke: var(--flow-accent);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+// --- outline ---
+
+.flowchart-outline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  overflow: visible;
+}
+
+.flow-outline-list,
+.flow-exits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.25rem;
+  padding: 0.125rem 0;
+  padding-inline-start: calc(var(--flow-depth, 0) * 1.25rem);
+
+  &[data-selected] > .flow-go {
+    background: var(--bs-primary-bg-subtle, #cfe2ff);
+    color: var(--bs-primary-text-emphasis, #052c65);
+  }
+}
+
+.flow-go,
+.flow-exit {
+  min-block-size: 1.75rem;
+  padding: 0.125rem 0.5rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-align: start;
+
+  &:hover:not(:disabled) {
+    background: var(--bs-secondary-bg, #e9ecef);
+  }
+}
+
+.flow-go {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+}
+
+.flow-item-heading > .flow-go {
+  font-weight: 600;
+}
+
+.flow-item-kind {
+  color: var(--bs-secondary-color, #6c757d);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.flow-more {
+  align-self: start;
+}
+
+.flow-exits {
+  grid-column: 1 / -1;
+  padding-inline-start: 1.25rem;
+}
+
+.flow-exit {
+  color: var(--bs-secondary-color, #6c757d);
+  font-size: 0.875rem;
+}
+
+.flow-outline-add {
+  align-self: start;
+}
+
+.flow-outline-empty {
+  margin: 0;
+  color: var(--bs-secondary-color, #6c757d);
+}
+
+.flow-fold,
+.flow-add,
+.flow-kind,
+.flow-go,
+.flow-exit {
+  &:focus-visible {
+    outline: 3px solid var(--flow-accent);
+    outline-offset: 1px;
+  }
+}
+
+// Windows' high contrast removes fills and shadows; the outlines and text take its colours.
+@media (forced-colors: active) {
+  .flow-outline,
+  .flow-path {
+    stroke: CanvasText;
+  }
+
+  .flow-head {
+    fill: CanvasText;
+  }
+
+  .flow-block[data-selected] .flow-outline,
+  .flow-line[data-selected] .flow-path {
+    stroke: Highlight;
+  }
+}
+
+@media print {
+  .flow-toolbar,
+  .flow-notice {
+    display: none;
+  }
+}

@@ -1,0 +1,249 @@
+import { List, Map, Set } from "std.collections"
+import "std.sequences"
+import "./document"
+import "./shapes"
+
+// What one level of a chart looks like: folded groups are one block, everything has its place, and an app's own data is
+// gone. The router, the layout, the minimap, the outline and the export all start from here.
+
+// A kind of block, from the app or one of the standard ones. shape "" is no outline: the app's content is all there is.
+record Kind(id: string, label: string, shape: string, width: i32, height: i32, ports: List<Port>, tone: string?)
+
+record Node(
+  id: string,
+  kind: string,
+  shape: string,
+  text: string,
+  rect: Rect,
+  ports: List<Port>,
+  tone: string?,
+  // A folded group, and not a block of the document.
+  folded: bool,
+  // Has a sub-chart.
+  nested: bool,
+  group: string?,
+  lane: string?
+)
+
+record Anchor(node: string, port: string, side: string, x: i32, y: i32) {
+  let point: Point => Point(this.x, this.y)
+}
+
+record Edge(connection: Connection, source: Anchor, target: Anchor) {
+  let id: string => this.connection.id
+}
+
+// An unfolded group's box, or a lane's band.
+record Frame(id: string, label: string, rect: Rect, depth: i32)
+
+record Scene(nodes: List<Node>, edges: List<Edge>, frames: List<Frame>, bands: List<Frame>, bounds: Rect)
+
+const GROUP_PAD: i32 = 20
+const GROUP_HEAD: i32 = 32
+const FOLDED_WIDTH: i32 = 180
+const FOLDED_HEIGHT: i32 = 56
+const LANE_HEAD: i32 = 36
+const DEFAULT_WIDTH: i32 = 160
+const DEFAULT_HEIGHT: i32 = 60
+
+fn inOut(): List<Port> => [Port("in", "top", "in"), Port("out", "bottom", "out")]
+
+// The standard kinds are named after their shapes. The labels of a decision's exits come from the caller.
+fn standardKind(shape: string, yes: string, no: string): Kind {
+  let ports: List<Port> = match shape {
+    "terminator" => [Port("in", "top", "in"), Port("out", "bottom", "out", "", 1)],
+    "decision" => [Port("in", "top", "in"), Port("yes", "bottom", "out", yes, 1), Port("no", "right", "out", no, 1)],
+    "connector" => [Port("in", "top", "in"), Port("out", "bottom", "out", "", 1)],
+    "parallel" => [Port("in", "top", "in"), Port("out", "bottom", "out")],
+    "annotation" => [Port("note", "left", "both")],
+    _ => [Port("in", "top", "in"), Port("out", "bottom", "out", "", 1)],
+  }
+  let height = match shape {
+    "decision" => 100,
+    "terminator" => 48,
+    "connector" => 48,
+    "database" => 80,
+    "document" => 72,
+    "off-page" => 64,
+    "parallel" => 40,
+    _ => DEFAULT_HEIGHT,
+  }
+  let width = match shape {
+    "connector" => 48,
+    "off-page" => 64,
+    "decision" => 180,
+    _ => DEFAULT_WIDTH,
+  }
+  return Kind(shape, shape, shape, width, height, ports, null)
+}
+
+class Kinds {
+  private let known: Map<string, Kind>
+
+  constructor(kinds: List<Kind>) {
+    this.known = Map<string, Kind>()
+    for k in kinds { this.known.set(k.id, k) }
+  }
+
+  // A kind nobody knows is still drawn: somebody else's chart may hold one.
+  fn find(id: string): Kind => this.known.get(id) ?? Kind(id, id, "process", DEFAULT_WIDTH, DEFAULT_HEIGHT, inOut(), null)
+
+  fn list(): List<Kind> => this.known.values()
+  fn has(id: string): bool => this.known.has(id)
+}
+
+fn portsOf<D>(block: Block<D>, kinds: Kinds): List<Port> => block.ports ?? kinds.find(block.kind).ports
+
+// In percent along its side: as given, or spread evenly over the ports of that side that say nothing.
+fn portPlace(ports: List<Port>, port: Port): i32 {
+  if port.at >= 0 { return between(0, port.at, 100) }
+  let same = ports.filter((p) => p.side == port.side && p.at < 0)
+  let index = same.indexWhere((p) => p.id == port.id)
+  return 100 * (index + 1) / (same.count + 1)
+}
+
+fn anchorOf(node: Node, port: Port): Anchor {
+  let p = outlinePoint(node.shape, node.rect.width, node.rect.height, port.side, portPlace(node.ports, port))
+  return Anchor(node.id, port.id, port.side, node.rect.x + p.x, node.rect.y + p.y)
+}
+
+// Every block and folded group inside a group, at any depth, that is drawn.
+fn groupRect(nodes: List<Node>, inside: (Node) => bool): Rect? {
+  var rect: Rect? = null
+  for n in nodes {
+    if inside(n) { rect = if rect == null { n.rect } else { joined(rect, n.rect) } }
+  }
+  return rect
+}
+
+fn blockNode<D>(b: Block<D>, kinds: Kinds): Node {
+  let kind = kinds.find(b.kind)
+  return Node(b.id, b.kind, kind.shape, b.text, b.rect, portsOf(b, kinds), b.tone ?? kind.tone, false, b.chart != null, b.group, b.lane)
+}
+
+fn foldedNode<D>(chart: Chart<D>, group: Group): Node {
+  var rect: Rect? = null
+  for b in chart.blocks {
+    if inGroup(chart, b.group, group.id) { rect = if rect == null { b.rect } else { joined(rect, b.rect) } }
+  }
+  let at = rect ?? Rect(0, 0, FOLDED_WIDTH, FOLDED_HEIGHT)
+  // Centred at the top of what it hides, so the lines that come in stay straight.
+  let place = Rect(at.centerX - FOLDED_WIDTH / 2, at.y, FOLDED_WIDTH, FOLDED_HEIGHT)
+  let ports: List<Port> = [Port("in", "top"), Port("out", "bottom"), Port("left", "left"), Port("right", "right")]
+  return Node(group.id, "group", "predefined-process", group.label, place, ports, null, true, false, group.parent, null)
+}
+
+fn sceneOf<D>(chart: Chart<D>, kinds: Kinds): Scene {
+  let nodes = List<Node>()
+  let byId = Map<string, Node>()
+  // Which node stands for a block: itself, or the folded group it is in.
+  let shown = Map<string, string>()
+  let folded = Set<string>()
+  for b in chart.blocks {
+    let hidden = foldedGroup(chart, b.group)
+    if hidden == null {
+      let node = blockNode(b, kinds)
+      nodes.add(node)
+      byId.set(node.id, node)
+      shown.set(b.id, b.id)
+    } else {
+      shown.set(b.id, hidden)
+      if folded.add(hidden) {
+        let group = findGroup(chart, hidden)
+        if group != null {
+          let node = foldedNode(chart, group)
+          nodes.add(node)
+          byId.set(node.id, node)
+        }
+      }
+    }
+  }
+
+  let edges = List<Edge>()
+  for c in chart.connections {
+    let from = byId.get(shown.get(c.source.block) ?? "")
+    let to = byId.get(shown.get(c.target.block) ?? "")
+    if from == null || to == null { continue }
+    // Both ends in one folded group: nothing to see.
+    if from.id == to.id && from.folded { continue }
+    let source = if from.folded { from.ports[1] } else { findPort(from.ports, c.source.port) }
+    let target = if to.folded { to.ports[0] } else { findPort(to.ports, c.target.port) }
+    if source == null || target == null { continue }
+    edges.add(Edge(c, anchorOf(from, source), anchorOf(to, target)))
+  }
+
+  let frames = List<Frame>()
+  for g in chart.groups {
+    if foldedGroup(chart, g.id) != null { continue }
+    let inner = groupRect(nodes, (n) => inGroup(chart, n.group, g.id))
+    if inner == null { continue }
+    // An outer group's box goes round the boxes in it.
+    let deeper = depthBelow(chart, g.id, 0)
+    let pad = GROUP_PAD * (deeper + 1)
+    let head = GROUP_HEAD * (deeper + 1)
+    let rect = Rect(inner.x - pad, inner.y - head, inner.width + 2 * pad, inner.height + head + pad)
+    frames.add(Frame(g.id, g.label, rect, depthOf(chart, g)))
+  }
+  let ordered = frames.sortWith((a, b) => a.depth - b.depth)
+
+  var content: Rect? = null
+  for n in nodes { content = if content == null { n.rect } else { joined(content, n.rect) } }
+  for f in ordered { content = if content == null { f.rect } else { joined(content, f.rect) } }
+  let inside = content ?? Rect(0, 0, 0, 0)
+  let bands = bandsOf(chart.lanes, inside)
+  var bounds = inside
+  for b in bands { bounds = joined(bounds, b.rect) }
+  return Scene(nodes, edges, ordered, bands, bounds)
+}
+
+fn depthOf<D>(chart: Chart<D>, group: Group): i32 {
+  var depth = 0
+  var parent = group.parent
+  while parent != null && depth <= chart.groups.count {
+    depth += 1
+    parent = findGroup(chart, parent)?.parent
+  }
+  return depth
+}
+
+fn depthBelow<D>(chart: Chart<D>, id: string, steps: i32): i32 {
+  if steps > chart.groups.count { return 0 }
+  var most = 0
+  for g in chart.groups {
+    if g.parent == id && !g.folded { most = larger(most, depthBelow(chart, g.id, steps + 1) + 1) }
+  }
+  return most
+}
+
+// Lanes lie side by side from 0 on, and are as long as what is in them.
+fn bandsOf(lanes: Lanes?, content: Rect): List<Frame> {
+  let bands = List<Frame>()
+  if lanes == null { return bands }
+  var at = 0
+  let columns = lanes.direction == "vertical"
+  let from = (if columns { smaller(0, content.y - GROUP_PAD) } else { smaller(0, content.x - GROUP_PAD) }) - LANE_HEAD
+  let to = larger(if columns { content.bottom } else { content.right }, 200) + GROUP_PAD
+  for lane in lanes.items {
+    let rect = if columns { Rect(at, from, lane.size, to - from) } else { Rect(from, at, to - from, lane.size) }
+    bands.add(Frame(lane.id, lane.label, rect, 0))
+    at += lane.size
+  }
+  return bands
+}
+
+// The lane a point is in, or null when it is outside all of them.
+fn laneAt(lanes: Lanes?, x: i32, y: i32): string? {
+  if lanes == null { return null }
+  var at = 0
+  let place = if lanes.direction == "vertical" { x } else { y }
+  for lane in lanes.items {
+    if place >= at && place < at + lane.size { return lane.id }
+    at += lane.size
+  }
+  return null
+}
+
+fn findNode(scene: Scene, id: string): Node? {
+  for n in scene.nodes { if n.id == id { return n } }
+  return null
+}

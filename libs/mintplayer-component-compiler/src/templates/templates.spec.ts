@@ -382,6 +382,40 @@ describe('partials', () => {
     expect(self).toContain('<template v-if="$slots.editor" #editor="scope"><slot name="editor" v-bind="scope" /></template></TreeItem>');
   });
 
+  describe('inside an <svg> (#187 D16)', () => {
+    const PROPS = 'defineProps<{ line: { d: string; text: string } }>();';
+    const line = readSource('core/x/src/templates/line.view.vue', sfc('<g><path :d="line.d" /><text v-if="line.text">{{ line.text }}</text></g>', PROPS));
+    const chart = (template: string) =>
+      readSource('core/x/src/templates/chart.view.vue', sfc(template, "import Line from './line.view.vue';\ndefineProps<{ lines: { d: string; text: string }[] }>();"));
+    const group = (parent: ReturnType<typeof chart>) => groupPartials(new Map([['chart.view.vue', parent], ['line.view.vue', line]]), new Set(['chart.view.vue']));
+    const inside = chart('<div><svg><Line v-for="l in lines" :key="l.d" :line="l" /></svg></div>');
+
+    it('Lit makes the partial, and what it nests, with svg', () => {
+      const partials = group(inside);
+      const text = emitLit(line, { ...RUNTIME, partials });
+      expect(text).toContain('return svg`');
+      expect(text).not.toContain('html`');
+      expect(text).toContain("import { svg, nothing, type TemplateResult } from 'lit';");
+    });
+
+    it('Angular prefixes the outermost element, and only that one', () => {
+      const { text } = emitAngular(inside, { partials: group(inside) });
+      expect(text).toContain('<svg:g>');
+      expect(text).toContain('</svg:g>');
+      expect(text).toContain('<path [attr.d]="pp_line.d">');
+      expect(text).not.toContain('svg:path');
+    });
+
+    it('leaves a partial in HTML alone, also in a foreignObject', () => {
+      const outside = chart('<div><svg><foreignObject><Line v-for="l in lines" :key="l.d" :line="l" /></foreignObject></svg></div>');
+      expect(emitLit(line, { ...RUNTIME, partials: group(outside) })).toContain('return html`');
+    });
+
+    it('refuses a partial that is called in both places', () => {
+      expect(() => group(chart('<div><svg><Line v-for="l in lines" :key="l.d" :line="l" /></svg><Line :line="lines[0]" /></div>'))).toThrow(/both inside and outside/);
+    });
+  });
+
   it('checks the bindings against the partial', () => {
     const call = (template: string) => readSource('core/x/src/templates/tree.view.vue', sfc(template, PARENT_SCRIPT));
     expect(() => emitAngular(call('<ul><TreeItem :nod="tree" /></ul>'), { partials })).toThrow(/no prop "nod"/);

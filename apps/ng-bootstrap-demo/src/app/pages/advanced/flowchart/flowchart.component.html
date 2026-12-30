@@ -1,0 +1,90 @@
+<h1 class="text-center">Flowchart</h1>
+
+<p class="lead">
+  Draw, connect and type, with a mouse, with taps alone, or with the keyboard. The chart is plain JSON; the outline beside it does everything the drawing does, for a screen reader.
+</p>
+
+<details class="mb-3">
+  <summary>Keyboard and touch</summary>
+  <ul class="mb-2">
+    <li><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd>: the nearest block in that direction</li>
+    <li><kbd>Alt</kbd>+arrow: move the selected blocks, or a selected bend; with <kbd>Shift</kbd> five steps at once</li>
+    <li><kbd>Shift</kbd>+arrow: add the next block to the selection</li>
+    <li><kbd>Space</kbd>: add the block to the selection, or take it out</li>
+    <li><kbd>Enter</kbd> or <kbd>F2</kbd>: type the text (or unfold a group)</li>
+    <li><kbd>+</kbd>: add a block after this one, connected</li>
+    <li><kbd>C</kbd>: connect: arrows choose the other block, <kbd>Enter</kbd> connects, <kbd>Escape</kbd> stops</li>
+    <li><kbd>N</kbd> / <kbd>P</kbd>: along the connections, to the next or the previous block</li>
+    <li><kbd>Shift</kbd>+<kbd>F10</kbd> or the menu key: everything that can be done here</li>
+    <li><kbd>Delete</kbd>: delete</li>
+    <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd>: undo, redo</li>
+    <li><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> / <kbd>D</kbd>: copy, cut, paste, duplicate</li>
+    <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>: zoom in, zoom out, show everything; <kbd>Ctrl</kbd>+arrow moves the view</li>
+  </ul>
+  <p class="mb-0">With a finger: tap a block to select it and tap <strong>+</strong> to add the next one; tap a kind in the palette and then a place; drag a selected block to move it, or anywhere else to pan; pinch to zoom; hold for the menu.</p>
+</details>
+
+<section class="mb-5">
+  <h2>An editor</h2>
+  <div class="flowchart-demo mb-2" data-testid="editor">
+    <div class="flowchart-demo__side"><bs-flowchart-palette [editor]="editor" /></div>
+    <bs-flowchart [editor]="editor" aria-label="Fan" />
+    <div class="flowchart-demo__side">
+      <bs-flowchart-minimap [editor]="editor" />
+      <bs-flowchart-outline [editor]="editor" />
+    </div>
+  </div>
+  <p class="d-flex gap-2 align-items-center">
+    Export:
+    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="svg()">SVG</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="png()">PNG</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" (click)="print()">Print</button>
+  </p>
+  <bs-code-snippet [code]="snippetHtml" language="html" />
+  <bs-code-snippet [code]="snippetTs" language="ts" />
+</section>
+
+<section class="mb-5">
+  <h2>Mermaid, in and out</h2>
+  <label class="d-block mb-2">
+    Mermaid text
+    <textarea class="d-block w-100 font-monospace" rows="8" data-testid="mermaid" [value]="mermaid()" (input)="mermaid.set($any($event.target).value)"></textarea>
+  </label>
+  <p class="d-flex gap-2">
+    <button type="button" class="btn btn-outline-primary btn-sm" (click)="toMermaid()">Write the chart above</button>
+    <button type="button" class="btn btn-outline-primary btn-sm" (click)="fromMermaid()">Read into the chart above</button>
+  </p>
+  @if (notes().length) {
+    <ul data-testid="notes">
+      @for (note of notes(); track note) {
+        <li>{{ note }}</li>
+      }
+    </ul>
+  }
+</section>
+
+<section class="mb-5">
+  <h2>A program that runs</h2>
+  <p>
+    The blocks are kinds of the app's own, drawn by a template. While it runs, the active block is marked, and changes are
+    refused with a reason.
+  </p>
+  <p><button type="button" class="btn btn-primary btn-sm" (click)="run()">{{ running() ? 'Stop' : 'Run' }}</button></p>
+  <div class="flowchart-demo__small mb-2" data-testid="program">
+    <bs-flowchart [editor]="program" aria-label="Blink">
+      <span *bsFlowchartBlock="let block = block">{{ block.text }} <small class="flowchart-demo__detail">{{ detailOf(block.data) }}</small></span>
+    </bs-flowchart>
+  </div>
+  <bs-code-snippet [code]="snippetMarksHtml" language="html" />
+  <bs-code-snippet [code]="snippetMarksTs" language="ts" />
+</section>
+
+<section>
+  <h2>View only</h2>
+  <p>
+    <label><input type="checkbox" [checked]="viewOnly()" (change)="viewOnly.set($any($event.target).checked)" /> View only</label>
+  </p>
+  <div class="flowchart-demo__small" data-testid="view-only">
+    <bs-flowchart [(chart)]="chart" [layout]="layout" [viewOnly]="viewOnly()" aria-label="Fan, to look at" />
+  </div>
+</section>

@@ -63,6 +63,7 @@ export function createAppRouter(ssr: boolean) {
     { path: '/advanced/resizable', name: 'resizable', component: () => import('../views/advanced/ResizableView.vue') },
     { path: '/advanced/file-upload', name: 'file-upload', component: () => import('../views/advanced/FileUploadView.vue') },
     { path: '/advanced/priority-nav', name: 'priority-nav', component: () => import('../views/advanced/PriorityNavView.vue') },
+    { path: '/advanced/flowchart', name: 'flowchart', component: () => import('../views/advanced/FlowchartView.vue') },
     { path: '/advanced/sortable', name: 'sortable', component: () => import('../views/advanced/SortableView.vue') },
     { path: '/advanced/button-bar', name: 'button-bar', component: () => import('../views/advanced/ButtonBarView.vue') },
     { path: '/basic/pagination',    name: 'pagination',    component: () => import('../views/PaginationView.vue') },

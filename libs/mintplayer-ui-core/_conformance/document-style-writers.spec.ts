@@ -12,7 +12,11 @@ const LIB_ROOT = existsSync(join(process.cwd(), 'scoped-styles'))
   ? process.cwd()
   : join(process.cwd(), 'libs', 'mintplayer-ui-core');
 
-const ALLOWED_WRITERS: readonly string[] = ['scoped-styles/src/install-scoped-styles.ts'];
+const ALLOWED_WRITERS: readonly string[] = [
+  'scoped-styles/src/install-scoped-styles.ts',
+  // Printing a chart: @page margins in the document of its own hidden iframe, never in the page's (#187).
+  'flowchart-export/src/index.ts',
+];
 
 const WRITER_PATTERNS: readonly RegExp[] = [
   /\bcreateElement\(\s*['"]style['"]\s*\)/,

@@ -52,14 +52,20 @@ Infrastructure the cores and fronts share:
 - `scoped-styles`: the registry that installs each component's rescoped sheet once per document.
 - `overlay`, `focus`, `roving`, `drag`, `virtual-window`, `announce`, `forms`, `theming`, `flags`,
   `phone-core`, `scheduler-core`, `swiper-core`.
+- `history`: undo and redo over anything that has an inverse. `pan-zoom`: viewport maths without limits, the wheel and the pinch (#187).
+- `flowchart-layout`, `flowchart-mermaid`, `flowchart-export`: arranging a chart, Mermaid in and out, and SVG, PNG and print. The
+  flowchart never imports them, so an app that doesn't either ships none of it.
 - `overflow`: the "More" menu math of the priority nav and the button bar (#483).
 
 Component cores: `accordion`, `button-bar`, `calendar`, `card`, `carousel`, `checkbox`,
 `code-snippet`, `datatable`, `datepicker`, `datetime-picker`, `dock`, `dropdown-menu`,
-`file-manager`, `input-group`, `multi-range`, `navbar`, `otp-input`, `pagination`, `phone-input`,
+`file-manager`, `flowchart`, `input-group`, `multi-range`, `navbar`, `otp-input`, `pagination`, `phone-input`,
 `priority-nav`, `query-builder`, `radio`, `ribbon`, `scheduler`, `select`, `shell`,
 `signature-pad`, `sortable`, `splitter`, `tab-control`, `tile-manager`, `timeline`, `timepicker`,
 `tree`, `tree-select`, `treeview`, `typeahead`.
+
+The flowchart's computing code is written in [Polyglot](https://github.com/MintPlayer/MintPlayer.Polyglot) (`pg/`). `nx run mintplayer-ui-core:polyglot`
+writes its TypeScript into each entry's `src/generated/`; never edit or commit that.
 
 Each is imported as `@mintplayer/ui-core/<entry>`. Architecture: `docs/prd/headless-catalog-437.md`
 (the typeahead pilot was #436).

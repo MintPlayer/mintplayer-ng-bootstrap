@@ -77,6 +77,7 @@ const SECTIONS = [
       { path: '/advanced/priority-nav', label: 'Priority nav' },
       { path: '/advanced/sortable', label: 'Sortable' },
       { path: '/advanced/button-bar', label: 'Button bar' },
+      { path: '/advanced/flowchart', label: 'Flowchart' },
       { path: '/advanced/otp-input', label: 'OTP input' },
       { path: '/advanced/signature-pad', label: 'Signature pad' },
     ],

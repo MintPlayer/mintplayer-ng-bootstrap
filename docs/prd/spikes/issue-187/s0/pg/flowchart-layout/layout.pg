@@ -1,0 +1,15 @@
+import { List } from "std.collections"
+import { Block, Chart } from "../flowchart/document"
+
+// Not a layout: it only has to build the other entry's records, and be recognisable in a bundle.
+fn layeredLayoutMarker(): string => "LAYERED_LAYOUT_MARKER"
+
+fn column<D>(chart: Chart<D>, gap: i32): Chart<D> {
+  let next = List<Block<D>>()
+  var y = 0
+  for b in chart.blocks {
+    next.add(b with { x = 0, y = y })
+    y += b.height + gap
+  }
+  return chart with { blocks = next }
+}

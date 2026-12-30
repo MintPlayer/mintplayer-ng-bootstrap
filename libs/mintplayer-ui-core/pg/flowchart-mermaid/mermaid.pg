@@ -1,0 +1,495 @@
+import { List, Map, Set } from "std.collections"
+import "std.sequences"
+import "std.strings"
+import "../flowchart/document"
+
+// Mermaid's `flowchart` text, both ways (PRD #187 D14). Positions aren't in it, and `click`, `style`, `classDef`, `class`
+// and `linkStyle` have no place in the document: they are left out and reported, so nothing gets lost in silence.
+
+record MermaidNode(id: string, text: string, shape: string, group: string?)
+record MermaidLink(from: string, to: string, label: string, stroke: string, arrow: string)
+// line: from 1. code: "unknown", "left-out" or "not-a-flowchart".
+record MermaidNote(line: i32, code: string, text: string)
+
+class MermaidChart {
+  // "down" or "right"
+  var direction: string
+  let nodes: Map<string, MermaidNode>
+  let links: List<MermaidLink>
+  let groups: List<Group>
+  let notes: List<MermaidNote>
+  constructor() {
+    this.direction = "down"
+    this.nodes = Map<string, MermaidNode>()
+    this.links = List<MermaidLink>()
+    this.groups = List<Group>()
+    this.notes = List<MermaidNote>()
+  }
+}
+
+// The names of `@{ shape: … }`, short and long, for what the document can hold.
+fn shapeNamed(name: string): string? => match name {
+  "rect" => "process", "proc" => "process", "process" => "process", "rectangle" => "process", "rounded" => "process", "event" => "process",
+  "stadium" => "terminator", "pill" => "terminator", "terminal" => "terminator",
+  "diam" => "decision", "diamond" => "decision", "decision" => "decision", "question" => "decision",
+  "lean-r" => "data", "lean-right" => "data", "in-out" => "data", "lean-l" => "data", "lean-left" => "data", "out-in" => "data",
+  "fr-rect" => "predefined-process", "subprocess" => "predefined-process", "subproc" => "predefined-process", "framed-rectangle" => "predefined-process", "subroutine" => "predefined-process",
+  "hex" => "preparation", "hexagon" => "preparation", "prepare" => "preparation",
+  "notch-pent" => "loop-start", "loop-limit" => "loop-start", "notched-pentagon" => "loop-start",
+  "sl-rect" => "manual-input", "manual-input" => "manual-input", "sloped-rectangle" => "manual-input",
+  "trap-t" => "manual-operation", "inv-trapezoid" => "manual-operation", "manual" => "manual-operation", "trapezoid-top" => "manual-operation",
+  "doc" => "document", "document" => "document",
+  "bow-rect" => "stored-data", "bow-tie-rectangle" => "stored-data", "stored-data" => "stored-data",
+  "cyl" => "database", "cylinder" => "database", "database" => "database", "db" => "database",
+  "curv-trap" => "display", "curved-trapezoid" => "display", "display" => "display",
+  "fork" => "parallel", "join" => "parallel",
+  "circle" => "connector", "circ" => "connector", "sm-circ" => "connector", "small-circle" => "connector", "start" => "connector",
+  "text" => "annotation", "brace" => "annotation", "brace-l" => "annotation", "comment" => "annotation",
+  _ => null,
+}
+
+fn nameOf(shape: string): string? => match shape {
+  "loop-start" => "notch-pent", "manual-input" => "sl-rect", "document" => "doc", "stored-data" => "bow-rect",
+  "display" => "curv-trap", "parallel" => "fork", "annotation" => "brace", _ => null,
+}
+
+record Bracket(start: string, end: string, shape: string)
+
+// Longest first: `([` before `(`.
+fn brackets(): List<Bracket> => [
+  Bracket("(((", ")))", "connector"),
+  Bracket("([", "])", "terminator"),
+  Bracket("[[", "]]", "predefined-process"),
+  Bracket("[(", ")]", "database"),
+  Bracket("((", "))", "connector"),
+  Bracket("{{", "}}", "preparation"),
+  Bracket("[/", "/]", "data"),
+  Bracket("[\\", "/]", "manual-operation"),
+  Bracket("[\\", "\\]", "data"),
+  Bracket("[/", "\\]", "manual-operation"),
+  Bracket(">", "]", "off-page"),
+  Bracket("[", "]", "process"),
+  Bracket("(", ")", "process"),
+  Bracket("{", "}", "decision")
+]
+
+fn isNameChar(c: string): bool {
+  let code = c.codePointAt(0)
+  return code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122 || code == 95 || code > 127
+}
+
+// Reads one statement from left to right.
+class Reader {
+  let text: string
+  var at: i32
+  constructor(text: string) {
+    this.text = text
+    this.at = 0
+  }
+  let done: bool => this.at >= this.text.len()
+
+  fn space() { while !this.done && (this.text.charAt(this.at) == " " || this.text.charAt(this.at) == "\t") { this.at += 1 } }
+  fn sees(what: string): bool => this.at + what.len() <= this.text.len() && this.text.substring(this.at, this.at + what.len()) == what
+  fn take(what: string): bool {
+    if !this.sees(what) { return false }
+    this.at += what.len()
+    return true
+  }
+  // An id may hold single dashes and dots, but not the start of a link.
+  fn name(): string {
+    let from = this.at
+    while !this.done {
+      let c = this.text.charAt(this.at)
+      if isNameChar(c) { this.at += 1; continue }
+      let inside = (c == "-" || c == ".") && this.at > from && this.at + 1 < this.text.len() && isNameChar(this.text.charAt(this.at + 1))
+      if !inside { break }
+      this.at += 1
+    }
+    return this.text.substring(from, this.at)
+  }
+  // Up to `end`, which is taken too; quotes may hold it. Null when it never comes.
+  fn until(end: string): string? {
+    let from = this.at
+    var quoted = false
+    while !this.done {
+      if this.text.charAt(this.at) == "\"" { quoted = !quoted }
+      if !quoted && this.sees(end) {
+        let found = this.text.substring(from, this.at)
+        this.at += end.len()
+        return found
+      }
+      this.at += 1
+    }
+    this.at = from
+    return null
+  }
+}
+
+fn unquoted(text: string): string {
+  let t = text.trimAscii()
+  let bare = if t.len() >= 2 && t.startsWith("\"") && t.endsWith("\"") { t.substring(1, t.len() - 1) } else { t }
+  return entities(bare.replaceAll("<br/>", "\n").replaceAll("<br />", "\n").replaceAll("<br>", "\n"))
+}
+
+// Mermaid's own way to write a character: #quot; and #35;.
+fn entities(text: string): string {
+  var out = ""
+  var at = 0
+  while at < text.len() {
+    let start = text.indexOf("#", at)
+    let end = if start < 0 { -1 } else { text.indexOf(";", start) }
+    if start < 0 || end < 0 || end - start > 8 { return out + text.substring(at, text.len()) }
+    let name = text.substring(start + 1, end)
+    let known: string? = match name { "quot" => "\"", "amp" => "&", "lt" => "<", "gt" => ">", "nbsp" => " ", _ => numbered(name) }
+    out += text.substring(at, start)
+    out += known ?? text.substring(start, end + 1)
+    at = end + 1
+  }
+  return out
+}
+
+fn numbered(name: string): string? {
+  if name.len() == 0 { return null }
+  var code = 0
+  for i in 0..name.len() {
+    let digit = name.codePointAt(i) - 48
+    if digit < 0 || digit > 9 { return null }
+    code = code * 10 + digit
+  }
+  if code < 32 || code > 65535 || code >= 55296 && code <= 57343 { return null }
+  return string.fromCodePoint(code)
+}
+
+class Parser {
+  let chart: MermaidChart
+  private let inside: List<string>
+  private var line: i32
+
+  constructor() {
+    this.chart = MermaidChart()
+    this.inside = List<string>()
+    this.line = 0
+  }
+
+  private fn note(code: string, text: string) { this.chart.notes.add(MermaidNote(this.line, code, text)) }
+  private fn group(): string? => if this.inside.count == 0 { null } else { this.inside[this.inside.count - 1] }
+
+  fn run(text: string): MermaidChart {
+    var started = false
+    var front = false
+    for raw in text.replaceAll("\r\n", "\n").split("\n") {
+      this.line += 1
+      let line = raw.trimAscii()
+      // A header between two lines of dashes: a title or settings.
+      if !started && line == "---" { front = !front; continue }
+      if front || line == "" || line.startsWith("%%") { continue }
+      if !started {
+        started = true
+        if !this.header(line) { return this.chart }
+        continue
+      }
+      for part in statements(line) { this.statement(part) }
+    }
+    if !started { this.note("not-a-flowchart", "") }
+    return this.chart
+  }
+
+  private fn header(line: string): bool {
+    let first = statements(line)
+    let words = first[0].split(" ").filter((w) => w != "")
+    if words[0] != "flowchart" && words[0] != "graph" && words[0] != "flowchart-elk" {
+      this.note("not-a-flowchart", line)
+      return false
+    }
+    if words.count > 1 { this.direct(words[1]) }
+    for i in 1..first.count { this.statement(first[i]) }
+    return true
+  }
+
+  // Up and to the left have no counterpart: the nearest one is taken.
+  private fn direct(word: string) {
+    if word == "LR" || word == "RL" { this.chart.direction = "right" }
+    if word == "RL" || word == "BT" { this.note("left-out", "direction ${word}") }
+  }
+
+  private fn statement(text: string) {
+    let s = text.trimAscii()
+    if s == "" || s.startsWith("%%") { return }
+    let word = s.split(" ")[0]
+    if word == "end" {
+      if this.inside.count > 0 { this.inside.removeLast() }
+      return
+    }
+    if word == "subgraph" { this.subgraph(s.substring(8, s.len()).trimAscii()); return }
+    if word == "direction" {
+      if this.inside.count > 0 { this.note("left-out", s) } else { this.direct(s.substring(9, s.len()).trimAscii()) }
+      return
+    }
+    if word == "click" || word == "style" || word == "classDef" || word == "class" || word == "linkStyle" || word == "accTitle:" || word == "accDescr:" {
+      this.note("left-out", s)
+      return
+    }
+    let reader = Reader(s)
+    var from = this.nodes(reader)
+    if from.count == 0 { this.note("unknown", s); return }
+    while true {
+      reader.space()
+      if reader.done { return }
+      let link = this.link(reader)
+      if link == null { this.note("unknown", s); return }
+      reader.space()
+      let to = this.nodes(reader)
+      if to.count == 0 { this.note("unknown", s); return }
+      for a in from { for b in to { this.chart.links.add(MermaidLink(a, b, link.label, link.stroke, link.arrow)) } }
+      from = to
+    }
+  }
+
+  // `subgraph one [Its title]`, `subgraph Its title` or `subgraph "Its title"`.
+  private fn subgraph(rest: string) {
+    let reader = Reader(rest)
+    let name = reader.name()
+    reader.space()
+    var id = name
+    var label = name
+    if name != "" && reader.take("[") {
+      label = unquoted(reader.until("]") ?? "")
+    } else {
+      if !reader.done || name == "" {
+        label = unquoted(rest)
+        id = "subgraph${this.chart.groups.count + 1}"
+      }
+    }
+    while this.chart.groups.any((g) => g.id == id) { id += "_" }
+    this.chart.groups.add(Group(id, label, false, this.group()))
+    this.inside.add(id)
+  }
+
+  // `a & b & c`
+  private fn nodes(reader: Reader): List<string> {
+    let ids = List<string>()
+    while true {
+      reader.space()
+      let id = this.node(reader)
+      if id == null { return List<string>() }
+      ids.add(id)
+      reader.space()
+      if !reader.take("&") { return ids }
+    }
+  }
+
+  private fn node(reader: Reader): string? {
+    let id = reader.name()
+    if id == "" { return null }
+    var text: string? = null
+    var shape: string? = null
+    if reader.take("@{") {
+      let inside = reader.until("}")
+      if inside == null { return null }
+      for pair in pairs(inside) {
+        if pair.id == "shape" {
+          shape = shapeNamed(unquoted(pair.text))
+          if shape == null { this.note("left-out", "shape: ${unquoted(pair.text)}") }
+        } else {
+          if pair.id == "label" { text = unquoted(pair.text) } else { this.note("left-out", "${pair.id}: ${pair.text}") }
+        }
+      }
+    } else {
+      for b in brackets() {
+        let from = reader.at
+        if !reader.take(b.start) { continue }
+        let inside = reader.until(b.end)
+        if inside == null || b.start == "[/" && inside.contains("]") || b.start == "[\\" && inside.contains("]") { reader.at = from; continue }
+        text = unquoted(inside)
+        shape = b.shape
+        break
+      }
+    }
+    if reader.take(":::") { this.note("left-out", ":::${reader.name()}") }
+    let old = this.chart.nodes.get(id)
+    // A subgraph can be linked to as well; the document only links blocks.
+    if old == null && this.chart.groups.any((g) => g.id == id) { this.note("left-out", id) }
+    this.chart.nodes.set(id, MermaidNode(id, text ?? old?.text ?? id, shape ?? old?.shape ?? "process", old?.group ?? this.group()))
+    return id
+  }
+
+  // -->  ---  -.->  -.-  ==>  ===  --o  --x  <-->, longer ones, `-- text -->` and `-->|text|`.
+  private fn link(reader: Reader): MermaidLink? {
+    let back = reader.take("<") || (reader.sees("o--") || reader.sees("x--")) && reader.take(reader.text.charAt(reader.at))
+    var stroke = "solid"
+    var label = ""
+    if reader.take("~~~") {
+      this.note("left-out", "~~~")
+      return MermaidLink("", "", "", "solid", "none")
+    }
+    if reader.sees("-.") {
+      stroke = "dashed"
+      reader.at += 2
+      while reader.take(".") {}
+      if !reader.take("-") {
+        label = unquoted(reader.until(".-") ?? "")
+      }
+    } else {
+      let sign = if reader.sees("==") { "=" } else { "-" }
+      if !reader.take("${sign}${sign}") { return null }
+      if sign == "=" { stroke = "thick" }
+      var longer = false
+      while reader.take(sign) { longer = true }
+      if !longer && !reader.sees(">") && !this.endsAt(reader) {
+        // Text in the middle: up to the second half.
+        let found = reader.until("${sign}${sign}")
+        if found == null { return null }
+        label = unquoted(found)
+        while reader.take(sign) {}
+      }
+    }
+    var arrow = if reader.take(">") { "end" } else { "none" }
+    if arrow == "none" && this.endsAt(reader) { reader.at += 1; arrow = "end"; this.note("left-out", "o x") }
+    if back { arrow = if arrow == "end" { "both" } else { "start" } }
+    reader.space()
+    if reader.take("|") { label = unquoted(reader.until("|") ?? "") }
+    return MermaidLink("", "", label, stroke, arrow)
+  }
+
+  // The round or crossed end of `--o` and `--x`, and not a block whose name starts with that letter.
+  private fn endsAt(reader: Reader): bool =>
+    (reader.sees("o") || reader.sees("x")) && (reader.at + 1 >= reader.text.len() || reader.text.charAt(reader.at + 1) == " " || reader.text.charAt(reader.at + 1) == "|")
+}
+
+// `;` ends a statement, except in quotes and brackets.
+fn statements(line: string): List<string> {
+  let parts = List<string>()
+  var from = 0
+  var quoted = false
+  var depth = 0
+  for i in 0..line.len() {
+    let c = line.charAt(i)
+    if c == "\"" { quoted = !quoted }
+    if quoted { continue }
+    if c == "[" || c == "(" || c == "{" { depth += 1 }
+    if c == "]" || c == ")" || c == "}" { depth -= 1 }
+    if c == ";" && depth <= 0 {
+      parts.add(line.substring(from, i))
+      from = i + 1
+    }
+  }
+  parts.add(line.substring(from, line.len()))
+  return parts
+}
+
+// `shape: diam, label: "Is it, so?"`
+fn pairs(text: string): List<MermaidNode> {
+  let found = List<MermaidNode>()
+  var from = 0
+  var quoted = false
+  let whole = text + ","
+  for i in 0..whole.len() {
+    let c = whole.charAt(i)
+    if c == "\"" { quoted = !quoted }
+    if quoted || c != "," { continue }
+    let part = whole.substring(from, i)
+    from = i + 1
+    let colon = part.indexOf(":")
+    if colon > 0 { found.add(MermaidNode(part.substring(0, colon).trimAscii(), part.substring(colon + 1, part.len()).trimAscii(), "", null)) }
+  }
+  return found
+}
+
+fn parseText(text: string): MermaidChart => Parser().run(text)
+
+// --- writing ---
+
+fn escaped(text: string): string =>
+  text.replaceAll("#", "#35;").replaceAll("\"", "#quot;").replaceAll("<", "#lt;").replaceAll(">", "#gt;").replaceAll("\n", "<br/>")
+
+// Ids of the document may hold anything; those of Mermaid may not, and `end` is a word of its own.
+fn safeId(id: string, names: Map<string, string>, taken: Set<string>): string {
+  let had = names.get(id)
+  if had != null { return had }
+  var safe = ""
+  for i in 0..id.len() { safe += if isNameChar(id.charAt(i)) { id.charAt(i) } else { "_" } }
+  if safe == "" || safe.toLowerAscii() == "end" { safe += "_" }
+  while !taken.add(safe) { safe += "_" }
+  names.set(id, safe)
+  return safe
+}
+
+fn nodeText(id: string, label: string, shape: string): string {
+  let named = nameOf(shape)
+  let text = escaped(label)
+  if named != null { return "${id}@{ shape: ${named}, label: \"${text}\" }" }
+  let b: Bracket = match shape {
+    "terminator" => Bracket("([", "])", ""),
+    "decision" => Bracket("{", "}", ""),
+    "data" => Bracket("[/", "/]", ""),
+    "predefined-process" => Bracket("[[", "]]", ""),
+    "preparation" => Bracket("{{", "}}", ""),
+    "manual-operation" => Bracket("[\\", "/]", ""),
+    "database" => Bracket("[(", ")]", ""),
+    "connector" => Bracket("((", "))", ""),
+    "off-page" => Bracket(">", "]", ""),
+    _ => Bracket("[", "]", ""),
+  }
+  return "${id}${b.start}\"${text}\"${b.end}"
+}
+
+// shapeOf: from a kind to its symbol. Sub-charts, lanes, colours, places and an app's data have no counterpart.
+fn toText<D>(chart: Chart<D>, right: bool, shapeOf: (string) => string): string {
+  let names = Map<string, string>()
+  let taken = Set<string>()
+  for g in chart.groups { safeId(g.id, names, taken) }
+  var out = if right { "flowchart LR\n" } else { "flowchart TB\n" }
+  out += level(chart, null, "  ", names, taken, shapeOf)
+  for c in chart.connections {
+    let from = safeId(c.source.block, names, taken)
+    let to = safeId(c.target.block, names, taken)
+    let label = if c.label == "" { "" } else { "|\"${escaped(c.label)}\"|" }
+    let start = if c.arrow == "start" || c.arrow == "both" { "<" } else { "" }
+    let end = c.arrow == "end" || c.arrow == "both"
+    let middle = match c.stroke {
+      "dashed" => if end { "-.->" } else { "-.-" },
+      "thick" => if end { "==>" } else { "===" },
+      _ => if end { "-->" } else { "---" },
+    }
+    // An arrow at the start only is written the other way round: Mermaid has no `<--`.
+    if c.arrow == "start" {
+      let turned = match c.stroke { "dashed" => "-.->", "thick" => "==>", _ => "-->" }
+      out += "  ${to} ${turned}${label} ${from}\n"
+    } else {
+      out += "  ${from} ${start}${middle}${label} ${to}\n"
+    }
+  }
+  return out
+}
+
+// In the order of the document: a subgraph is written where its first block stands.
+fn level<D>(chart: Chart<D>, group: string?, indent: string, names: Map<string, string>, taken: Set<string>, shapeOf: (string) => string): string {
+  var out = ""
+  let done = Set<string>()
+  for b in chart.blocks {
+    if b.group == group {
+      out += "${indent}${nodeText(safeId(b.id, names, taken), b.text, shapeOf(b.kind))}\n"
+      continue
+    }
+    let inner = childOf(chart, b.group, group)
+    if inner == null || !done.add(inner.id) { continue }
+    out += "${indent}subgraph ${safeId(inner.id, names, taken)}[\"${escaped(inner.label)}\"]\n"
+    out += level(chart, inner.id, indent + "  ", names, taken, shapeOf)
+    out += "${indent}end\n"
+  }
+  return out
+}
+
+// The group right inside `outer` that holds `id`, at whatever depth. Null when `id` isn't in it.
+fn childOf<D>(chart: Chart<D>, id: string?, outer: string?): Group? {
+  var at = id
+  var steps = 0
+  while at != null && steps <= chart.groups.count {
+    let g = findGroup(chart, at)
+    if g == null { return null }
+    if g.parent == outer { return g }
+    at = g.parent
+    steps += 1
+  }
+  return null
+}

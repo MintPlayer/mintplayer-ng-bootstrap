@@ -1,0 +1,12 @@
+import { List } from "std.collections"
+
+record Block<D>(id: string, kind: string, x: i32, y: i32, width: i32, height: i32, text: string, data: D)
+record Chart<D>(version: i32, blocks: List<Block<D>>)
+
+fn moved<D>(chart: Chart<D>, id: string, x: i32, y: i32): Chart<D> {
+  let next = List<Block<D>>()
+  for b in chart.blocks {
+    if b.id == id { next.add(b with { x = x, y = y }) } else { next.add(b) }
+  }
+  return chart with { blocks = next }
+}

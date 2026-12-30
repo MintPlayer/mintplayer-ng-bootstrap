@@ -1,0 +1,386 @@
+import { List, Map, Set } from "std.collections"
+import "std.sequences"
+import "./document"
+import "./edit"
+import "./scene"
+import "./check"
+
+// What a user does, as patches. Every function takes one level of a chart and gives back a draft; a draft without
+// patches means there was nothing to do.
+
+// Selected ids name blocks, and folded groups: these stand for all that is in them.
+fn members<D>(chart: Chart<D>, ids: List<string>): Set<string> {
+  let wanted = Set<string>()
+  for id in ids { wanted.add(id) }
+  let found = Set<string>()
+  for b in chart.blocks {
+    if wanted.has(b.id) || ids.any((id) => b.group != null && inGroup(chart, b.group, id)) { found.add(b.id) }
+  }
+  return found
+}
+
+// Unfolded groups can be chosen too: all groups that are named, or inside a named one.
+fn memberGroups<D>(chart: Chart<D>, ids: List<string>): Set<string> {
+  let found = Set<string>()
+  for g in chart.groups { if ids.any((id) => inGroup(chart, g.id, id)) { found.add(g.id) } }
+  return found
+}
+
+fn movedPoint(p: Point, dx: i32, dy: i32): Point => Point(p.x + dx, p.y + dy)
+
+fn relaned<D>(block: Block<D>, lanes: Lanes?): Block<D> =>
+  if lanes == null { block } else { block with { lane = laneAt(lanes, block.x + block.width / 2, block.y + block.height / 2) } }
+
+fn moved<D>(chart: Chart<D>, ids: List<string>, dx: i32, dy: i32): Draft<D> {
+  let draft = Draft<D>(chart)
+  if dx == 0 && dy == 0 { return draft }
+  let inside = members(chart, ids)
+  for b in chart.blocks {
+    if inside.has(b.id) { draft.setBlock(relaned(b with { x = b.x + dx, y = b.y + dy }, chart.lanes)) }
+  }
+  // A line between two moved blocks keeps its shape.
+  for c in chart.connections {
+    if c.waypoints.count > 0 && inside.has(c.source.block) && inside.has(c.target.block) {
+      draft.setConnection(c with { waypoints = c.waypoints.map((p) => movedPoint(p, dx, dy)) })
+    }
+  }
+  return draft
+}
+
+fn placed<D>(chart: Chart<D>, id: string, rect: Rect): Draft<D> {
+  let draft = Draft<D>(chart)
+  let block = findBlock(chart, id)
+  if block != null {
+    draft.setBlock(relaned(block with { x = rect.x, y = rect.y, width = larger(24, rect.width), height = larger(24, rect.height) }, chart.lanes))
+  }
+  return draft
+}
+
+fn removed<D>(chart: Chart<D>, ids: List<string>, connections: List<string>): Draft<D> {
+  let draft = Draft<D>(chart)
+  let inside = members(chart, ids)
+  for c in chart.connections {
+    if connections.contains(c.id) || inside.has(c.source.block) || inside.has(c.target.block) { draft.removeConnection(c.id) }
+  }
+  for id in inside.toList() { draft.removeBlock(id) }
+  for id in memberGroups(chart, ids).toList() { draft.removeGroup(id) }
+  dropEmptyGroups(draft)
+  return draft
+}
+
+// A group exists through what is in it.
+fn dropEmptyGroups<D>(draft: Draft<D>) {
+  var again = true
+  while again {
+    again = false
+    for g in draft.chart.groups {
+      if !draft.chart.blocks.any((b) => b.group == g.id) && !draft.chart.groups.any((other) => other.parent == g.id) {
+        draft.removeGroup(g.id)
+        again = true
+        break
+      }
+    }
+  }
+}
+
+fn connection(id: string, from: End, to: End, label: string, line: string): Connection =>
+  Connection(id, from, to, label, line, "solid", "end", List<Point>())
+
+// A new connection takes the label of the exit it leaves by.
+fn connected<D>(chart: Chart<D>, kinds: Kinds, from: End, to: End, line: string): Draft<D> {
+  let draft = Draft<D>(chart)
+  draft.addConnection(connection(freeId(connectionIds(chart), "c"), from, to, exitLabel(chart, kinds, from), line))
+  return draft
+}
+
+fn exitLabel<D>(chart: Chart<D>, kinds: Kinds, from: End): string {
+  let block = findBlock(chart, from.block)
+  if block == null { return "" }
+  return findPort(portsOf(block, kinds), from.port)?.label ?? ""
+}
+
+fn reconnected<D>(chart: Chart<D>, kinds: Kinds, id: string, from: End, to: End): Draft<D> {
+  let draft = Draft<D>(chart)
+  let c = findConnection(chart, id)
+  if c == null { return draft }
+  // The label moves along with the exit, unless somebody wrote another one.
+  let label = if c.source != from && c.label == exitLabel(chart, kinds, c.source) { exitLabel(chart, kinds, from) } else { c.label }
+  draft.setConnection(c with { source = from, target = to, label = label, waypoints = List<Point>() })
+  return draft
+}
+
+fn entry(ports: List<Port>): Port? {
+  for p in ports { if p.direction == "in" { return p } }
+  for p in ports { if p.direction == "both" { return p } }
+  return null
+}
+
+fn exit(ports: List<Port>): Port? {
+  for p in ports { if p.direction == "out" { return p } }
+  var last: Port? = null
+  for p in ports { if p.direction == "both" { last = p } }
+  return last
+}
+
+// A block put into a connection: what led on now leads to the block, and the block's first exit leads on.
+fn insertedOn<D>(chart: Chart<D>, kinds: Kinds, id: string, block: Block<D>): Draft<D> {
+  let draft = Draft<D>(chart)
+  let c = findConnection(chart, id)
+  let ports = portsOf(block, kinds)
+  let into = entry(ports)
+  let out = exit(ports)
+  if c == null || into == null || out == null || into.id == out.id { return draft }
+  if findBlock(chart, block.id) == null { draft.addBlock(block) } else { draft.setBlock(block) }
+  draft.setConnection(c with { target = End(block.id, into.id), waypoints = List<Point>() })
+  let line = connection(freeId(connectionIds(chart), "c"), End(block.id, out.id), c.target, out.label, c.line)
+  draft.addConnection(line with { stroke = c.stroke, arrow = c.arrow })
+  return draft
+}
+
+// A place for a new block at a port: outside it, moved aside until it covers nothing.
+fn placeAfter(scene: Scene, from: Anchor, width: i32, height: i32): Rect {
+  let gap = 50
+  var rect = match from.side {
+    "top" => Rect(from.x - width / 2, from.y - gap - height, width, height),
+    "bottom" => Rect(from.x - width / 2, from.y + gap, width, height),
+    "left" => Rect(from.x - gap - width, from.y - height / 2, width, height),
+    _ => Rect(from.x + gap, from.y - height / 2, width, height),
+  }
+  let sideways = from.side == "top" || from.side == "bottom"
+  var tries = 0
+  while tries < 200 {
+    let at = rect
+    let hit = scene.nodes.firstOrNull((n) => overlaps(grown(n.rect, 10), at))
+    if hit == null { return rect }
+    rect = if sideways { rect with { x = hit.rect.right + 30 } } else { rect with { y = hit.rect.bottom + 30 } }
+    tries += 1
+  }
+  return rect
+}
+
+// The free place nearest under a point: a click in the palette puts blocks below each other.
+fn freePlace(scene: Scene, rect: Rect): Rect {
+  var at = rect
+  var tries = 0
+  while tries < 500 {
+    let now = at
+    let hit = scene.nodes.firstOrNull((n) => overlaps(grown(n.rect, 10), now))
+    if hit == null { return at }
+    at = at with { y = hit.rect.bottom + 30 }
+    tries += 1
+  }
+  return at
+}
+
+fn appended<D>(chart: Chart<D>, kinds: Kinds, from: End, block: Block<D>, line: string): Draft<D> {
+  let draft = Draft<D>(chart)
+  draft.addBlock(block)
+  let into = entry(portsOf(block, kinds))
+  if into != null {
+    draft.addConnection(connection(freeId(connectionIds(chart), "c"), from, End(block.id, into.id), exitLabel(chart, kinds, from), line))
+  }
+  return draft
+}
+
+// The chosen blocks with the connections between them and the groups that are complete: what a copy holds.
+fn fragment<D>(chart: Chart<D>, ids: List<string>): Chart<D> {
+  let inside = members(chart, ids)
+  let groups = chart.groups.filter((g) => {
+    let own = chart.blocks.filter((b) => inGroup(chart, b.group, g.id))
+    return own.count > 0 && own.all((b) => inside.has(b.id))
+  })
+  let kept = Set<string>()
+  for g in groups { kept.add(g.id) }
+  let blocks = List<Block<D>>()
+  for b in chart.blocks {
+    if inside.has(b.id) { blocks.add(b with { group = keptOnly(b.group, kept), lane = null }) }
+  }
+  return Chart(
+    blocks,
+    chart.connections.filter((c) => inside.has(c.source.block) && inside.has(c.target.block)),
+    groups.map((g) => g with { parent = keptOnly(g.parent, kept) }),
+    null
+  )
+}
+
+fn keptOnly(id: string?, kept: Set<string>): string? {
+  if id == null { return null }
+  return if kept.has(id) { id } else { null }
+}
+
+class Pasted<D> {
+  let draft: Draft<D>
+  let ids: List<string>
+  constructor(draft: Draft<D>, ids: List<string>) {
+    this.draft = draft
+    this.ids = ids
+  }
+}
+
+fn pasted<D>(chart: Chart<D>, piece: Chart<D>, dx: i32, dy: i32): Pasted<D> {
+  let draft = Draft<D>(chart)
+  let ids = List<string>()
+  let taken = blockIds(chart)
+  // Blocks and folded groups are drawn under their ids in one list.
+  for g in chart.groups { taken.add(g.id) }
+  let lines = connectionIds(chart)
+  let groups = Map<string, string>()
+  let blocks = Map<string, string>()
+  for g in piece.groups { groups.set(g.id, freeId(taken, "g")) }
+  for g in piece.groups { draft.addGroup(g with { id = groups.get(g.id) ?? g.id, parent = renamed(g.parent, groups) }) }
+  for b in piece.blocks {
+    let id = freeId(taken, "b")
+    blocks.set(b.id, id)
+    ids.add(id)
+    draft.addBlock(relaned(b with { id = id, x = b.x + dx, y = b.y + dy, group = renamed(b.group, groups), lane = null }, chart.lanes))
+  }
+  for c in piece.connections {
+    let from = blocks.get(c.source.block)
+    let to = blocks.get(c.target.block)
+    if from == null || to == null { continue }
+    draft.addConnection(c with {
+      id = freeId(lines, "c"),
+      source = End(from, c.source.port),
+      target = End(to, c.target.port),
+      waypoints = c.waypoints.map((p) => movedPoint(p, dx, dy))
+    })
+  }
+  return Pasted<D>(draft, ids)
+}
+
+fn renamed(id: string?, names: Map<string, string>): string? {
+  if id == null { return null }
+  return names.get(id)
+}
+
+// how: "left", "center", "right", "top", "middle" or "bottom", against the box round all of them.
+fn aligned<D>(chart: Chart<D>, scene: Scene, ids: List<string>, how: string): Draft<D> {
+  let draft = Draft<D>(chart)
+  let nodes = scene.nodes.filter((n) => ids.contains(n.id))
+  let box = groupRect(nodes, (n) => true)
+  if box == null || nodes.count < 2 { return draft }
+  for n in nodes {
+    let dx = match how {
+      "left" => box.x - n.rect.x,
+      "center" => box.centerX - n.rect.centerX,
+      "right" => box.right - n.rect.right,
+      _ => 0,
+    }
+    let dy = match how {
+      "top" => box.y - n.rect.y,
+      "middle" => box.centerY - n.rect.centerY,
+      "bottom" => box.bottom - n.rect.bottom,
+      _ => 0,
+    }
+    shift(draft, n.id, dx, dy)
+  }
+  return draft
+}
+
+fn shift<D>(draft: Draft<D>, id: string, dx: i32, dy: i32) {
+  let one = List<string>()
+  one.add(id)
+  for patch in moved(draft.chart, one, dx, dy).patches { draft.put(patch) }
+}
+
+// Equal gaps between the first and the last, which stay.
+fn distributed<D>(chart: Chart<D>, scene: Scene, ids: List<string>, across: bool): Draft<D> {
+  let draft = Draft<D>(chart)
+  let nodes = scene.nodes.filter((n) => ids.contains(n.id))
+    .sortWith((a, b) => if across { a.rect.x - b.rect.x } else { a.rect.y - b.rect.y })
+  if nodes.count < 3 { return draft }
+  let first = nodes[0].rect
+  let last = nodes[nodes.count - 1].rect
+  var filled = 0
+  for n in nodes { filled += if across { n.rect.width } else { n.rect.height } }
+  let room = (if across { last.right - first.x } else { last.bottom - first.y }) - filled
+  var used = 0
+  for i in 0..nodes.count {
+    let r = nodes[i].rect
+    let at = (if across { first.x } else { first.y }) + used + room * i / (nodes.count - 1)
+    if across { shift(draft, nodes[i].id, at - r.x, 0) } else { shift(draft, nodes[i].id, 0, at - r.y) }
+    used += if across { r.width } else { r.height }
+  }
+  return draft
+}
+
+fn grouped<D>(chart: Chart<D>, ids: List<string>, id: string, label: string): Draft<D> {
+  let draft = Draft<D>(chart)
+  let inside = members(chart, ids)
+  if inside.count == 0 { return draft }
+  // Groups that are chosen as a whole go in as they are; a loose block goes in by itself.
+  let whole = chart.groups.filter((g) => {
+    let own = chart.blocks.filter((b) => inGroup(chart, b.group, g.id))
+    return own.count > 0 && own.all((b) => inside.has(b.id))
+  })
+  let outer = whole.filter((g) => !whole.any((other) => other.id == g.parent))
+  var parent: string? = null
+  var first = true
+  for b in chart.blocks {
+    if !inside.has(b.id) { continue }
+    let own = if whole.any((g) => g.id == b.group) { outerParent(outer, chart, b.group) } else { b.group }
+    if first { parent = own } else { if parent != own { parent = null } }
+    first = false
+  }
+  draft.addGroup(Group(id, label, false, parent))
+  for g in outer { draft.setGroup(g with { parent = id }) }
+  for b in chart.blocks {
+    if inside.has(b.id) && !whole.any((g) => g.id == b.group) { draft.setBlock(b with { group = id }) }
+  }
+  dropEmptyGroups(draft)
+  return draft
+}
+
+fn outerParent<D>(outer: List<Group>, chart: Chart<D>, group: string?): string? {
+  for g in outer { if inGroup(chart, group, g.id) { return g.parent } }
+  return null
+}
+
+fn ungrouped<D>(chart: Chart<D>, id: string): Draft<D> {
+  let draft = Draft<D>(chart)
+  let group = findGroup(chart, id)
+  if group == null { return draft }
+  for b in chart.blocks { if b.group == id { draft.setBlock(b with { group = group.parent }) } }
+  for g in chart.groups { if g.parent == id { draft.setGroup(g with { parent = group.parent }) } }
+  draft.removeGroup(id)
+  return draft
+}
+
+fn relabelledGroup<D>(chart: Chart<D>, id: string, label: string, folded: bool): Draft<D> {
+  let draft = Draft<D>(chart)
+  let group = findGroup(chart, id)
+  if group != null { draft.setGroup(group with { label = label, folded = folded }) }
+  return draft
+}
+
+// Other lanes: every block goes by where it stands.
+fn withLanes<D>(chart: Chart<D>, lanes: Lanes?): Draft<D> {
+  let draft = Draft<D>(chart)
+  draft.setLanes(lanes)
+  for b in chart.blocks { draft.setBlock(if lanes == null { b with { lane = null } } else { relaned(b, lanes) }) }
+  return draft
+}
+
+// Earlier or later in the document, which is the order it is read in.
+fn reordered<D>(chart: Chart<D>, id: string, by: i32): Draft<D> {
+  let draft = Draft<D>(chart)
+  let at = chart.blocks.indexWhere((b) => b.id == id)
+  if at >= 0 { draft.setBlock(chart.blocks[at], between(0, at + by, chart.blocks.count - 1)) }
+  return draft
+}
+
+// The whole chart by another one, as one edit: an import, or a chart from the server that should be undoable.
+fn replaced<D>(chart: Chart<D>, by: Chart<D>): Draft<D> {
+  let draft = Draft<D>(chart)
+  var c = chart.connections.count - 1
+  while c >= 0 { draft.removeConnection(chart.connections[c].id); c -= 1 }
+  var b = chart.blocks.count - 1
+  while b >= 0 { draft.removeBlock(chart.blocks[b].id); b -= 1 }
+  var g = chart.groups.count - 1
+  while g >= 0 { draft.removeGroup(chart.groups[g].id); g -= 1 }
+  if chart.lanes != null || by.lanes != null { draft.setLanes(by.lanes) }
+  for group in by.groups { draft.addGroup(group) }
+  for block in by.blocks { draft.addBlock(block) }
+  for line in by.connections { draft.addConnection(line) }
+  return draft
+}
