@@ -3,6 +3,8 @@ import jsoncEslintParser from 'jsonc-eslint-parser';
 
 export default [
   ...baseConfig,
+  // Written by Polyglot (#187).
+  { ignores: ['**/src/generated/**'] },
   {
     files: ['**/*.ts', '**/*.js'],
     rules: {},

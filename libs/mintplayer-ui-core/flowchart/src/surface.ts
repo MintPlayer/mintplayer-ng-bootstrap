@@ -1,5 +1,5 @@
 import type { CoreApi } from '@mintplayer/ui-core/component';
-import { Area, covers, PinchGesture, toContent, wheelFactor, wheelPixels, windowOf, zoomedAt, View } from '@mintplayer/ui-core/pan-zoom';
+import { covers, PinchGesture, toContent, wheelFactor, wheelPixels, windowOf, zoomedAt, View } from '@mintplayer/ui-core/pan-zoom';
 import { rovingTarget } from '@mintplayer/ui-core/roving';
 import { connectFrom, flowCommands, groupCommands, kindCommands, type FlowCommand } from './commands';
 import { FLOW_LEAST_ZOOM, FLOW_MOST_ZOOM, type FlowCarry, type FlowEditor, type FlowMarks, type FlowState } from './editor';
@@ -12,7 +12,7 @@ import { shapePath, textBox } from './generated/shapes';
 import { nearestPort, nodeAt, snapped, toGrid, touching, type Guide } from './generated/spatial';
 import { FlowMenus } from './menu';
 import type { FlowEnd, FlowPoint } from './types';
-import { boxStyle, placeOf, quoted, sceneTransform } from './view';
+import { boxStyle, quoted, sceneTransform } from './view';
 
 export type FlowchartApi = CoreApi<FlowchartInputs, FlowchartState, FlowchartEvents>;
 

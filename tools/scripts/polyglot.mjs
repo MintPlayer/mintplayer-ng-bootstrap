@@ -40,7 +40,9 @@ async function cli() {
   const [name, sha256] = archive;
   const url = `https://github.com/MintPlayer/MintPlayer.Polyglot/releases/download/v${VERSION}/${name}`;
   console.log(`polyglot: downloading ${url}`);
-  const response = await fetch(url);
+  // Every CI job downloads it: one hiccup must not fail a build.
+  const get = (left) => fetch(url).then((r) => (r.status >= 500 && left ? get(left - 1) : r), (error) => { if (left) return get(left - 1); throw error; });
+  const response = await get(2);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   const bytes = Buffer.from(await response.arrayBuffer());
   const actual = createHash('sha256').update(bytes).digest('hex');

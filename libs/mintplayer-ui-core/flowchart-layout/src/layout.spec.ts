@@ -20,7 +20,7 @@ describe('layeredLayout', () => {
 
   it('is one undo step, and can arrange a part', () => {
     // An empty list of groups says the same as none, and is not written.
-    const { groups: _none, ...chart } = Object.values(TEN_CHARTS)[0];
+    const chart = { ...Object.values(TEN_CHARTS)[0], groups: undefined };
     const e = new FlowEditor({ chart, layout: layeredLayout });
     e.arrange();
     const before = e.chart;
