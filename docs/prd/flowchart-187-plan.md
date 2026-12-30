@@ -2,19 +2,19 @@
 
 PRD: [flowchart-187.md](./flowchart-187.md)
 
-Status: **Draft, 2026-12-30. Only a first probe of S0 has run.** Branch `feat/flowchart-187`, from `master` at `5cb64ef29`. One pull request
+Status: **Draft, 2026-12-30. S0, S1 and S6 have run; S2 is under way.** Branch `feat/flowchart-187`, from `master` at `5cb64ef29`. One pull request
 for everything. The spikes come first; the sweep runs once, at the end; push once.
 
 | Milestone | Scope | Done |
 |---|---|---|
 | Q | PRD §9: Polyglot for all that computes; the wheel left to the design | yes |
-| S0 | Polyglot in this workspace: language, build, bundle | language: yes; the rest open |
-| S1 | Compiler: SVG partials in the four fronts | |
-| S2 | Surface: 500 blocks, 60 frames a second, sharp, right at each zoom | |
+| S0 | Polyglot in this workspace: language, build, bundle | yes; the Nx target is M0's |
+| S1 | Compiler: SVG partials in the four fronts | yes: broken in Lit and Angular, and the fix works in both |
+| S2 | Surface: 500 blocks, 60 frames a second, sharp, right at each zoom | under way |
 | S3 | Router: under 4 ms a frame | |
 | S4 | Layout: ten charts that a person can read | |
 | S5 | Accessibility: a chart of ten blocks by screen reader alone, and by taps alone | |
-| S6 | Export: SVG, PNG and print in three engines | |
+| S6 | Export: SVG, PNG and print in three engines | yes, with two rules; Safari and Inkscape open |
 | M0 | PRD brought up to date with the spikes; the Polyglot project and its Nx target | |
 | M1 | Document, patches, inverse, `parseFlowChart`, `history` | |
 | M2 | `FlowEditor`: selection, clipboard, align, groups, lanes, sub-charts, rules, marks | |

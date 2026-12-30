@@ -53,9 +53,9 @@ Read in the code at `5cb64ef29`; nothing was run. Items marked (inferred) follow
 
 | # | Finding | Consequence |
 |---|---|---|
-| F1 | **Confirmed: a Lit partial always emits `html`** (`emit-lit.mjs`, the generated function's `return`). `v-if` and `v-for` *inside* an `<svg>` do emit `svg`. An Angular partial becomes a top-level `ng-template`, so it likely has the same fault (inferred). | A partial rooted at `<g>` or `<path>` never draws, without any error. D16, S1 |
+| F1 | **Confirmed: a Lit partial always emits `html`** (`emit-lit.mjs`, the generated function's `return`). `v-if` and `v-for` *inside* an `<svg>` do emit `svg`. An Angular partial becomes a top-level `ng-template` and has the same fault. **Both seen in a browser** ([S1](./spikes/issue-187/S1-svg-partials.md)); React and Vue are right. | A partial rooted at `<g>` or `<path>` never draws, without any error. D16, S1 |
 | F2 | **Every `setState` runs the whole `view()` again**, in all four fronts. The DOM writes are diffed; the bags are not memoised. There is no partial subscription. | 500 blocks can't go through the state on every frame. D5, D6, S2 |
-| F3 | The bags of Angular and Lit compare with the *previous bag*, not with the DOM, and refuse `style` and `href`. The splitter writes styles directly during a drag. | A direct write survives unrelated renders, but nobody undoes it on a cancel. D5 |
+| F3 | The bags of Angular and Lit compare with the *previous bag*, not with the DOM, and refuse `style` and `href`. The splitter writes styles directly during a drag. | Nobody undoes a direct write on a cancel. **And a bound `:style` doesn't survive an unrelated render in Vue and Lit** (seen in S2; this row said it did): they write the whole style again. A bag's attribute wasn't tried. D5 |
 | F4 | Scoped slots in a `v-for`, recursion, and several components in one entry all exist (tile manager, dock, ribbon). | The `block` slot and the companions need nothing new. |
 | F5 | React fronts have no imperative methods. | Undo, fit and "go to a block" need an object the app holds. D1 |
 | F6 | The hierarchy chart's pan and zoom is bound to its own content, never below 100 %, and its gestures are closures in that chart. No other pinch code was found. | New maths, one shared gesture. D8 |
@@ -93,7 +93,8 @@ Read in the code at `5cb64ef29`; nothing was run. Items marked (inferred) follow
   ([post](https://bpmn.io/blog/posts/2024-bpmn-js-17-removing-touch-interaction-support)).
 - **Sharp text:** a permanent `will-change: transform` keeps Chromium from drawing again at the new scale
   ([Chrome](https://developer.chrome.com/blog/re-rastering-composite)).
-- **PNG:** an SVG with `foreignObject` from a `data:` URL doesn't taint the canvas in Chromium. Safari wasn't verified. S6.
+- **PNG** ([S6](./spikes/issue-187/S6-export.md), measured in three engines): an SVG with `foreignObject` can be read back from a canvas when it
+  comes from a `data:` URL. From a `blob:` URL Chromium and WebKit refuse. WebKit draws positioned HTML in it in the wrong place.
 - **Mermaid** has no positions, so a round trip through it loses them ([syntax](https://mermaid.js.org/syntax/flowchart.html)).
 
 Not read: the network simplex paper of Gansner et al. (only its abstract page), and what maxGraph does.
@@ -191,7 +192,8 @@ refuse can look it. `loops: false` refuses a cycle.
   blocks' position, the `d` of the routes concerned, and the marks. At the end it writes the final values **to the same
   properties the template binds**, and then commits the state. The render that follows, whenever a zoneless front does it, sets what
   is already there, so nothing jumps. On Escape or a refusal the state doesn't change, so no render comes: the core puts the
-  old values back itself.
+  old values back itself. **A render for another reason during a gesture** (a mark, an input) can write the old position: the core sees
+  that with a `MutationObserver`, which runs before the next frame is drawn, and paints the gesture again. S2 tests this.
 - **Culling.** Blocks and connections outside the window plus a margin aren't rendered. The set changes only when the
   view leaves the margin. A focused, selected or dragged block always stays.
 - **Without JavaScript** the server renders the whole chart, unculled, in a surface that scrolls. The client hydrates the
@@ -279,7 +281,7 @@ direction on the screen. All texts go through `messages`, with functions for the
 | D12 | Network simplex for the layers and the coordinates, not Brandes-Köpf. | One solver used twice, and a weight can keep the main path straight. S4 can overturn it. |
 | D13 | Zoom from 10 % to 400 %. | S2 measures at 25 % and 400 %. |
 | D14 | Mermaid keeps what the document can hold: blocks, shapes, connections, labels, line styles, subgraphs and direction. `click`, `style` and `classDef` are dropped **and reported**. Positions don't survive; an imported chart is laid out if the app gave a layout. | A silent loss looks like a bug. |
-| D15 | In an exported SVG, shapes, lines and the text of standard blocks are real SVG. Only an app's own block content becomes `foreignObject`. | Drawing programs mostly ignore `foreignObject`. |
+| D15 | In an exported SVG, shapes, lines and the text of standard blocks are real SVG. Only an app's own block content becomes `foreignObject`, loaded from a `data:` URL. | Drawing programs mostly ignore `foreignObject`, and WebKit misplaces positioned content in it (S6). The docs of the `block` slot say so. |
 | D16 | The compiler gives a partial that is used inside `<svg>` the SVG namespace, and refuses one used both inside and outside. | F1: today it fails without an error. |
 
 | D17 | **Everything that computes is written in Polyglot; TypeScript only for what touches the browser** (owner, 2026-12-30, Q1). The table in §4.1 is the border. | The owner's choice, and the same as Mercator's D31: its check and interpreter of a chart can use the very same document. |

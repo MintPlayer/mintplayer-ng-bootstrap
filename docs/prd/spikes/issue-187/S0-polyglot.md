@@ -1,7 +1,7 @@
 # S0 — Can the flowchart's core be written in Polyglot?
 
-2026-12-30, Polyglot 0.12.0 (the released CLI), Windows. **The language: yes.** The build and the bundle are still open; see the
-[plan](../../flowchart-187-plan.md).
+2026-12-30, Polyglot 0.12.0 (the released CLI), Windows. **The language: yes. The build and the bundle: yes.**
+Open: the Nx target itself, and lint, coverage and conformance over generated files (M0 of the [plan](../../flowchart-187-plan.md)).
 
 [`flow.pg`](./flow.pg) holds a document with a type parameter for the app's own data, a union of patches, applying a patch, and an
 editor that asks a function whether an edit is allowed.
@@ -12,7 +12,7 @@ polyglot build flow.pg --target csharp
 tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler flow.ts     # passes
 ```
 
-The C# was emitted and not compiled. Nothing was executed: this is about what can be said, not about speed.
+The C# was emitted and not compiled. This probe wasn't executed: it is about what can be said, not about speed.
 
 ## What came out
 
@@ -32,6 +32,25 @@ The C# was emitted and not compiled. Nothing was executed: this is about what ca
   `List<(i32) => i32>()` works. Reported as [Polyglot #133](https://github.com/MintPlayer/MintPlayer.Polyglot/issues/133). The probe does without it; `let xs: List<…> = []` works too.
 - `void` isn't a type. A function type without a result is `(X) => ()`.
 - `List` is unknown without `import { List } from "std.collections"`.
+
+## One project, two entries
+
+[`s0/`](./s0/) has one `pgconfig.json` that routes `pg/flowchart/` and `pg/flowchart-layout/` each to its entry's `src/generated/`. The layout
+imports the record `Block` from the other entry. [`run.mjs`](./s0/run.mjs) then builds a library with the options of ui-core's Vite config.
+
+| Question | Result |
+|---|---|
+| Is `Block` in the output once? | Yes, in a shared chunk; a block from the layout is `instanceof` the other entry's `Block` |
+| Does an app with only `flowchart` get the layout? | No: 646 bytes, without the layout's marker |
+| 1,000 blocks from JSON to records and back | 0.24 ms at the median, 1.2 ms at worst |
+| Is `data` the same object afterwards? | Yes, and the JSON is equal |
+| How long does Polyglot take? | 0.25 s |
+| Linux (the release's x64 binary, in WSL) | The three generated files are identical to those from Windows, byte for byte. `gh attestation verify` accepts the archive |
+
+**To arrange in M0:**
+- `__polyglot_std_collections.ts` lands in the folder above all routed files: in ui-core, the library's root. It needs a line in `.gitignore`.
+- So does `.polyglot/`, where the CLI keeps its record of outputs.
+- The CLI is a native binary. That WSL also has .NET, so "without .NET" is what Polyglot's README says and not something shown here.
 
 ## Seen in Polyglot's repository
 

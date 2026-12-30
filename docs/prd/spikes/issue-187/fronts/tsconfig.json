@@ -1,0 +1,20 @@
+{
+  "extends": "../../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "../../../../..",
+    "outDir": "./dist/tsc",
+    "jsx": "react-jsx",
+    "target": "es2022",
+    "useDefineForClassFields": false,
+    "strict": true,
+    "types": [],
+    "paths": {
+      "@spike/core/*": ["./core/*/index.ts"],
+      "@mintplayer/ui-core/*": ["../../../../../libs/mintplayer-ui-core/*/index.ts", "../../../../../libs/mintplayer-ui-core/*"],
+      "@mintplayer/ng-bootstrap/*": ["../../../../../libs/mintplayer-ng-bootstrap/*"],
+      "@mintplayer/web-components/*": ["../../../../../libs/mintplayer-web-components/*"]
+    }
+  },
+  "files": ["main-angular.ts"],
+  "include": ["gen/angular/**/*.ts"]
+}
