@@ -310,6 +310,8 @@ export const flowchartOutlineCore = defineCore<FlowPartInputs, FlowOutlineState,
     /** The item whose button had the focus; a rebuilt list gives it back by id. */
     let at: string | null = null;
     let want: string | null = null;
+    /** An item that the next render moves: a node that moves loses the focus. */
+    let moved: string | null = null;
     const itemEl = (id: string) => host.querySelector<HTMLElement>(`[data-flow-item-id="${quoted(id)}"]`);
     const giveFocus = () => {
       const field = host.querySelector<HTMLInputElement>('[data-flow-rename]');
@@ -431,7 +433,7 @@ export const flowchartOutlineCore = defineCore<FlowPartInputs, FlowOutlineState,
         if (e.remove({ blocks: [id], connections: [] })) back();
       } else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && block && !e.readonly) {
         at = id;
-        e.reorder(id, event.key === 'ArrowUp' ? -1 : 1);
+        if (e.reorder(id, event.key === 'ArrowUp' ? -1 : 1)) moved = id;
         back();
       } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) openMenu(li, li);
       else return;
@@ -439,6 +441,9 @@ export const flowchartOutlineCore = defineCore<FlowPartInputs, FlowOutlineState,
     }, { signal });
     const rendered = new MutationObserver(() => {
       menus.settle();
+      const { activeElement, body } = host.ownerDocument;
+      if (moved !== null && (!activeElement || activeElement === body)) want = moved;
+      moved = null;
       giveFocus();
     });
     rendered.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-flow-menu'] });

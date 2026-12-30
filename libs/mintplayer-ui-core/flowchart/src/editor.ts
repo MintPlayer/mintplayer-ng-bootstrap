@@ -534,7 +534,11 @@ export class FlowEditor extends Machine<FlowState> {
   }
   /** May this port be the other end of what is under way? */
   fits(mode: FlowMode, end: FlowEnd): true | string {
-    if (mode.type === 'connect') return this.mayConnect(mode.from, end);
+    if (mode.type === 'connect') {
+      // Drawn backwards, from an entry: the other end is where it comes from.
+      const backwards = this.node(mode.from.block)?.ports.find((p) => p.id === mode.from.port)?.direction === 'in';
+      return backwards ? this.mayConnect(end, mode.from) : this.mayConnect(mode.from, end);
+    }
     if (mode.type !== 'reconnect') return this.#messages.refused.missing;
     const c = doc.findConnection(this.level, mode.connection);
     if (!c) return this.#messages.refused.missing;

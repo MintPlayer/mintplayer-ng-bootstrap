@@ -271,7 +271,7 @@ function toolbar(editor: FlowEditor, s: FlowState, controls: boolean, hydrated: 
           group('do', [
             button('several', 'several', m.selectMore, { pressed: s.mode.type === 'several' }),
             ...(block || connections.length === 1 && !blocks.length ? [button('text', 'text', block ? m.editText : m.label)] : []),
-            ...(block ? [button('connect', 'connect', m.connect), button('next', 'next', m.addNext(''), { popup: true })] : []),
+            ...(block ? [button('connect', 'connect', m.connect), ...(editor.freeExits(node, s).length ? [button('next', 'next', m.addNext(''), { popup: true })] : [])] : []),
             ...(some ? [button('remove', 'remove', m.remove)] : []),
             more,
           ]),

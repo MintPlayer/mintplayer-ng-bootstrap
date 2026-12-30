@@ -1,10 +1,9 @@
-import { applyBag, el, hostCore } from '../../_conformance/host-core';
+import { el, hostCore } from '../../_conformance/host-core';
+import { keep, markup, menuEl } from '../../_conformance/flowchart-dom';
 import { flowchartCore, type FlowchartInputs } from './flowchart.core';
 import { flowchartMinimapCore, flowchartOutlineCore, flowchartPaletteCore } from './flowchart-parts.core';
 import { FlowEditor } from './editor';
-import type { FlowMenuView } from './menu';
 import type { FlowChart } from './types';
-import type { FlowchartView } from './view';
 
 const chart: FlowChart = {
   version: 1,
@@ -16,39 +15,6 @@ const chart: FlowChart = {
 };
 const inputs = (more: Partial<FlowchartInputs> = {}): FlowchartInputs => ({ chart, editor: null, kinds: null, layout: null, viewOnly: false, messages: {}, wheel: 'focus', controls: true, ...more });
 
-/** Writes `next` over what stands in `parent`, keeping each node that is still there: what a front's render does. */
-const keep = (parent: Element, next: readonly Node[]): void => {
-  const keyOf = (n: Node) => (n instanceof Element ? ['data-flow-id', 'data-flow-line', 'data-flow-item-id', 'data-flow-menu'].map((a) => n.getAttribute(a)).find(Boolean) ?? n.classList[0] ?? '' : '') + n.nodeName;
-  const old = [...parent.childNodes];
-  const kept = next.map((n) => {
-    const at = old.findIndex((o) => keyOf(o) === keyOf(n));
-    if (at < 0) return n;
-    const [node] = old.splice(at, 1);
-    if (node instanceof Element && n instanceof Element) {
-      [...n.attributes].filter((a) => node.getAttribute(a.name) !== a.value).forEach((a) => node.setAttribute(a.name, a.value));
-      keep(node, [...n.childNodes]);
-    } else if (node.nodeValue !== n.nodeValue) node.nodeValue = n.nodeValue;
-    return node;
-  });
-  old.forEach((o) => o.remove());
-  kept.forEach((n, i) => parent.childNodes[i] !== n && parent.insertBefore(n, parent.childNodes[i] ?? null));
-};
-
-const menuEl = (menu: FlowMenuView) => el('div', menu.bag, ...menu.items.map((i) => el('button', i.bag, i.text)), ...(menu.size?.fields.map((f) => { const field = el('input', f.input) as HTMLInputElement; field.value = f.value; return field; }) ?? []), menu.size && el('button', menu.size.done));
-const markup = ({ view }: { view: FlowchartView }, host: HTMLElement): void => {
-  applyBag(host, view.root);
-  const svg = (tag: string, bag: Parameters<typeof applyBag>[1]) => applyBag(document.createElementNS('http://www.w3.org/2000/svg', tag), bag);
-  const surface = el('div', view.surface, el('div', view.scene,
-    ...view.blocks.map((b) => { const node = el('div', b.bag, el('div', b.textBag, b.text)); node.append(svg('path', b.outline)); return node; }),
-    ...view.lines.map((l) => { const g = svg('g', l.bag); g.append(svg('path', l.path), svg('path', l.head)); return g; }),
-    ...view.adds.map((a) => el('button', a.bag)),
-    view.editing && Object.assign(el('textarea', view.editing.bag), { value: view.editing.value })));
-  keep(host, [
-    ...(view.toolbar ? [el('div', view.toolbar, ...view.groups.flatMap((g) => g.buttons.map((b) => el('button', b.bag))))] : []),
-    ...(view.levels ? [el('nav', view.levels, ...view.crumbs.map((c) => el('button', c.bag, c.text)))] : []),
-    surface, el('div', view.markText), ...(view.menu ? [menuEl(view.menu)] : []),
-  ]);
-};
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const hosted = (more: Partial<FlowchartInputs> = {}, options = {}) => hostCore(flowchartCore, inputs(more), { markup, models: ['chart'], ...options });
 
@@ -238,6 +204,78 @@ describe('flowchart companions', () => {
     await choose('Connect');
     await choose('Pin 3 high?');
     expect(editor.chart.connections.at(-1)).toMatchObject({ from: { block: 'b', port: 'out' }, to: { block: 'a', port: 'in' } });
+    h.dispose();
+  });
+
+  it('the outline does everything by key and by its menus', async () => {
+    const editor = new FlowEditor({ chart });
+    const h = hostCore(flowchartOutlineCore, { editor }, {
+      markup: ({ view }, host) => keep(host, [
+        ...view.items.map((i) => el('div', i.li, i.go ? el('button', i.go, i.text) : Object.assign(el('input', i.rename), { value: i.text }), i.more && el('button', i.more), ...i.exits.map((x) => el('button', x.bag, x.text)))),
+        view.add && el('button', view.add, view.addText),
+        ...(view.menu ? [menuEl(view.menu)] : []),
+      ].filter((n) => !!n)),
+    });
+    h.attach();
+    const part = (id: string, name = 'go') => h.host.querySelector<HTMLElement>(`[data-flow-item-id="${id}"] [data-flow-${name}]`)!;
+    const key = (id: string, name: string, init: KeyboardEventInit = {}) => part(id).dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init }));
+    const show = async () => { h.render(); await settle(); };
+    const choose = async (label: string) => { await show(); [...h.host.querySelectorAll<HTMLElement>('[data-flow-item]')].find((i) => i.textContent === label)!.click(); await show(); };
+    const m = editor.messages;
+
+    // An exit goes to its target, with the focus.
+    part('a', 'exit').click();
+    await show();
+    expect([editor.snapshot.focus, document.activeElement]).toEqual(['b', part('b')]);
+    // Alt with an arrow changes the order, and the focus stays on the item.
+    key('b', 'ArrowUp', { altKey: true });
+    await show();
+    expect([editor.chart.blocks.map((b) => b.id), document.activeElement]).toEqual([['b', 'a'], part('b')]);
+    // "Edit text" in the menu types in the list.
+    key('b', 'F10', { shiftKey: true });
+    await choose(m.editText);
+    const field = document.activeElement as HTMLInputElement;
+    expect(field.hasAttribute('data-flow-rename')).toBe(true);
+    field.value = 'On';
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    expect(editor.chart.blocks[0].text).toBe('On');
+    await show();
+    // A size, by numbers.
+    part('b', 'more').click();
+    await choose(m.size);
+    const width = h.host.querySelector<HTMLInputElement>('[data-flow-size="width"]')!;
+    width.value = '300';
+    width.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(editor.chart.blocks[0].width).toBe(300);
+    await show();
+    // The clipboard, also when the browser refuses it.
+    let held = '';
+    const clipboard = { writeText: vi.fn(async (t: string) => { held = t; }), readText: vi.fn(async () => held) };
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard }));
+    part('b', 'more').click();
+    await choose(m.copy);
+    expect(held).toContain('On');
+    clipboard.writeText.mockRejectedValueOnce(new Error('no'));
+    part('b', 'more').click();
+    await choose(m.copy);
+    expect(editor.snapshot.notice).toBe(m.copyByKey);
+    part('b', 'more').click();
+    await choose(m.cut);
+    expect(editor.chart.blocks.map((b) => b.id)).toEqual(['a']);
+    vi.unstubAllGlobals();
+    // A group has its own menu, and "Add a block" the kinds.
+    const g = editor.group('Both', ['a'])!;
+    await show();
+    part(g, 'more').click();
+    await choose(m.editText);
+    const label = document.activeElement as HTMLInputElement;
+    label.value = 'One';
+    label.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(editor.chart.groups![0].label).toBe('One');
+    await show();
+    h.host.querySelector<HTMLElement>('[data-flow-outline-add]')!.click();
+    await choose('Process');
+    expect(editor.chart.blocks).toHaveLength(2);
     h.dispose();
   });
 });
