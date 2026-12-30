@@ -28,7 +28,9 @@ The C# was emitted and not compiled. Nothing was executed: this is about what ca
 
 ## What didn't work
 
-- `List<(Chart<D>) => void>()` gives "expected ')'". The probe does without it.
+- `List<(Chart<D>) => void>()` gives "expected ')'". The cause is the generic type among the function's parameters:
+  `List<(i32) => i32>()` works. Reported as [Polyglot #133](https://github.com/MintPlayer/MintPlayer.Polyglot/issues/133). The probe does without it; `let xs: List<…> = []` works too.
+- `void` isn't a type. A function type without a result is `(X) => ()`.
 - `List` is unknown without `import { List } from "std.collections"`.
 
 ## Seen in Polyglot's repository

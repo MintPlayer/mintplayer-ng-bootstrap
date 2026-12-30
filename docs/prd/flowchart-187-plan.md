@@ -184,7 +184,6 @@ that is under the pointer takes the drop.
 
 **M11** One demo page per framework: a chart to edit, one that is "running" (marks), one read-only, Mermaid in and out, and the
 keys. `README.md` and the core's doc comment name the no-JS tier: tier 2, readable and not editable.
-The words of invariant 3 in `CLAUDE.md` (PRD §9), after the owner's yes.
 
 **M12** Once, in parts that run at the same time where they don't share a worker: `compile-components-check`, `codegen`, `cem`,
 the compiler's specs, the unit and conformance specs of the five libraries, the e2e of the flowchart and of the hierarchy chart in

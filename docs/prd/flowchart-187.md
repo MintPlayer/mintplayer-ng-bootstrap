@@ -72,7 +72,7 @@ Read in the code at `5cb64ef29`; nothing was run. Items marked (inferred) follow
 | F12 | A generic document, a union of patches and an editor with a "refuse" function compile. The TypeScript passes `tsc --strict`; C# is emitted too (not compiled). | D17 is possible |
 | F13 | A `record` becomes a TypeScript **class** with `equals()`. A plain object from `JSON.parse` doesn't have its type. | D18 |
 | F14 | `data: D?` with a type parameter becomes `{ tag: 'Some', value }`, and would be saved like that. `data: D` is needed. | D18 |
-| F15 | `List<(Chart<D>) => void>()` doesn't parse; an interface or a field of the function type is the way round. | To report to Polyglot |
+| F15 | `List<(List<i32>) => i32>()` doesn't parse: a function type with a generic parameter, as an explicit type argument. An annotation with `= []` does. | Reported: [Polyglot #133](https://github.com/MintPlayer/MintPlayer.Polyglot/issues/133) |
 | F16 | Two Polyglot projects that share a class each emit their own copy (Polyglot #129). Its P47 plan solves that with library packages, and makes the CLI installable through npm. P47 is planned, not built. | D19, D20 |
 
 ### 3.2 Outside
@@ -327,9 +327,8 @@ outside the window aren't in the page and no front can render them in time for `
 | Q1 | May the layout and the router be written in Polyglot? | **"As much code as possible in Polyglot."** The owner is reworking it to ship an isolated SDK per language. D17 to D21. |
 | Q2 | May the plain wheel scroll the page until the chart has focus? | **Left to the design:** yes, D9. |
 
-**One text to change with this:** invariant 3 of `CLAUDE.md` calls a core "ONE framework-neutral TypeScript core". Its point, one
-core and four fronts, stands. The words need "TypeScript, written by hand or generated from Polyglot". That is an owner's
-invariant, so the change is proposed in M11 and not made in passing.
+**Changed with this:** invariant 3 of `CLAUDE.md` called a core "ONE framework-neutral TypeScript core". Its point, one core and
+four fronts, stands. It now says "in TypeScript, written by hand or generated from Polyglot" (owner, 2026-12-30).
 
 ## 10. Tests
 
