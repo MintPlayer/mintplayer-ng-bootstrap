@@ -2,19 +2,20 @@
 
 PRD: [flowchart-187.md](./flowchart-187.md)
 
-Status: **Draft, 2026-12-30. Nothing has started.** Branch `feat/flowchart-187`, from `master` at `5cb64ef29`. One pull request
+Status: **Draft, 2026-12-30. Only a first probe of S0 has run.** Branch `feat/flowchart-187`, from `master` at `5cb64ef29`. One pull request
 for everything. The spikes come first; the sweep runs once, at the end; push once.
 
 | Milestone | Scope | Done |
 |---|---|---|
-| Q | PRD §9: Q1 (Polyglot) before S3 and S4, Q2 (wheel) before M5 | |
+| Q | PRD §9: Polyglot for all that computes; the wheel left to the design | yes |
+| S0 | Polyglot in this workspace: language, build, bundle | language: yes; the rest open |
 | S1 | Compiler: SVG partials in the four fronts | |
 | S2 | Surface: 500 blocks, 60 frames a second, sharp, right at each zoom | |
 | S3 | Router: under 4 ms a frame | |
 | S4 | Layout: ten charts that a person can read | |
 | S5 | Accessibility: a chart of ten blocks by screen reader alone, and by taps alone | |
 | S6 | Export: SVG, PNG and print in three engines | |
-| M0 | PRD brought up to date with the spikes | |
+| M0 | PRD brought up to date with the spikes; the Polyglot project and its Nx target | |
 | M1 | Document, patches, inverse, `parseFlowChart`, `history` | |
 | M2 | `FlowEditor`: selection, clipboard, align, groups, lanes, sub-charts, rules, marks | |
 | M3 | Shapes, ports and the router | |
@@ -32,7 +33,25 @@ for everything. The spikes come first; the sweep runs once, at the end; push onc
 ## Spikes
 
 Code and results go in `docs/prd/spikes/issue-187/`. Throwaway code: none of it is moved into the libraries. A measuring
-script runs for about a minute at most. S1, S2, S3, S4 and S6 don't depend on each other; S5 uses the page of S2.
+script runs for about a minute at most. S0 comes before S3 and S4, which are written in Polyglot at once. S1, S2 and S6 depend on
+nothing; S5 uses the page of S2.
+
+### S0: Polyglot in this workspace (D17 to D21)
+
+**Question.** Can the core be written in Polyglot, and does its output fit this build?
+
+**Done** (2026-12-30, 0.12.0): the language can say it; [S0-polyglot.md](./spikes/issue-187/S0-polyglot.md).
+
+**Left.**
+1. One `pgconfig.json` for ui-core that routes two entries to their own `src/generated/`, where the second imports a record from
+   the first. After the Vite build: is the class in the output **once**, and does an app with only `flowchart` get none of the layout?
+2. An Nx target with inputs and outputs, before `codegen` and `compile-components`, cached, on Windows and on the Linux runner.
+   Without .NET: the CLI from the GitHub release or from an npm package.
+3. ESLint, coverage and the conformance specs over generated files: leave out, or let pass?
+4. 1,000 blocks from JSON to records and back: time, and is `data` the same object?
+5. Look again at the state of P47 and the new SDK, and replace the script of 2 if it is released.
+
+**Good when** 1 and 2 work and 4 takes under 5 ms. **Otherwise** for 1: all `.pg` output in one internal entry that the others import.
 
 ### S1: SVG partials in the compiler (F1, D16)
 
@@ -71,7 +90,7 @@ set. If zooming blurs: draw again at the end of the zoom.
 
 **Question.** Right-angled routes round 100 blocks in under 4 ms a frame, and all of 500 / 700 on the server in under 500 ms?
 
-**How.** Node and Chromium, no framework. Random charts with a fixed seed, and the charts of S4. Compare the grid of all block
+**How.** In Polyglot, with the inner loop also in hand-written TypeScript to compare. Node and Chromium, no framework. Random charts with a fixed seed, and the charts of S4. Compare the grid of all block
 edges with one limited to the surroundings of the connection. Time a drag of 200 steps: which connections are found to be
 concerned, how long each frame takes at the 95th percentile, and how often a route flips between two equally long ones.
 
@@ -83,7 +102,7 @@ concerned, how long each frame takes at the 95th percentile, and how often a rou
 
 **Question.** Does a person find ten real flowcharts readable?
 
-**How.** Fix the ten charts first, as JSON: a straight line, one decision, a decision that joins again, nested decisions, a loop, a
+**How.** In Polyglot. Fix the ten charts first, as JSON: a straight line, one decision, a decision that joins again, nested decisions, a loop, a
 loop in a loop, a loop with an exit in the middle, two ends, a chart with a group, one with lanes. At least three are Mercator's
 kind (blink, wait for a button, count and repeat). Lay them out downwards and to the right with network simplex coordinates, and
 with Brandes-Köpf **including its erratum**, as SVG side by side. Count crossings, bends and the main path's sideways steps.
@@ -129,18 +148,23 @@ its text, and the docs say so.
 Paths are under `libs/mintplayer-ui-core/` unless said otherwise. Start with
 `nx g ./libs/mintplayer-component-compiler:component flowchart`.
 
-**M1** `flowchart/src/document.ts`, `edit.ts`, `parse.ts`; `history/`. Pure functions. An update keeps the *old* values in its inverse,
+The `.pg` files are in `pg/<entry>/`, with one `pgconfig.json` in ui-core; what is TypeScript is in `<entry>/src/`. A file named
+`.pg` below is Polyglot.
+
+**M0** `pgconfig.json`, the Nx target, `.gitignore`, and the generated twins in the inputs that `coverage.yml` and the release use (#519).
+
+**M1** `document.pg`, `edit.pg`, `check.pg`, `history.pg`; `json.ts` (plain JSON to records and back). Pure functions. An update keeps the *old* values in its inverse,
 and removing a block takes its connections along in the same edit.
 
-**M2** `flowchart/src/editor.ts`. The clipboard here is only "make this selection text, and back"; the events are M7's. Also: everything
+**M2** `editor.pg` (the model) and `editor.ts` (`FlowEditor`, the `Machine` round it). The clipboard here is only "make this selection text, and back"; the events are M7's. Also: everything
 before or after a block, align and distribute, fold and unfold, go in and out of a sub-chart.
 
-**M3** `shapes.ts` (the 17 symbols of ISO 5807, their ports and outlines), `router.ts`, `line.ts` (rounded corners, jumps,
+**M3** `shapes.pg` (the 17 symbols of ISO 5807, their ports and outlines), `router.pg`, `line.pg` (rounded corners, jumps,
 arrowheads, where a label stands). The cache of routes is keyed by the document.
 
-**M4** `flowchart-layout/`. Layers, order and coordinates in a file each, and one network simplex.
+**M4** `flowchart-layout`, all `.pg`. Layers, order and coordinates in a file each, and one network simplex.
 
-**M5** `pan-zoom/`. Then `charts/hierarchy/src/hierarchy.core.ts` uses the gesture. Its `view-window.ts` stays, because its limits are
+**M5** `pan-zoom`: the maths in `.pg`, the gesture in TypeScript. Then `charts/hierarchy/src/hierarchy.core.ts` uses the gesture. Its `view-window.ts` stays, because its limits are
 that chart's own. Its existing pinch and gesture specs must pass unchanged.
 
 **M6** `libs/mintplayer-component-compiler/src/templates/emit-lit.mjs`, `emit-angular.mjs`, `source.mjs`. Then
@@ -150,16 +174,17 @@ partials the markup uses and nothing more. `:style` is bound in the template, si
 **M7** The gestures use `DragGesture`. `context-menu` gets `openAt(point)` and a long press. Every row of §4.8's second and third column
 is in this milestone, not left for later.
 
-**M8** `spatial.ts`: the nearest block in a direction. The outline component. The messages.
+**M8** `spatial.pg`: the nearest block in a direction. `outline.pg`: what is said about each block. The outline component. The messages.
 
 **M9** The palette and the minimap. A drag from the palette ends on another component, so the editor holds the drag: the surface
 that is under the pointer takes the drop.
 
-**M10** `flowchart-mermaid/`: a hand-written parser, also for `@{ shape: … }`; a report of what was dropped.
-`flowchart-export/`: as S6 decides.
+**M10** `flowchart-mermaid`, all `.pg`: a hand-written parser, also for `@{ shape: … }`; a report of what was dropped.
+`flowchart-export`: the SVG text in `.pg`, the rest in TypeScript, as S6 decides.
 
 **M11** One demo page per framework: a chart to edit, one that is "running" (marks), one read-only, Mermaid in and out, and the
 keys. `README.md` and the core's doc comment name the no-JS tier: tier 2, readable and not editable.
+The words of invariant 3 in `CLAUDE.md` (PRD §9), after the owner's yes.
 
 **M12** Once, in parts that run at the same time where they don't share a worker: `compile-components-check`, `codegen`, `cem`,
 the compiler's specs, the unit and conformance specs of the five libraries, the e2e of the flowchart and of the hierarchy chart in
@@ -167,6 +192,12 @@ the three demos. Bundle check: build a demo page without layout, Mermaid and exp
 
 ## Traps
 
+- **A Polyglot record is a class.** Never let one out through `chart` or `chartEdit`, and never take a plain object as one:
+  it has no `equals()`, and `with` drops fields the record doesn't know.
+- **`==` on two charts compares their lists by reference,** as in .NET. That is right for "has it changed", wrong for "is it equal".
+- **`D?` on a type parameter is saved as `{ tag, value }`.**
+- **`let` in `.pg` can't be changed; `var` can.** `List` needs its import from `std.collections`.
+- **Never edit or commit `src/generated/`.**
 - **A partial inside `<svg>` draws nothing and says nothing** in Lit until M6.
 - **Escape doesn't render.** The state is unchanged, so no front restores what the gesture wrote. The core must.
 - **Never end a gesture by *removing* its styles and waiting for the render.** A zoneless Angular render comes later, and the block

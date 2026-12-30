@@ -1,0 +1,59 @@
+import { List } from "std.collections"
+
+record Block<D>(id: string, kind: string, x: i32, y: i32, width: i32, height: i32, text: string, data: D?)
+
+record Chart<D>(version: i32, blocks: List<Block<D>>)
+
+union Patch<D> {
+  Add(block: Block<D>, index: i32)
+  Remove(id: string)
+  Move(id: string, x: i32, y: i32)
+}
+
+class FlowEditor<D> {
+  var chart: Chart<D>
+  private let canChange: (Patch<D>, Chart<D>) => string?
+
+  constructor(chart: Chart<D>, canChange: (Patch<D>, Chart<D>) => string?) {
+    this.chart = chart
+    this.canChange = canChange
+  }
+
+  fn move(id: string, x: i32, y: i32): string? {
+    let patch: Patch<D> = Move(id, x, y)
+    let refused = this.canChange(patch, this.chart)
+    if refused != null { return refused }
+    this.chart = applyPatch(this.chart, patch)
+    return null
+  }
+}
+
+fn applyPatch<D>(chart: Chart<D>, patch: Patch<D>): Chart<D> => match patch {
+  Add(block, index) => chart with { blocks = inserted(chart.blocks, block, index) },
+  Remove(id) => chart with { blocks = without(chart.blocks, id) },
+  Move(id, x, y) => chart with { blocks = moved(chart.blocks, id, x, y) },
+}
+
+fn inserted<D>(blocks: List<Block<D>>, block: Block<D>, index: i32): List<Block<D>> {
+  let next = List<Block<D>>()
+  for i in 0..blocks.count {
+    if i == index { next.add(block) }
+    next.add(blocks[i])
+  }
+  if index >= blocks.count { next.add(block) }
+  return next
+}
+
+fn without<D>(blocks: List<Block<D>>, id: string): List<Block<D>> {
+  let next = List<Block<D>>()
+  for b in blocks { if b.id != id { next.add(b) } }
+  return next
+}
+
+fn moved<D>(blocks: List<Block<D>>, id: string, x: i32, y: i32): List<Block<D>> {
+  let next = List<Block<D>>()
+  for b in blocks {
+    if b.id == id { next.add(b with { x = x, y = y }) } else { next.add(b) }
+  }
+  return next
+}

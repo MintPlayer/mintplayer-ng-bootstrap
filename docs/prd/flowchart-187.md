@@ -1,8 +1,9 @@
 # PRD — Flowchart editor (#187)
 
 Issue: [#187](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/187) · Plan:
-[flowchart-187-plan.md](./flowchart-187-plan.md) · Status: **Draft, 2026-12-30.** No spike has run and no code is written.
-Two questions are open (§9).
+[flowchart-187-plan.md](./flowchart-187-plan.md) · Status: **Draft, 2026-12-30.** Q1 and Q2 are answered (§9): as much
+as possible is written in Polyglot. A first probe of that ran ([S0](./spikes/issue-187/S0-polyglot.md)); the other spikes
+haven't, and no code is written.
 
 The issue is the list of requirements and is not repeated here. This document says how they are met, what was found in
 the code and in the literature, and what is still a guess.
@@ -64,6 +65,16 @@ Read in the code at `5cb64ef29`; nothing was run. Items marked (inferred) follow
 | F10 | `mintplayer-dijkstra` takes a ready-made graph with string keys, has no early exit, and sorts its queue again on each push. | Not used. The router is its own. |
 | F11 | `sortable` has the best precedents: `messages` with functions in it, and `canDrop` / `confirmDrop` to refuse. No component has a cancelable "before" event. | D3, D4 |
 
+**Polyglot** (0.12.0, the released version; run, [S0](./spikes/issue-187/S0-polyglot.md)):
+
+| # | Finding | Consequence |
+|---|---|---|
+| F12 | A generic document, a union of patches and an editor with a "refuse" function compile. The TypeScript passes `tsc --strict`; C# is emitted too (not compiled). | D17 is possible |
+| F13 | A `record` becomes a TypeScript **class** with `equals()`. A plain object from `JSON.parse` doesn't have its type. | D18 |
+| F14 | `data: D?` with a type parameter becomes `{ tag: 'Some', value }`, and would be saved like that. `data: D` is needed. | D18 |
+| F15 | `List<(Chart<D>) => void>()` doesn't parse; an interface or a field of the function type is the way round. | To report to Polyglot |
+| F16 | Two Polyglot projects that share a class each emit their own copy (Polyglot #129). Its P47 plan solves that with library packages, and makes the CLI installable through npm. P47 is planned, not built. | D19, D20 |
+
 ### 3.2 Outside
 
 - **Orthogonal routing.** The visibility-graph method of Wybrow, Marriott and Stuckey (libavoid) took 306 ms for 143
@@ -100,12 +111,28 @@ Not read: the network simplex paper of Gansner et al. (only its abstract page), 
 | `pan-zoom` | ui-core | Unbounded viewport maths, and the gesture: wheel, pinch, drag |
 | `history` | ui-core | Undo and redo over anything that has an inverse |
 
-The three plain-TypeScript entries are the same for each framework and are imported from ui-core. `flowchart` never imports
+The three entries without a component are the same for each framework and are imported from ui-core. `flowchart` never imports
 them: the app hands the layout to the editor.
+
+**What is written in what** (D17):
+
+| Polyglot (`.pg`) | TypeScript |
+|---|---|
+| The document, patches, inverse, and the check of a document | Reading JSON into the document and back |
+| The history | `FlowEditor`: a thin `Machine` round the Polyglot model |
+| The editor's model: selection, edits, groups, lanes, sub-charts, align, snap, what a copy holds, rules | Clipboard *events*, pointer and keyboard events |
+| Shapes, ports, the router, line paths with their jumps and arrowheads | The hot path: writing to the DOM |
+| The layout | The `view()` with its attribute bags, the manifest, the template |
+| Mermaid, both ways | |
+| The nearest block in a direction; the pan and zoom maths | Focus, announcements, menus, the pan and zoom *gesture* |
+| What the outline says about each block | The outline's component |
+| The SVG text of shapes, lines and standard blocks | An app's own content in an export, fonts, PNG, print |
+
+The rule: **if it needs no browser, it is Polyglot.**
 
 ### 4.2 The editor object
 
-`FlowEditor` is a `Machine` (`ui-core/store`) that owns the document, the selection, the view, the marks and the history.
+`FlowEditor` is a `Machine` (`ui-core/store`) round a Polyglot model. Together they own the document, the selection, the view, the marks and the history.
 It has no DOM, so nearly every rule can be tested without a browser. A component subscribes in `attach` and lets go on
 `api.signal`. The view function reads the editor's snapshot, so the server renders from the same object. An app makes one per
 request on the server, never one for the module.
@@ -125,6 +152,10 @@ interface FlowChart {
 }
 ```
 
+- This is the JSON that an app sees and saves. Inside, the same document is Polyglot records (F13). `FlowEditor` converts on
+  the way in and out, once per document and not per frame, and hands back the *same* object when nothing changed, or a
+  controlled app would loop.
+- An app's `data` passes through untouched and is never looked into.
 - Units are CSS px at 100 %, whole numbers.
 - **Routes are not in it.** They are worked out from the blocks and the user's waypoints, and cached per document.
 - A sub-chart is a `chart` in a block. The surface shows one level at a time, with a path back up; which level is view state.
@@ -242,7 +273,7 @@ direction on the screen. All texts go through `messages`, with functions for the
 | D6 | `editor.mark()` touches only the elements concerned. The state is brought up to date without a render of its own; the next render draws the same marks. | 60 a second on 500 blocks. |
 | D7 | HTML for blocks, one SVG for lines. No canvas. | The app's own content, text, focus and the server all need real elements. |
 | D8 | A new `pan-zoom`, and the hierarchy chart moves to it for the gesture and keeps its own limits. | Two pinch implementations would drift apart. |
-| D9 | Ctrl or Cmd with the wheel zooms (a trackpad's pinch arrives like that). The plain wheel pans once the chart has focus; until then the page scrolls. | A chart in a long page must not trap the reader. Open: Q2 |
+| D9 | Ctrl or Cmd with the wheel zooms (a trackpad's pinch arrives like that). The plain wheel pans once the chart has focus; until then the page scrolls. | A chart in a long page must not trap the reader. `wheel: 'always'` is there for a page that is only an editor. Left to the design by the owner (Q2). |
 | D10 | No `<marker>`; arrowheads are paths. | §4.5 |
 | D11 | Routes aren't saved. | They would go stale and make each move a large edit. |
 | D12 | Network simplex for the layers and the coordinates, not Brandes-Köpf. | One solver used twice, and a weight can keep the main path straight. S4 can overturn it. |
@@ -250,6 +281,12 @@ direction on the screen. All texts go through `messages`, with functions for the
 | D14 | Mermaid keeps what the document can hold: blocks, shapes, connections, labels, line styles, subgraphs and direction. `click`, `style` and `classDef` are dropped **and reported**. Positions don't survive; an imported chart is laid out if the app gave a layout. | A silent loss looks like a bug. |
 | D15 | In an exported SVG, shapes, lines and the text of standard blocks are real SVG. Only an app's own block content becomes `foreignObject`. | Drawing programs mostly ignore `foreignObject`. |
 | D16 | The compiler gives a partial that is used inside `<svg>` the SVG namespace, and refuses one used both inside and outside. | F1: today it fails without an error. |
+
+| D17 | **Everything that computes is written in Polyglot; TypeScript only for what touches the browser** (owner, 2026-12-30, Q1). The table in §4.1 is the border. | The owner's choice, and the same as Mercator's D31: its check and interpreter of a chart can use the very same document. |
+| D18 | The public document is plain JSON; Polyglot records stay inside. Records have `data: D`, never `D?`. | F13, F14. The issue asks for plain data, and a class would break `structuredClone`, state libraries and literals. |
+| D19 | **One Polyglot project for all of ui-core**, whose output is routed to each entry's `src/generated/`. It is not committed, like all generated code here. | F16: with a project per entry, the layout would get its own `Block` class. |
+| D20 | The project targets TypeScript only, and is packed as a Polyglot library (`.pg` sources in the npm package) as soon as P47 is released. No NuGet package from this repository. | Mercator then imports the document in its own `.pg`. By P47's D14 an app may generate C# for a library that has none. |
+| D21 | The compiler comes from Polyglot's own SDK for npm, pinned to a version. Until that is released, a script takes the pinned 0.12.0 CLI. The build here must not need .NET. | The owner is reworking Polyglot into an SDK per language. The script is one file, to be deleted. |
 
 ## 6. Limits
 
@@ -260,6 +297,7 @@ direction on the screen. All texts go through `messages`, with functions for the
 | Marks | 60 a second, no `view()` run | S2 |
 | Layout of 500 blocks | under 1 s; under 100 ms for 50 | S4 |
 | Server rendering of 500 blocks and 700 connections | under 500 ms | S3 |
+| Generated TypeScript against hand-written, router and layout | at most 1.5 times slower | S3, S4 |
 | An app that doesn't use the layout, Mermaid or the export | no byte of them in its bundle | M12 |
 
 ## 7. Not in this pull request
@@ -277,20 +315,29 @@ outside the window aren't in the page and no front can render them in time for `
 | The chart readable to the owner isn't readable to others. | S4 has ten real charts, fixed before the code. |
 | No role works in all screen readers. | The outline doesn't depend on it. |
 | One finger pans the chart, so a chart as large as the phone can't be scrolled past. | The demo and docs say to leave a margin. A read-only chart that fits the window lets the page scroll. |
+| **Polyglot is being reworked at the same time**, and #187 would wait for its release. | The spikes and M1 to M4 run on 0.12.0. Only D20 needs P47, and it can follow without changing the API. |
+| Generated code is too slow in the router's inner loop (a checked index, i32 masks). | S3 measures the generated code. Way out: that loop on an `extern` typed array, as Mercator's solver does. |
+| Something is missing in Polyglot halfway. | It becomes an issue there, and a way round here. TypeScript is the last resort, noted per file. |
 | A paste or a file from a stranger. | `parseFlowChart`; text is never HTML; no URLs in the document. |
 
-## 9. Questions for the owner
+## 9. Questions, answered 2026-12-30 (owner)
 
-| # | Question | Recommendation |
+| # | Question | Answer |
 |---|---|---|
-| Q1 | **May the layout and the router be written in Polyglot?** For: Mercator's D31 writes everything that computes in it, its release has Linux binaries for our CI, and a .NET server could lay out a chart. Against: nothing asks for a layout on .NET today, it adds a generator step to a repository whose rule is one *TypeScript* core, and floats aren't promised to be equal between languages (whole numbers would be). | **TypeScript now.** Both are pure functions on plain numbers, in files of their own, so moving them later changes nothing for an app. If you already want the .NET side, say so before S3: then the spikes are written in Polyglot at once. |
-| Q2 | D9: may the plain wheel scroll the page until the chart has focus? | **Yes.** Other editors take the wheel at once, which suits a page that is only an editor; `wheel: 'always'` can give them that. |
+| Q1 | May the layout and the router be written in Polyglot? | **"As much code as possible in Polyglot."** The owner is reworking it to ship an isolated SDK per language. D17 to D21. |
+| Q2 | May the plain wheel scroll the page until the chart has focus? | **Left to the design:** yes, D9. |
+
+**One text to change with this:** invariant 3 of `CLAUDE.md` calls a core "ONE framework-neutral TypeScript core". Its point, one
+core and four fronts, stands. The words need "TypeScript, written by hand or generated from Polyglot". That is an owner's
+invariant, so the change is proposed in M11 and not made in passing.
 
 ## 10. Tests
 
+- **Where:** the specs are Vitest, on the *generated* TypeScript, since that is what ships.
 - **Unit, without DOM:** each patch and its inverse (random edits, undone, give the same document); `parseFlowChart` on broken
   input; the router on fixed cases, and the same input twice; layout on the ten charts of S4; Mermaid there and back;
-  the pan-zoom maths at 10 %, 100 % and 400 %; the history, also with refusals.
+  the pan-zoom maths at 10 %, 100 % and 400 %; JSON to records and back,
+  with an app's `data` untouched; the history, also with refusals.
 - **Core:** the gestures; Escape puts the DOM back; a refusal does too; `reattach.spec.ts` with a drag under way.
 - **`flowchart.aria.spec.ts`:** names, roles and states after edits too, and the outline.
 - **Compiler:** an SVG partial in the four fronts, and the refusal of a mixed one.
