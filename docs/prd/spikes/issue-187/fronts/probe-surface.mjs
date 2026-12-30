@@ -30,7 +30,14 @@ const run = (page, body) => page.evaluate(async ([source, frames]) => {
   return { p95: gaps[Math.floor(gaps.length * 0.95)], worst: gaps.at(-1), within: gaps.filter((g) => g < 17.5).length / gaps.length };
 }, [body, FRAMES]);
 
+// Control: an empty page, so a busy computer shows.
+const idle = await browser.newPage();
+const control = async (when) => { const r = await run(idle, ''); console.log('idle page ' + when + ': in time ' + (r.within * 100).toFixed(0) + '%  p95 ' + r.p95.toFixed(1)); };
+await control('before');
+
 for (const front of fronts) {
+  await idle.bringToFront();
+  await control('before ' + front);
   const open = async (query) => {
     const page = await browser.newPage({ viewport: { width: 1420, height: 880 } });
     page.on('pageerror', (e) => console.log(`${front} ERROR ${e.message.slice(0, 200)}`));
@@ -136,5 +143,7 @@ for (const front of fronts) {
   }
   await page.close();
 }
+await idle.bringToFront();
+await control('after');
 await browser.close();
 close();

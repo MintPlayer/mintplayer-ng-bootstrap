@@ -156,7 +156,7 @@ export const flowSurfaceCore = defineCore<FlowSurfaceInputs, FlowSurfaceState, {
     /** A layer of its own while the view moves, and none at rest: a layer that stays is not drawn again at a new zoom. */
     let still = 0;
     const moving = () => {
-      if (plain) return;
+      if (plain || new URLSearchParams(location.search).has('nolayer')) return;
       sceneEl.style.willChange = 'transform';
       clearTimeout(still);
       still = window.setTimeout(() => sceneEl.style.removeProperty('will-change'), 150);

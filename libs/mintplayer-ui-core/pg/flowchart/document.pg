@@ -1,0 +1,154 @@
+import { List, Set } from "std.collections"
+import "std.sequences"
+
+// The document (PRD #187 §4.3), as records. Its JSON is what an app sees; `json.ts` converts. Whole px at 100 %.
+
+record Point(x: i32, y: i32)
+
+// x and y are the top left corner.
+record Rect(x: i32, y: i32, width: i32, height: i32) {
+  let right: i32 => this.x + this.width
+  let bottom: i32 => this.y + this.height
+  let centerX: i32 => this.x + this.width / 2
+  let centerY: i32 => this.y + this.height / 2
+}
+
+// side: "top", "right", "bottom" or "left". direction: "in", "out" or "both". limit: 0 is none.
+// at: where on the side, in percent; -1 spreads the ports of a side evenly.
+record Port(id: string, side: string, direction: string = "both", label: string = "", limit: i32 = 0, at: i32 = -1)
+
+record Block<D>(
+  id: string,
+  kind: string,
+  x: i32,
+  y: i32,
+  width: i32,
+  height: i32,
+  text: string,
+  data: D,
+  tone: string? = null,
+  // The kind's ports, unless the block has its own.
+  ports: List<Port>? = null,
+  group: string? = null,
+  lane: string? = null,
+  chart: Chart<D>? = null
+) {
+  let rect: Rect => Rect(this.x, this.y, this.width, this.height)
+}
+
+record End(block: string, port: string)
+
+// line: "orthogonal", "straight" or "curved". stroke: "solid", "dashed" or "thick". arrow: "end", "start", "both" or "none".
+record Connection(
+  id: string,
+  source: End,
+  target: End,
+  label: string,
+  line: string,
+  stroke: string,
+  arrow: string,
+  waypoints: List<Point>
+)
+
+record Group(id: string, label: string, folded: bool = false, parent: string? = null)
+
+record Lane(id: string, label: string, size: i32)
+
+// direction: "vertical" for columns, "horizontal" for rows.
+record Lanes(direction: string, items: List<Lane>)
+
+record Chart<D>(
+  blocks: List<Block<D>>,
+  connections: List<Connection>,
+  groups: List<Group>,
+  lanes: Lanes?
+)
+
+fn findBlock<D>(chart: Chart<D>, id: string): Block<D>? {
+  for b in chart.blocks { if b.id == id { return b } }
+  return null
+}
+
+fn findConnection<D>(chart: Chart<D>, id: string): Connection? {
+  for c in chart.connections { if c.id == id { return c } }
+  return null
+}
+
+fn findGroup<D>(chart: Chart<D>, id: string): Group? {
+  for g in chart.groups { if g.id == id { return g } }
+  return null
+}
+
+fn findPort(ports: List<Port>, id: string): Port? {
+  for p in ports { if p.id == id { return p } }
+  return null
+}
+
+// The first free `<prefix><number>`: the same chart always gives the same id.
+fn freeId(taken: Set<string>, prefix: string): string {
+  var n = taken.count + 1
+  while taken.has("${prefix}${n}") { n += 1 }
+  let id = "${prefix}${n}"
+  taken.add(id)
+  return id
+}
+
+fn blockIds<D>(chart: Chart<D>): Set<string> {
+  let ids = Set<string>()
+  for b in chart.blocks { ids.add(b.id) }
+  return ids
+}
+
+fn connectionIds<D>(chart: Chart<D>): Set<string> {
+  let ids = Set<string>()
+  for c in chart.connections { ids.add(c.id) }
+  return ids
+}
+
+fn groupIds<D>(chart: Chart<D>): Set<string> {
+  let ids = Set<string>()
+  for g in chart.groups { ids.add(g.id) }
+  return ids
+}
+
+// Is `id` this group, or inside it at any depth? Stops at a circle, which `check` reports.
+fn inGroup<D>(chart: Chart<D>, id: string?, group: string): bool {
+  var at = id
+  var steps = 0
+  while at != null && steps <= chart.groups.count {
+    if at == group { return true }
+    at = findGroup(chart, at)?.parent
+    steps += 1
+  }
+  return false
+}
+
+// The outermost folded group that hides this one (or is it), or null.
+fn foldedGroup<D>(chart: Chart<D>, id: string?): string? {
+  var at = id
+  var hidden: string? = null
+  var steps = 0
+  while at != null && steps <= chart.groups.count {
+    let group = findGroup(chart, at)
+    if group == null { return hidden }
+    if group.folded { hidden = group.id }
+    at = group.parent
+    steps += 1
+  }
+  return hidden
+}
+
+fn joined(a: Rect, b: Rect): Rect {
+  let x = smaller(a.x, b.x)
+  let y = smaller(a.y, b.y)
+  return Rect(x, y, larger(a.right, b.right) - x, larger(a.bottom, b.bottom) - y)
+}
+
+fn grown(r: Rect, by: i32): Rect => Rect(r.x - by, r.y - by, r.width + 2 * by, r.height + 2 * by)
+
+fn overlaps(a: Rect, b: Rect): bool => a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom
+
+fn smaller(a: i32, b: i32): i32 => if a < b { a } else { b }
+fn larger(a: i32, b: i32): i32 => if a > b { a } else { b }
+fn absolute(a: i32): i32 => if a < 0 { -a } else { a }
+fn between(low: i32, value: i32, high: i32): i32 => larger(low, smaller(value, high))

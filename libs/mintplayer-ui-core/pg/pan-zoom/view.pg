@@ -1,0 +1,60 @@
+import { Math } from "std.math"
+
+// Where a surface without edges is looked at: a point p of the content is drawn at p * zoom + (x, y), in screen px.
+// The conversion between the two is here and nowhere else.
+record View(x: f64, y: f64, zoom: f64)
+
+record Spot(x: f64, y: f64)
+
+record Area(x: f64, y: f64, width: f64, height: f64)
+
+fn clampZoom(zoom: f64, least: f64, most: f64): f64 => if zoom < least { least } else { if zoom > most { most } else { zoom } }
+
+fn toContent(view: View, x: f64, y: f64): Spot => Spot((x - view.x) / view.zoom, (y - view.y) / view.zoom)
+
+fn toScreen(view: View, x: f64, y: f64): Spot => Spot(x * view.zoom + view.x, y * view.zoom + view.y)
+
+fn panned(view: View, dx: f64, dy: f64): View => View(view.x + dx, view.y + dy, view.zoom)
+
+// What is under (x, y) stays there.
+fn zoomedAt(view: View, zoom: f64, x: f64, y: f64, least: f64, most: f64): View {
+  let next = clampZoom(zoom, least, most)
+  let factor = next / view.zoom
+  return View(x - (x - view.x) * factor, y - (y - view.y) * factor, next)
+}
+
+// The part of the content that a window shows, with a margin in screen px.
+fn windowOf(view: View, width: f64, height: f64, margin: f64): Area =>
+  Area((-view.x - margin) / view.zoom, (-view.y - margin) / view.zoom, (width + 2.0 * margin) / view.zoom, (height + 2.0 * margin) / view.zoom)
+
+fn covers(outer: Area, inner: Area): bool =>
+  inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height
+
+// All of `area` in the middle of the window, never larger than `most`.
+fn fitted(area: Area, width: f64, height: f64, padding: f64, least: f64, most: f64): View {
+  let w = if area.width < 1.0 { 1.0 } else { area.width }
+  let h = if area.height < 1.0 { 1.0 } else { area.height }
+  let across = (width - 2.0 * padding) / w
+  let down = (height - 2.0 * padding) / h
+  let zoom = clampZoom(if across < down { across } else { down }, least, most)
+  return centred(area, width, height, zoom)
+}
+
+fn centred(area: Area, width: f64, height: f64, zoom: f64): View =>
+  View((width - area.width * zoom) / 2.0 - area.x * zoom, (height - area.height * zoom) / 2.0 - area.y * zoom, zoom)
+
+// The smallest pan that brings `area` into the window; the same view when it is in it already.
+fn revealed(view: View, area: Area, width: f64, height: f64, padding: f64): View {
+  let from = toScreen(view, area.x, area.y)
+  let to = toScreen(view, area.x + area.width, area.y + area.height)
+  let dx = push(from.x, to.x, width, padding)
+  let dy = push(from.y, to.y, height, padding)
+  return if dx == 0.0 && dy == 0.0 { view } else { panned(view, dx, dy) }
+}
+
+fn push(from: f64, to: f64, size: f64, padding: f64): f64 {
+  // Too large for the window: its start.
+  if from < padding || to - from > size - 2.0 * padding { return padding - from }
+  if to > size - padding { return size - padding - to }
+  return 0.0
+}

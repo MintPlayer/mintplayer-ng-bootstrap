@@ -1,0 +1,174 @@
+import { List } from "std.collections"
+import "std.sequences"
+import "./document"
+
+// One change of one item: what it was, what it becomes, and where it stood and will stand in the document's order.
+// Without `before` it is an addition, without `after` a removal. The inverse swaps the two, so it can't drift from
+// what the edit does.
+union Patch<D> {
+  BlockPatch(before: Block<D>?, after: Block<D>?, at: i32, to: i32)
+  ConnectionPatch(before: Connection?, after: Connection?, at: i32, to: i32)
+  GroupPatch(before: Group?, after: Group?, at: i32, to: i32)
+  LanesPatch(before: Lanes?, after: Lanes?)
+}
+
+// `path`: the blocks whose sub-charts lead to the chart that changes; empty for the document itself.
+record Edit<D>(name: string, path: List<string>, patches: List<Patch<D>>)
+
+fn invertPatch<D>(patch: Patch<D>): Patch<D> => match patch {
+  BlockPatch(before, after, at, to) => BlockPatch(after, before, to, at),
+  ConnectionPatch(before, after, at, to) => ConnectionPatch(after, before, to, at),
+  GroupPatch(before, after, at, to) => GroupPatch(after, before, to, at),
+  LanesPatch(before, after) => LanesPatch(after, before),
+}
+
+fn invert<D>(edit: Edit<D>): Edit<D> {
+  let patches = List<Patch<D>>()
+  var i = edit.patches.count - 1
+  while i >= 0 {
+    patches.add(invertPatch(edit.patches[i]))
+    i -= 1
+  }
+  return edit with { patches = patches }
+}
+
+// The list with the item at `at` taken out (-1: nothing) and `item` put in at `to` (-1: nothing).
+fn blocksPatched<D>(items: List<Block<D>>, item: Block<D>?, at: i32, to: i32): List<Block<D>> {
+  let next = items.toList()
+  if at >= 0 { next.removeAt(at) }
+  if item != null && to >= 0 { next.insert(to, item) }
+  return next
+}
+
+fn connectionsPatched(items: List<Connection>, item: Connection?, at: i32, to: i32): List<Connection> {
+  let next = items.toList()
+  if at >= 0 { next.removeAt(at) }
+  if item != null && to >= 0 { next.insert(to, item) }
+  return next
+}
+
+fn groupsPatched(items: List<Group>, item: Group?, at: i32, to: i32): List<Group> {
+  let next = items.toList()
+  if at >= 0 { next.removeAt(at) }
+  if item != null && to >= 0 { next.insert(to, item) }
+  return next
+}
+
+fn patched<D>(chart: Chart<D>, patches: List<Patch<D>>): Chart<D> {
+  var next = chart
+  for patch in patches {
+    next = match patch {
+      BlockPatch(_, after, at, to) => next with { blocks = blocksPatched(next.blocks, after, at, to) },
+      ConnectionPatch(_, after, at, to) => next with { connections = connectionsPatched(next.connections, after, at, to) },
+      GroupPatch(_, after, at, to) => next with { groups = groupsPatched(next.groups, after, at, to) },
+      LanesPatch(_, after) => next with { lanes = after },
+    }
+  }
+  return next
+}
+
+// The chart at a level, or null when a block on the way has none.
+fn chartAt<D>(chart: Chart<D>, path: List<string>): Chart<D>? {
+  var at = chart
+  for id in path {
+    let inner = findBlock(at, id)?.chart
+    if inner == null { return null }
+    at = inner
+  }
+  return at
+}
+
+fn withChartAt<D>(chart: Chart<D>, path: List<string>, depth: i32, inner: Chart<D>): Chart<D> {
+  if depth >= path.count { return inner }
+  let blocks = List<Block<D>>()
+  for b in chart.blocks {
+    let deeper = b.chart
+    if b.id == path[depth] && deeper != null {
+      blocks.add(b with { chart = withChartAt(deeper, path, depth + 1, inner) })
+    } else {
+      blocks.add(b)
+    }
+  }
+  return chart with { blocks = blocks }
+}
+
+// The same chart (not a copy) when the level is gone or nothing is in the edit.
+fn apply<D>(chart: Chart<D>, edit: Edit<D>): Chart<D> {
+  let level = chartAt(chart, edit.path)
+  if level == null || edit.patches.count == 0 { return chart }
+  return withChartAt(chart, edit.path, 0, patched(level, edit.patches))
+}
+
+// Collects the patches of one edit while it applies each, so that every patch sees the ones before it.
+class Draft<D> {
+  var chart: Chart<D>
+  let patches: List<Patch<D>>
+
+  constructor(chart: Chart<D>) {
+    this.chart = chart
+    this.patches = List<Patch<D>>()
+  }
+
+  fn put(patch: Patch<D>) {
+    this.patches.add(patch)
+    let one = List<Patch<D>>()
+    one.add(patch)
+    this.chart = patched(this.chart, one)
+  }
+
+  fn addBlock(block: Block<D>, at: i32 = -1) {
+    this.put(BlockPatch(null, block, -1, if at < 0 { this.chart.blocks.count } else { at }))
+  }
+
+  // Nothing when the block is gone or stays the same.
+  fn setBlock(block: Block<D>, to: i32 = -1) {
+    let at = this.chart.blocks.indexWhere((b) => b.id == block.id)
+    if at < 0 { return }
+    let before = this.chart.blocks[at]
+    let place = if to < 0 { at } else { to }
+    if before == block && place == at { return }
+    this.put(BlockPatch(before, block, at, place))
+  }
+
+  fn removeBlock(id: string) {
+    let at = this.chart.blocks.indexWhere((b) => b.id == id)
+    if at >= 0 { this.put(BlockPatch(this.chart.blocks[at], null, at, -1)) }
+  }
+
+  fn addConnection(connection: Connection, at: i32 = -1) {
+    this.put(ConnectionPatch(null, connection, -1, if at < 0 { this.chart.connections.count } else { at }))
+  }
+
+  fn setConnection(connection: Connection, to: i32 = -1) {
+    let at = this.chart.connections.indexWhere((c) => c.id == connection.id)
+    if at < 0 { return }
+    let before = this.chart.connections[at]
+    let place = if to < 0 { at } else { to }
+    if before == connection && place == at { return }
+    this.put(ConnectionPatch(before, connection, at, place))
+  }
+
+  fn removeConnection(id: string) {
+    let at = this.chart.connections.indexWhere((c) => c.id == id)
+    if at >= 0 { this.put(ConnectionPatch(this.chart.connections[at], null, at, -1)) }
+  }
+
+  fn addGroup(group: Group) {
+    this.put(GroupPatch(null, group, -1, this.chart.groups.count))
+  }
+
+  fn setGroup(group: Group) {
+    let at = this.chart.groups.indexWhere((g) => g.id == group.id)
+    if at < 0 || this.chart.groups[at] == group { return }
+    this.put(GroupPatch(this.chart.groups[at], group, at, at))
+  }
+
+  fn removeGroup(id: string) {
+    let at = this.chart.groups.indexWhere((g) => g.id == id)
+    if at >= 0 { this.put(GroupPatch(this.chart.groups[at], null, at, -1)) }
+  }
+
+  fn setLanes(lanes: Lanes?) { this.put(LanesPatch(this.chart.lanes, lanes)) }
+
+  fn edit(name: string, path: List<string>): Edit<D> => Edit(name, path, this.patches)
+}

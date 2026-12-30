@@ -1,0 +1,164 @@
+import { List } from "std.collections"
+import { Math } from "std.math"
+import "./document"
+
+// The symbols of ISO 5807. A shape is one SVG path in its own box, and answers where a point on a side of the box lies on
+// the outline: a port sits on the line and not on the box.
+
+let SHAPES: List<string> = [
+  "terminator", "process", "decision", "data", "predefined-process", "preparation", "loop-start", "loop-end",
+  "manual-input", "manual-operation", "document", "stored-data", "database", "display", "parallel", "connector",
+  "off-page", "annotation"
+]
+
+// How far a shape's slanted or curved part comes in.
+fn slant(shape: string, w: i32, h: i32): i32 => match shape {
+  "data" => smaller(w / 4, h / 3),
+  "preparation" => smaller(w / 4, h / 2),
+  "loop-start" => smaller(w / 6, h / 3),
+  "loop-end" => smaller(w / 6, h / 3),
+  "manual-input" => h / 4,
+  "manual-operation" => smaller(w / 5, h / 2),
+  "document" => larger(2, h / 9),
+  "stored-data" => smaller(w / 8, h / 3),
+  "database" => larger(3, h / 8),
+  "display" => smaller(w / 5, h / 2),
+  "off-page" => h / 3,
+  _ => 0,
+}
+
+fn shapePath(shape: string, w: i32, h: i32): string {
+  let s = slant(shape, w, h)
+  let mid = h / 2
+  let half = w / 2
+  let r = smaller(w, h) / 2
+  return match shape {
+    "terminator" => "M ${r} 0 H ${w - r} A ${r} ${r} 0 0 1 ${w - r} ${r * 2} H ${r} A ${r} ${r} 0 0 1 ${r} 0 Z",
+    "decision" => "M ${half} 0 L ${w} ${mid} L ${half} ${h} L 0 ${mid} Z",
+    "data" => "M ${s} 0 H ${w} L ${w - s} ${h} H 0 Z",
+    "predefined-process" => "M 0 0 H ${w} V ${h} H 0 Z M 10 0 V ${h} M ${w - 10} 0 V ${h}",
+    "preparation" => "M ${s} 0 H ${w - s} L ${w} ${mid} L ${w - s} ${h} H ${s} L 0 ${mid} Z",
+    "loop-start" => "M ${s} 0 H ${w - s} L ${w} ${s} V ${h} H 0 V ${s} Z",
+    "loop-end" => "M 0 0 H ${w} V ${h - s} L ${w - s} ${h} H ${s} L 0 ${h - s} Z",
+    "manual-input" => "M 0 ${s} L ${w} 0 V ${h} H 0 Z",
+    "manual-operation" => "M 0 0 H ${w} L ${w - s} ${h} H ${s} Z",
+    "document" => "M 0 0 H ${w} V ${h - s} Q ${w - w / 4} ${h - 3 * s} ${half} ${h - s} Q ${w / 4} ${h + s} 0 ${h - s} Z",
+    "stored-data" => "M ${s} 0 H ${w} Q ${w - 2 * s} ${mid} ${w} ${h} H ${s} Q ${-s} ${mid} ${s} 0 Z",
+    "database" => "M 0 ${s} A ${half} ${s} 0 0 1 ${w} ${s} V ${h - s} A ${half} ${s} 0 0 1 0 ${h - s} Z M 0 ${s} A ${half} ${s} 0 0 0 ${w} ${s}",
+    "display" => "M 0 ${mid} L ${s} 0 H ${w - s} Q ${w + s} ${mid} ${w - s} ${h} H ${s} Z",
+    "parallel" => "M 0 0 H ${w} M 0 ${h} H ${w}",
+    "connector" => "M 0 ${mid} A ${half} ${mid} 0 0 1 ${w} ${mid} A ${half} ${mid} 0 0 1 0 ${mid} Z",
+    "off-page" => "M 0 0 H ${w} V ${h - s} L ${half} ${h} L 0 ${h - s} Z",
+    "annotation" => "M 10 0 H 0 V ${h} H 10",
+    _ => "M 0 0 H ${w} V ${h} H 0 Z",
+  }
+}
+
+// Has the shape an inside to fill? The other two are lines beside a text.
+fn isFilled(shape: string): bool => shape != "parallel" && shape != "annotation"
+
+// Where text fits.
+fn textBox(shape: string, w: i32, h: i32): Rect {
+  let s = slant(shape, w, h)
+  return match shape {
+    "terminator" => Rect(smaller(w, h) / 4, 0, w - smaller(w, h) / 2, h),
+    "decision" => Rect(w / 5, h / 5, w - 2 * (w / 5), h - 2 * (h / 5)),
+    "data" => Rect(s, 0, w - 2 * s, h),
+    "predefined-process" => Rect(12, 0, w - 24, h),
+    "preparation" => Rect(s / 2, 0, w - s, h),
+    "loop-start" => Rect(4, s / 2, w - 8, h - s / 2),
+    "loop-end" => Rect(4, 0, w - 8, h - s / 2),
+    "manual-input" => Rect(4, s, w - 8, h - s),
+    "manual-operation" => Rect(s / 2, 0, w - s, h),
+    "document" => Rect(4, 0, w - 8, h - 2 * s),
+    "stored-data" => Rect(s / 2, 0, w - s - s / 2, h),
+    "database" => Rect(4, 2 * s, w - 8, h - 3 * s),
+    "display" => Rect(s / 2, 0, w - s, h),
+    "connector" => Rect(w / 7, h / 7, w - 2 * (w / 7), h - 2 * (h / 7)),
+    "off-page" => Rect(4, 0, w - 8, h - s),
+    "annotation" => Rect(8, 0, w - 8, h),
+    _ => Rect(4, 0, w - 8, h),
+  }
+}
+
+fn rounded(value: f64): i32 => if value < 0.0 { -(i32)(-value + 0.5) } else { (i32)(value + 0.5) }
+
+// The ellipse with half axes `a` and `b`: how far the outline is from the box, at `from` px from the middle of the side.
+fn ellipseInset(a: i32, b: i32, from: i32): i32 {
+  if a <= 0 { return 0 }
+  let part = (f64)from / (f64)a
+  let inside = 1.0 - part * part
+  return if inside <= 0.0 { b } else { rounded((f64)b * (1.0 - Math.sqrt(inside))) }
+}
+
+// 4t(1-t) of `size`, for t = at / length: the height of a quadratic curve above its ends.
+fn bow(size: i32, at: i32, length: i32): i32 =>
+  if length <= 0 { 0 } else { rounded(4.0 * (f64)size * (f64)at * (f64)(length - at) / ((f64)length * (f64)length)) }
+
+// The point on the outline for a place `at` percent along a side, relative to the box.
+fn outlinePoint(shape: string, w: i32, h: i32, side: string, at: i32): Point {
+  let s = slant(shape, w, h)
+  let x = w * at / 100
+  let y = h * at / 100
+  let offX = absolute(2 * x - w)
+  let offY = absolute(2 * y - h)
+  if side == "top" {
+    return match shape {
+      "terminator" => Point(between(smaller(w, h) / 2, x, w - smaller(w, h) / 2), 0),
+      "decision" => Point(x, offX * h / larger(1, 2 * w)),
+      "data" => Point(between(s, x, w), 0),
+      "preparation" => Point(between(s, x, w - s), 0),
+      "loop-start" => Point(between(s, x, w - s), 0),
+      "manual-input" => Point(x, s - s * x / larger(1, w)),
+      "stored-data" => Point(between(s, x, w), 0),
+      "database" => Point(x, ellipseInset(w / 2, s, x - w / 2)),
+      "display" => Point(between(s, x, w - s), 0),
+      "connector" => Point(x, ellipseInset(w / 2, h / 2, x - w / 2)),
+      _ => Point(x, 0),
+    }
+  }
+  if side == "bottom" {
+    return match shape {
+      "terminator" => Point(between(smaller(w, h) / 2, x, w - smaller(w, h) / 2), smaller(w, h)),
+      "decision" => Point(x, h - offX * h / larger(1, 2 * w)),
+      "data" => Point(between(0, x, w - s), h),
+      "preparation" => Point(between(s, x, w - s), h),
+      "loop-end" => Point(between(s, x, w - s), h),
+      "manual-operation" => Point(between(s, x, w - s), h),
+      "document" => Point(x, if 2 * x >= w { h - s - bow(s, w - x, w - w / 2) } else { h - s + bow(s, x, w / 2) }),
+      "stored-data" => Point(between(s, x, w), h),
+      "database" => Point(x, h - ellipseInset(w / 2, s, x - w / 2)),
+      "display" => Point(between(s, x, w - s), h),
+      "connector" => Point(x, h - ellipseInset(w / 2, h / 2, x - w / 2)),
+      "off-page" => Point(x, h - s * offX / larger(1, w)),
+      _ => Point(x, h),
+    }
+  }
+  let left = side == "left"
+  // How far the outline is from the box on this side.
+  let inset = match shape {
+    "terminator" => ellipseInset(smaller(w, h) / 2, smaller(w, h) / 2, y - h / 2),
+    "decision" => offY * w / larger(1, 2 * h),
+    "data" => if left { s - s * y / larger(1, h) } else { s * y / larger(1, h) },
+    "preparation" => s * offY / larger(1, h),
+    "manual-operation" => s * y / larger(1, h),
+    "stored-data" => if left { s - bow(s, y, h) } else { bow(s, y, h) },
+    "display" => if left { s * offY / larger(1, h) } else { s - bow(s, y, h) },
+    "connector" => ellipseInset(h / 2, w / 2, y - h / 2),
+    _ => 0,
+  }
+  let low = match shape {
+    "loop-start" => s,
+    "manual-input" => if left { s } else { 0 },
+    "database" => s,
+    _ => 0,
+  }
+  let high = match shape {
+    "loop-end" => h - s,
+    "document" => h - s,
+    "database" => h - s,
+    "off-page" => h - s,
+    _ => h,
+  }
+  return Point(if left { inset } else { w - inset }, between(low, y, high))
+}

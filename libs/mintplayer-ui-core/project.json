@@ -19,6 +19,13 @@
         "packageRoot": "dist/{projectRoot}"
       }
     },
+    "polyglot": {
+      "command": "node tools/scripts/polyglot.mjs libs/mintplayer-ui-core",
+      "cache": false,
+      "metadata": {
+        "description": "Write the TypeScript of the Polyglot sources in pg/ into each entry's src/generated (#187). Takes under a second, so not cached."
+      }
+    },
     "codegen": {
       "executor": "nx:run-commands",
       "outputs": [
@@ -61,7 +68,8 @@
         ]
       },
       "dependsOn": [
-        "compile-components"
+        "compile-components",
+        "polyglot"
       ]
     },
     "build": {
