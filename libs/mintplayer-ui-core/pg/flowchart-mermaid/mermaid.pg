@@ -439,7 +439,7 @@ fn toText<D>(chart: Chart<D>, right: bool, shapeOf: (string) => string): string 
   let taken = Set<string>()
   for g in chart.groups { safeId(g.id, names, taken) }
   var out = if right { "flowchart LR\n" } else { "flowchart TB\n" }
-  out += level(chart, null, "  ", names, taken, shapeOf, 0)
+  out += level(chart, null, "  ", names, taken, shapeOf)
   for c in chart.connections {
     let from = safeId(c.source.block, names, taken)
     let to = safeId(c.target.block, names, taken)
@@ -462,17 +462,34 @@ fn toText<D>(chart: Chart<D>, right: bool, shapeOf: (string) => string): string 
   return out
 }
 
-fn level<D>(chart: Chart<D>, group: string?, indent: string, names: Map<string, string>, taken: Set<string>, shapeOf: (string) => string, depth: i32): string {
+// In the order of the document: a subgraph is written where its first block stands.
+fn level<D>(chart: Chart<D>, group: string?, indent: string, names: Map<string, string>, taken: Set<string>, shapeOf: (string) => string): string {
   var out = ""
+  let done = Set<string>()
   for b in chart.blocks {
-    if b.group == group { out += "${indent}${nodeText(safeId(b.id, names, taken), b.text, shapeOf(b.kind))}\n" }
-  }
-  if depth > chart.groups.count { return out }
-  for g in chart.groups {
-    if g.parent != group { continue }
-    out += "${indent}subgraph ${safeId(g.id, names, taken)}[\"${escaped(g.label)}\"]\n"
-    out += level(chart, g.id, indent + "  ", names, taken, shapeOf, depth + 1)
+    if b.group == group {
+      out += "${indent}${nodeText(safeId(b.id, names, taken), b.text, shapeOf(b.kind))}\n"
+      continue
+    }
+    let inner = childOf(chart, b.group, group)
+    if inner == null || !done.add(inner.id) { continue }
+    out += "${indent}subgraph ${safeId(inner.id, names, taken)}[\"${escaped(inner.label)}\"]\n"
+    out += level(chart, inner.id, indent + "  ", names, taken, shapeOf)
     out += "${indent}end\n"
   }
   return out
+}
+
+// The group right inside `outer` that holds `id`, at whatever depth. Null when `id` isn't in it.
+fn childOf<D>(chart: Chart<D>, id: string?, outer: string?): Group? {
+  var at = id
+  var steps = 0
+  while at != null && steps <= chart.groups.count {
+    let g = findGroup(chart, at)
+    if g == null { return null }
+    if g.parent == outer { return g }
+    at = g.parent
+    steps += 1
+  }
+  return null
 }

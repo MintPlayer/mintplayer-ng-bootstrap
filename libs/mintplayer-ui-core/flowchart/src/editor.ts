@@ -8,7 +8,7 @@ import * as doc from './generated/document';
 import { apply, chartAt, Draft, invert, type Edit } from './generated/edit';
 import { drawn, noJumps, Uprights, type Drawn } from './generated/line';
 import { Routes } from './generated/router';
-import { anchorOf, findNode, Kinds, portsOf, sceneOf, type Edge, type Node, type Scene } from './generated/scene';
+import { anchorOf, Kinds, portsOf, sceneOf, type Edge, type Node, type Scene } from './generated/scene';
 import { neighbour, outlineOf, type OutlineItem } from './generated/spatial';
 import { blockRecord, chartRecord, editRecord, FLOW_SHAPES, kindRecord, lanesRecord, parseFlowChart, plainBlock, plainChart, plainConnection, plainEdit, portRecord } from './json';
 import { flowMessages, type FlowMessages, type FlowRefusal } from './messages';
@@ -103,6 +103,14 @@ export interface FlowState {
   readonly settings: number;
 }
 
+/** A kind on its way from the palette, in client px. The surface under the pointer shows it and takes the drop. */
+export interface FlowCarry {
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly phase: 'over' | 'drop' | 'cancel';
+}
+
 export const FLOW_LEAST_ZOOM = 0.1;
 export const FLOW_MOST_ZOOM = 4;
 const IDLE: FlowMode = { type: 'idle' };
@@ -124,6 +132,8 @@ export class FlowEditor extends Machine<FlowState> {
   #marks: FlowMarks = {};
   readonly #marked = new Set<(marks: FlowMarks) => void>();
   readonly #edited = new Set<(edit: FlowEdit, chart: FlowChart) => void>();
+  readonly #seen = new Set<(view: View) => void>();
+  readonly #carried = new Set<(carry: FlowCarry) => void>();
 
   constructor(options: FlowEditorOptions = {}) {
     super({
@@ -208,7 +218,7 @@ export class FlowEditor extends Machine<FlowState> {
 
   // --- scenes and routes, worked out once per document ---
 
-  #scenes: { level: ChartRecord; scene: Scene; routes: Routes; uprights: Uprights; lines: Map<string, Drawn>; byId: Map<string, Node> } | null = null;
+  #scenes: { level: ChartRecord; scene: Scene; routes: Routes; uprights: Uprights; lines: Map<string, Drawn>; byId: Map<string, Node>; names: Map<string, string> } | null = null;
 
   #drawing(state: FlowState = this.snapshot) {
     const level = this.levelOf(state);
@@ -218,7 +228,7 @@ export class FlowEditor extends Machine<FlowState> {
     // Only what changed near a connection is looked at again; the result is that of routing everything.
     const routes = had?.routes ?? new Routes(scene);
     if (had) routes.update(scene);
-    this.#scenes = { level, scene, routes, uprights: new Uprights(scene, routes), lines: new Map(), byId: new Map(scene.nodes.map((n) => [n.id, n])) };
+    this.#scenes = { level, scene, routes, uprights: new Uprights(scene, routes), lines: new Map(), byId: new Map(scene.nodes.map((n) => [n.id, n])), names: new Map() };
     return this.#scenes;
   }
   sceneOf(state: FlowState): Scene {
@@ -383,26 +393,26 @@ export class FlowEditor extends Machine<FlowState> {
     return this.commit('add', draft, { select: { blocks: [block.id], connections: [] } }) ? block.id : null;
   }
 
-  /** Adds a block after an exit, connected to it. */
-  addAfter(from: FlowEnd, kind: string): string | null {
+  /** Adds a block after an exit, connected to it: at a place (its centre), or the next free one. */
+  addAfter(from: FlowEnd, kind: string, at?: FlowPoint): string | null {
     const node = this.node(from.block);
     const port = node && doc.findPort(node.ports, from.port);
     if (!node || !port) return null;
     const k = this.#kinds.find(kind);
     const rect = act.placeAfter(this.scene, anchorOf(node, port), k.width, k.height);
-    const block = this.blockOf(kind, { x: rect.centerX, y: rect.centerY });
+    const block = this.blockOf(kind, at ?? { x: rect.centerX, y: rect.centerY });
     const group = doc.findBlock(this.level, from.block)?.group;
     const draft = act.appended(this.level, this.#kinds, new doc.End(from.block, from.port), act.relaned(blockRecord({ ...block, ...(group && { group }) }), this.level.lanes), this.#line);
     return this.commit('add', draft, { select: { blocks: [block.id], connections: [] } }) ? block.id : null;
   }
 
   /** Puts a block into a connection: a new one of a kind, or one that is in the chart already. */
-  insertOn(connection: string, what: { kind: string; at?: FlowPoint } | { block: string }): string | null {
+  insertOn(connection: string, what: { kind: string; at?: FlowPoint } | { block: string; x: number; y: number }): string | null {
     let block: doc.Block<Data> | null;
     if ('block' in what) {
-      block = doc.findBlock(this.level, what.block);
-      // One that has connections of its own keeps them.
-      if (this.level.connections.some((c) => c.source.block === what.block || c.target.block === what.block)) return null;
+      const own = doc.findBlock(this.level, what.block);
+      if (!own || !this.isLoose(what.block)) return null;
+      block = act.relaned(new doc.Block(own.id, own.kind, Math.round(what.x), Math.round(what.y), own.width, own.height, own.text, own.data, own.tone, own.ports, own.group, own.lane, own.chart), this.level.lanes);
     } else {
       const line = this.edge(connection);
       if (!line) return null;
@@ -412,6 +422,11 @@ export class FlowEditor extends Machine<FlowState> {
     if (!block) return null;
     const draft = act.insertedOn(this.level, this.#kinds, connection, block);
     return this.commit('insert', draft, { select: { blocks: [block.id], connections: [] } }) ? block.id : null;
+  }
+
+  /** Has no connections, so it may go into one. */
+  isLoose(id: string): boolean {
+    return !this.level.connections.some((c) => c.source.block === id || c.target.block === id);
   }
 
   move(ids: readonly string[], dx: number, dy: number, join?: string): boolean {
@@ -524,6 +539,14 @@ export class FlowEditor extends Machine<FlowState> {
     const c = doc.findConnection(this.level, mode.connection);
     if (!c) return this.#messages.refused.missing;
     return mode.end === 'to' ? this.mayConnect(c.source, end, c.id) : this.mayConnect(end, c.target, c.id);
+  }
+
+  /** The chart with other bends in a connection: for a gesture, before the edit. */
+  bent(id: string, points: readonly FlowPoint[]): Draft<Data> {
+    const draft = new Draft<Data>(this.level);
+    const c = doc.findConnection(this.level, id);
+    if (c) draft.setConnection(new doc.Connection(c.id, c.source, c.target, c.label, c.line, c.stroke, c.arrow, points.map((p) => new doc.Point(p.x, p.y))));
+    return draft;
   }
 
   setConnection(id: string, patch: Partial<Omit<FlowConnection, 'id' | 'from' | 'to'>>, name: FlowEditName = 'connection', join?: string): boolean {
@@ -786,6 +809,27 @@ export class FlowEditor extends Machine<FlowState> {
     return look(this.snapshot.document, []);
   }
 
+  /** The label of a group that is unfolded. */
+  sceneFrame(id: string): string {
+    return this.scene.frames.find((f) => f.id === id)?.label ?? '';
+  }
+
+  /** Tells who shows the view about one that isn't committed yet: a pan or a zoom under way, once per frame. No render. */
+  showView(view: View): void {
+    [...this.#seen].forEach((listener) => listener(view));
+  }
+  onView(listener: (view: View) => void): () => void {
+    this.#seen.add(listener);
+    return () => this.#seen.delete(listener);
+  }
+  carry(carry: FlowCarry): void {
+    [...this.#carried].forEach((listener) => listener(carry));
+  }
+  onCarry(listener: (carry: FlowCarry) => void): () => void {
+    this.#carried.add(listener);
+    return () => this.#carried.delete(listener);
+  }
+
   // --- marks ---
 
   get marks(): FlowMarks {
@@ -805,8 +849,15 @@ export class FlowEditor extends Machine<FlowState> {
 
   /** "Decision, Pin 3 high?, yes to Set pin 5, no to Wait". */
   nameOf(id: string, state: FlowState = this.snapshot): string {
-    const { scene, byId } = this.#drawing(state);
-    const node = byId.get(id) ?? findNode(scene, id);
+    const { scene, byId, names } = this.#drawing(state);
+    const had = names.get(id);
+    if (had !== undefined) return had;
+    const name = this.#name(scene, byId, id);
+    names.set(id, name);
+    return name;
+  }
+  #name(scene: Scene, byId: ReadonlyMap<string, Node>, id: string): string {
+    const node = byId.get(id);
     if (!node) return '';
     const m = this.#messages;
     const exits = scene.edges.filter((e) => e.source.node === id).map((e) => ({ label: e.connection.label, target: byId.get(e.target.node)?.text ?? '' }));

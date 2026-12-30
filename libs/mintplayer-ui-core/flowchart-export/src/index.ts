@@ -35,12 +35,13 @@ function look(host: Element, options: FlowExportOptions) {
   const tone = (name: string) => new Tone(color(`var(--bs-${name}-bg-subtle)`), color(`var(--bs-${name})`), color(`var(--bs-${name}-text-emphasis)`));
   const tones = Object.fromEntries(['primary', 'secondary', 'success', 'danger', 'warning', 'info'].map((name) => [name, tone(name)]));
   const body = color('var(--bs-body-bg, white)');
+  const line = color('color-mix(in srgb, var(--bs-body-color, black) 70%, var(--bs-body-bg, white))');
   const colors = new Colors(
     options.background === null ? '' : options.background ?? body,
     color('var(--bs-body-color, black)'),
-    color('var(--bs-secondary-color, gray)'),
+    line,
     body,
-    color('var(--bs-secondary-color, gray)'),
+    line,
     color('var(--bs-border-color, silver)'),
     color('var(--bs-tertiary-bg, whitesmoke)'),
   );

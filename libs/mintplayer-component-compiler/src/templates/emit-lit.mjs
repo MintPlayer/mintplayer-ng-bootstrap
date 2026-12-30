@@ -19,7 +19,7 @@ const templateFunction = (src) => `${src.name[0].toLowerCase()}${src.name.slice(
 
 export function emitLit(src, { generator = GENERATOR, runtime, partials, components } = {}) {
   if (!runtime) throw new Error('emitLit: options.runtime must name the module that exports the props() directive');
-  const ctx = { src, locals: new Set(), refs: new Map(), uses: new Set(['html']), partials, imports: new Set(), components, composed: new Map() };
+  const ctx = { src, locals: new Set(), refs: new Map(), uses: new Set([src.svg ? 'svg' : 'html']), partials, imports: new Set(), components, composed: new Map(), svg: !!src.svg };
   const { root, host } = rootElement(src);
   // The inner mp-attrs node of a host-rooted template takes the host's forwarded attributes (takeHostAttrs).
   const target = host ? attrsTarget(src, root) : null;
@@ -66,7 +66,7 @@ export function emitLit(src, { generator = GENERATOR, runtime, partials, compone
     '',
     ...helpers,
     `export function ${name}({ ${destructure} }: ${type}): TemplateResult {`,
-    `  return html\`\n${body}  \`;`,
+    `  return ${src.svg ? 'svg' : 'html'}\`\n${body}  \`;`,
     '}',
     '',
   ].join('\n');

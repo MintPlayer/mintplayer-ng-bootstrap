@@ -12,6 +12,7 @@ export interface FlowMessages {
   readonly no: string;
 
   readonly chart: string;
+  readonly toolbar: string;
   readonly instructions: string;
   readonly empty: string;
   readonly palette: string;
@@ -56,7 +57,7 @@ export interface FlowMessages {
   readonly selectAll: string;
   readonly selectBefore: string;
   readonly selectAfter: string;
-  readonly align: Readonly<Record<'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom', string>>;
+  readonly align: Readonly<Record<'title' | 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom', string>>;
   readonly distributeAcross: string;
   readonly distributeDown: string;
   readonly group: string;
@@ -73,6 +74,9 @@ export interface FlowMessages {
   readonly tone: string;
   readonly noTone: string;
   readonly label: string;
+  readonly connections: string;
+  readonly goTo: (text: string) => string;
+  readonly lineTitle: string;
   readonly line: Readonly<Record<'orthogonal' | 'straight' | 'curved', string>>;
   readonly addBend: string;
   readonly removeBends: string;
@@ -100,6 +104,9 @@ export interface FlowMessages {
   readonly nothingToRedo: string;
   readonly copied: (count: number) => string;
   readonly notAChart: string;
+  /** The browser doesn't let the menu reach the clipboard. */
+  readonly copyByKey: string;
+  readonly pasteByKey: string;
   readonly cancelled: string;
 }
 
@@ -133,6 +140,7 @@ export const DEFAULT_FLOW_MESSAGES: FlowMessages = {
   no: 'no',
 
   chart: 'Flowchart',
+  toolbar: 'Flowchart tools',
   instructions:
     'Arrow keys go to the block on that side, N and P along the connections. Enter edits the text, C connects, plus adds a block, Alt with an arrow moves, Delete deletes. The outline has the same chart as a list.',
   empty: 'The chart is empty.',
@@ -183,7 +191,7 @@ export const DEFAULT_FLOW_MESSAGES: FlowMessages = {
   selectAll: 'Select all',
   selectBefore: 'Select all before',
   selectAfter: 'Select all after',
-  align: { left: 'Align left', center: 'Align centres', right: 'Align right', top: 'Align top', middle: 'Align middles', bottom: 'Align bottom' },
+  align: { title: 'Align', left: 'Align left', center: 'Align centres', right: 'Align right', top: 'Align top', middle: 'Align middles', bottom: 'Align bottom' },
   distributeAcross: 'Distribute across',
   distributeDown: 'Distribute down',
   group: 'Group',
@@ -200,6 +208,9 @@ export const DEFAULT_FLOW_MESSAGES: FlowMessages = {
   tone: 'Colour',
   noTone: 'No colour',
   label: 'Label',
+  connections: 'Connections',
+  goTo: (text) => `Go to ${text}`,
+  lineTitle: 'Line',
   line: { orthogonal: 'Right angles', straight: 'Straight', curved: 'Curved' },
   addBend: 'Add a bend',
   removeBends: 'Remove the bends',
@@ -225,6 +236,8 @@ export const DEFAULT_FLOW_MESSAGES: FlowMessages = {
   nothingToRedo: 'Nothing to redo',
   copied: (count) => (count === 1 ? 'Copied' : `Copied: ${count} blocks`),
   notAChart: 'What was pasted is not a flowchart.',
+  copyByKey: 'Use Ctrl+C or Ctrl+X to copy or cut.',
+  pasteByKey: 'Use Ctrl+V to paste.',
   cancelled: 'Cancelled',
 };
 
