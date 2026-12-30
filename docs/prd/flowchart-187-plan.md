@@ -10,23 +10,23 @@ for everything. The spikes come first; the sweep runs once, at the end; push onc
 | Q | PRD §9: Polyglot for all that computes; the wheel left to the design | yes |
 | S0 | Polyglot in this workspace: language, build, bundle | yes; the Nx target is M0's |
 | S1 | Compiler: SVG partials in the four fronts | yes: broken in Lit and Angular, and the fix works in both |
-| S2 | Surface: 500 blocks, 60 frames a second, sharp, right at each zoom | under way |
-| S3 | Router: under 4 ms a frame | |
-| S4 | Layout: ten charts that a person can read | |
-| S5 | Accessibility: a chart of ten blocks by screen reader alone, and by taps alone | |
+| S2 | Surface: 500 blocks, 60 frames a second, sharp, right at each zoom | yes |
+| S3 | Router: under 4 ms a frame | yes; built as the library's code |
+| S4 | Layout: ten charts that a person can read | yes in numbers; the owner's verdict on the pictures is open |
+| S5 | Accessibility: a chart of ten blocks by screen reader alone, and by taps alone | open: the owner, with M13 |
 | S6 | Export: SVG, PNG and print in three engines | yes, with two rules; Safari and Inkscape open |
-| M0 | PRD brought up to date with the spikes; the Polyglot project and its Nx target | |
-| M1 | Document, patches, inverse, `parseFlowChart`, `history` | |
-| M2 | `FlowEditor`: selection, clipboard, align, groups, lanes, sub-charts, rules, marks | |
-| M3 | Shapes, ports and the router | |
-| M4 | `flowchart-layout` | |
-| M5 | `pan-zoom`, and the hierarchy chart moved to it | |
-| M6 | Compiler fix (D16); the `flowchart` component: view, template, sheet, slots, culling | |
-| M7 | Editing with the pointer and by taps; context menu; text in place; snapping | |
-| M8 | Keyboard, names, announcements, outline | |
-| M9 | Palette and minimap | |
-| M10 | `flowchart-mermaid` and `flowchart-export` | |
-| M11 | Demos in Angular, React and Vue; docs; `CHANGELOG.md` | |
+| M0 | PRD brought up to date with the spikes; the Polyglot project and its Nx target | done |
+| M1 | Document, patches, inverse, `parseFlowChart`, `history` | done |
+| M2 | `FlowEditor`: selection, clipboard, align, groups, lanes, sub-charts, rules, marks | done |
+| M3 | Shapes, ports and the router | done |
+| M4 | `flowchart-layout` | done |
+| M5 | `pan-zoom`, and the hierarchy chart moved to it | done |
+| M6 | Compiler fix (D16); the `flowchart` component: view, template, sheet, slots, culling | done |
+| M7 | Editing with the pointer and by taps; context menu; text in place; snapping | done |
+| M8 | Keyboard, names, announcements, outline | done |
+| M9 | Palette and minimap | done |
+| M10 | `flowchart-mermaid` and `flowchart-export` | done |
+| M11 | Demos in Angular, React and Vue; docs; `CHANGELOG.md` | done |
 | M12 | The sweep, the bundle check and the pull request | |
 | M13 | The owner: NVDA, a real phone. Then Mercator, after the release | |
 

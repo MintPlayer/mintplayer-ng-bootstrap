@@ -107,6 +107,6 @@ export class FlowchartComponent {
     </bs-flowchart>
   `;
   protected readonly snippetMarksTs = dedent`
-    program.mark({ active: ['wait'], errors: { high: 'Pin 13 is in use.' } });
+    program.mark({ active: ['long'], errors: { high: 'Pin 13 is in use.' } });
   `;
 }

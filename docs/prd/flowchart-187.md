@@ -1,9 +1,9 @@
 # PRD — Flowchart editor (#187)
 
 Issue: [#187](https://github.com/MintPlayer/mintplayer-ng-bootstrap/issues/187) · Plan:
-[flowchart-187-plan.md](./flowchart-187-plan.md) · Status: **Draft, 2026-12-30.** Q1 and Q2 are answered (§9): as much
-as possible is written in Polyglot. A first probe of that ran ([S0](./spikes/issue-187/S0-polyglot.md)); the other spikes
-haven't, and no code is written.
+[flowchart-187-plan.md](./flowchart-187-plan.md) · Status: **Built, 2026-12-30**, M0 to M12 of the plan. Q1 and Q2 are answered (§9): as much
+as possible is written in Polyglot. Open, and the owner's: a screen reader and a real phone (S5), and whether the ten charts of
+S4 read well. Where the code differs from the first draft, this text was changed and says so.
 
 The issue is the list of requirements and is not repeated here. This document says how they are met, what was found in
 the code and in the literature, and what is still a guess.
@@ -172,8 +172,11 @@ One edit is a name and a list of patches, each of them add, remove or update on 
 ```ts
 interface FlowEdit { readonly name: 'move' | 'connect' | 'insert' | 'layout' | …; readonly patches: readonly FlowPatch[] }
 applyFlowEdit(chart, edit): FlowChart
-invertFlowEdit(chart, edit): FlowEdit
+invertFlowEdit(edit): FlowEdit
 ```
+
+A patch holds the item before and after, and its places in the document's order. So an edit can be inverted without the chart it was
+made on, and undo gives back the same document, order included.
 
 Inserting a block in a connection is one edit of four patches, so it is one undo step. `canChange(edit, chart)` returns `true`
 or the reason why not, as text that is shown and announced. It is asked for undo and redo too. `chartEdit` reports the edit
@@ -209,7 +212,8 @@ the rest is drawn as a plain elbow and routed after the drop. Parallel lines are
 **Layout.** Break cycles depth-first from the start block in document order; network simplex for the layers; median sweeps
 with swaps for the order; network simplex again for the coordinates. The *main path* follows the first exit of each block (an
 app can name another), and its connections weigh so much that it comes out straight. The other exits leave at the side by
-their port. Returning connections run in a lane kept free along the outside. A group is laid out first and then placed as one
+their port. A returning connection takes no part in the ordering: the router leads it round the blocks (S4: with a place of its own in
+each layer it pushed other branches aside). A group is laid out first and then placed as one
 block. Lanes limit where a block may stand across the direction of flow. It is one edit, so one undo step.
 
 ### 4.7 Pieces that become shared
@@ -218,7 +222,9 @@ block. Lanes limit where a block may stand across the direction of flow. It is o
 |---|---|---|
 | `ui-core/pan-zoom` | new maths; the pinch and wheel gesture out of the hierarchy chart | the hierarchy chart, moved over in this pull request |
 | `ui-core/history` | new | nothing yet |
-| `openAt(point)` and a long press in `context-menu` | the file manager's long press | the file manager, only if it stays a small change |
+
+`context-menu` stays as it is. The draft gave it an `openAt(point)` and a long press; the flowchart draws its own menu inside its root
+instead, as the dock and the file manager do, because the menu's pages ("Connect", then the targets) are the chart's state.
 
 ### 4.8 Input
 
@@ -232,6 +238,9 @@ block. Lanes limit where a block may stand across the direction of flow. It is o
 | Waypoint | drag the line | *Add a bend*, tap the place | in the connection's menu, arrows move it |
 | Select several | rubber band | *Select several* in the toolbar | Shift+arrows, Ctrl+A |
 | Pan, zoom | wheel, drag, pinch | buttons, a tap in the minimap | Ctrl+arrows, `+`, `-`, `0`, with Ctrl |
+
+As built: in the palette a finger scrolls the list, so there it is a tap on the kind and a tap on the place; dragging from it is for a
+mouse or a pen. On the chart a finger drags only a block that is selected already, and pans otherwise. Ctrl+arrows pan.
 
 The keys are a proposal; S5 checks them against screen readers and the browsers' own shortcuts. A single letter works
 only while the surface has focus (2.1.4).
@@ -294,12 +303,12 @@ direction on the screen. All texts go through `messages`, with functions for the
 
 | What | Limit | Measured in |
 |---|---|---|
-| Drag or pan, 500 blocks and 700 connections, desktop | 95 % of the frames within 16.7 ms | S2 |
-| Routes during a drag, 100 blocks | under 4 ms a frame | S3 |
+| Drag or pan, 500 blocks and 700 connections, desktop | 95 % of the frames within 16.7 ms: **16.7**, on the real component | S2, M12 |
+| Routes during a drag, 100 blocks | under 4 ms a frame: **3.6** | S3 |
 | Marks | 60 a second, no `view()` run | S2 |
-| Layout of 500 blocks | under 1 s; under 100 ms for 50 | S4 |
+| Layout of 500 blocks | under 1 s; under 100 ms for 50: **0.3 s and 4 ms** | S4 |
 | Server rendering of 500 blocks and 700 connections | under 500 ms | S3 |
-| Generated TypeScript against hand-written, router and layout | at most 1.5 times slower | S3, S4 |
+| Generated TypeScript against hand-written, router and layout | at most 1.5 times slower: **not measured**; the limits above are met, so it decides nothing | |
 | An app that doesn't use the layout, Mermaid or the export | no byte of them in its bundle | M12 |
 
 ## 7. Not in this pull request

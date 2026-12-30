@@ -25,7 +25,7 @@ const [editor] = useState(() => new FlowEditor({
 const MARKS_SOURCE = `<BsFlowchart editor={program} aria-label="Blink"
   block={({ block }) => <span>{block.text} <small>{block.data.detail}</small></span>} />
 
-program.mark({ active: ['wait'], errors: { high: 'Pin 13 is in use.' } });`;
+program.mark({ active: ['long'], errors: { high: 'Pin 13 is in use.' } });`;
 
 export function FlowchartPage() {
   const [editor] = useState(() => new FlowEditor({ chart: FAN, layout: layeredLayout }));

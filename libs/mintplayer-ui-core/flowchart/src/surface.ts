@@ -344,6 +344,14 @@ export class FlowSurface {
     surface.addEventListener('gesturestart', (event) => event.preventDefault(), options);
     on(this.#host, 'click', (event) => this.#click(event));
     on(this.#host, 'keydown', (event) => this.#keydown(event));
+    // On the document: a drag may begin while nothing in the chart has the focus.
+    this.#host.ownerDocument.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !this.#gesture || this.#gesture.type === 'press') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.#abandon();
+      this.#editor.say(this.#editor.messages.cancelled);
+    }, { ...options, capture: true });
     on(this.#host, 'keyup', (event) => {
       // A move by key is one undo step from the press to the release.
       if (event.key === 'Alt' || event.key.startsWith('Arrow')) this.#editor.seal();
@@ -1153,11 +1161,6 @@ export class FlowSurface {
     const arrow = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' } as const)[event.key];
     const connecting = mode.type === 'connect' || mode.type === 'reconnect';
     if (event.key === 'Escape') {
-      if (this.#gesture && this.#gesture.type !== 'press') {
-        this.#abandon();
-        editor.say(editor.messages.cancelled);
-        return true;
-      }
       if (mode.type === 'several') editor.setMode({ type: 'idle' });
       else if (!editor.cancel()) {
         if (!selection.blocks.length && !selection.connections.length) return false;

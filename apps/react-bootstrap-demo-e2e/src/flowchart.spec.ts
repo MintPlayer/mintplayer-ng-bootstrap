@@ -5,7 +5,7 @@ import { expect, Locator, Page, test } from '@playwright/test';
 const area = (page: Page, id: string) => page.getByTestId(id);
 const block = (page: Page, name: RegExp) => area(page, 'editor').locator('.flow-surface').getByRole('group', { name });
 const outline = (page: Page) => area(page, 'editor').getByRole('region', { name: 'Outline' });
-const names = (page: Page) => outline(page).locator('[data-flow-go]').allInnerTexts();
+const names = (page: Page) => outline(page).locator('[data-flow-go] > span:first-child').allInnerTexts();
 
 const middle = async (of: Locator) => {
   const b = (await of.boundingBox())!;
@@ -22,11 +22,11 @@ test.describe('flowchart (#187)', () => {
     await page.goto('/advanced/flowchart');
     await expect(area(page, 'editor').locator('.flowchart[data-mp-hydrated]')).toBeVisible({ timeout: 15_000 });
     await area(page, 'editor').evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    await still(block(page, /Fan on/));
+    await still(block(page, /^Process, Fan on/));
   });
 
   test('a drag moves a block with its lines, and undo puts it back', async ({ page }) => {
-    const of = block(page, /Fan off/);
+    const of = block(page, /^Process, Fan off/);
     const from = await middle(of);
     const lines = () => area(page, 'editor').locator('.flow-line path').first().evaluate((p) => p.closest('svg')!.innerHTML);
     const before = await lines();
@@ -43,7 +43,7 @@ test.describe('flowchart (#187)', () => {
   });
 
   test('Escape during a drag leaves everything where it was', async ({ page }) => {
-    const of = block(page, /Fan off/);
+    const of = block(page, /^Process, Fan off/);
     const from = await middle(of);
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -54,7 +54,7 @@ test.describe('flowchart (#187)', () => {
   });
 
   test('by keyboard: add a connected block, type its text, go on to the next', async ({ page }) => {
-    await block(page, /Fan on/).focus();
+    await block(page, /^Process, Fan on/).focus();
     await page.keyboard.press('+');
     await expect(page.getByRole('menu')).toBeVisible();
     await page.keyboard.press('ArrowDown');
@@ -67,7 +67,7 @@ test.describe('flowchart (#187)', () => {
     await expect(field).toBeFocused();
     await field.fill('Blow');
     await page.keyboard.press('Enter');
-    await expect(block(page, /Blow/)).toBeFocused();
+    await expect(block(page, /^Process, Blow/)).toBeFocused();
     expect(await names(page)).toContain('Blow');
   });
 
@@ -106,7 +106,7 @@ test.describe('flowchart (#187)', () => {
     await expect(program.locator('.flow-block', { hasText: '1000 ms' })).toHaveCount(1);
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await expect(program.locator('.flow-block[data-active]')).toHaveCount(1);
-    await program.getByRole('group', { name: /LED on/ }).focus();
+    await program.getByRole('group', { name: /^Set a pin, LED on/ }).focus();
     await page.keyboard.press('Alt+ArrowRight');
     await expect(program.getByText('Stop the program first.').first()).toBeAttached();
     await page.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -118,7 +118,7 @@ test.describe('flowchart (#187)', () => {
     await expect(chart.getByRole('button', { name: 'Undo' })).toHaveCount(0);
     await page.getByRole('checkbox', { name: 'View only' }).uncheck();
     await expect(chart.getByRole('button', { name: 'Undo' })).toBeDisabled();
-    await chart.getByRole('group', { name: /Fan on/ }).focus();
+    await chart.getByRole('group', { name: /^Process, Fan on/ }).focus();
     await page.keyboard.press('Alt+ArrowRight');
     await expect(chart.getByRole('button', { name: 'Undo' })).toBeEnabled();
   });

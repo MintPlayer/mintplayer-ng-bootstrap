@@ -125,10 +125,16 @@ export const flowchartPaletteCore = defineCore<FlowPartInputs, PartState, { view
       if (event.detail === 0) editor.add(kind);
       else editor.setMode(mode.type === 'place' && mode.kind === kind ? { type: 'idle' } : { type: 'place', kind });
     }, { signal });
+    // On the document: Safari gives a pressed button no focus.
+    host.ownerDocument.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !press?.dragging) return;
+      end('cancel', { clientX: 0, clientY: 0 });
+      event.preventDefault();
+      event.stopPropagation();
+    }, { signal, capture: true });
     host.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && (press?.dragging || api.state().editor.snapshot.mode.type === 'place')) {
-        if (press?.dragging) end('cancel', { clientX: 0, clientY: 0 });
-        else api.state().editor.cancel();
+      if (event.key === 'Escape' && api.state().editor.snapshot.mode.type === 'place') {
+        api.state().editor.cancel();
         event.preventDefault();
         return;
       }

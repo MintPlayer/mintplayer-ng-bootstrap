@@ -62,7 +62,7 @@ const editor = new FlowEditor({
 const MARKS_SOURCE = `<BsFlowchart :editor="program" aria-label="Blink">
   <template #block="{ block }">{{ block.text }} <small>{{ block.data.detail }}</small></template>
 </BsFlowchart>`;
-const MARKS_TS_SOURCE = `program.mark({ active: ['wait'], errors: { high: 'Pin 13 is in use.' } });`;
+const MARKS_TS_SOURCE = `program.mark({ active: ['long'], errors: { high: 'Pin 13 is in use.' } });`;
 </script>
 
 <template>
