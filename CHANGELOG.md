@@ -18,7 +18,7 @@ breaking change is a major. (2.20.0 and 2.21.0 broke `^2.x` consumers in a minor
   is shown and announced. `editor.mark({ active, errors })` marks a running program without a render. It works with a mouse, by taps
   alone and by keyboard, and the outline does all of it as a list, for a screen reader. Without JavaScript the whole chart is
   there to read.
-  New in `@mintplayer/ui-core`: `flowchart-layout` (`layeredLayout`), `flowchart-mermaid` (`parseMermaid`, `toMermaid`),
+  New in `@mintplayer/ui-core`: `flowchart-layout` (`layeredLayout`, which gives a Reflow button), `flowchart-mermaid` (`parseMermaid`, `toMermaid`),
   `flowchart-export` (`toSvg`, `toPng`, `printFlowChart`), `history` and `pan-zoom`. An app that doesn't import them ships none of it.
 - **Component compiler: a partial inside an `<svg>`** is now made in the SVG namespace in Angular and Lit, where it used to draw nothing. A
   partial used both inside and outside an `<svg>` is refused.

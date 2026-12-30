@@ -68,18 +68,18 @@ export function FlowchartPage() {
         <summary>Keyboard and touch</summary>
         <ul className="mb-2">
           <li><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd>: the nearest block in that direction</li>
-          <li><kbd>Alt</kbd>+arrow: move the selected blocks, or a selected bend</li>
+          <li><kbd>Alt</kbd>+arrow: move the selected blocks, or a selected bend; with <kbd>Shift</kbd> five steps at once</li>
           <li><kbd>Shift</kbd>+arrow: add the next block to the selection</li>
           <li><kbd>Space</kbd>: add the block to the selection, or take it out</li>
           <li><kbd>Enter</kbd> or <kbd>F2</kbd>: type the text (or unfold a group)</li>
           <li><kbd>+</kbd>: add a block after this one, connected</li>
           <li><kbd>C</kbd>: connect: arrows choose the other block, <kbd>Enter</kbd> connects, <kbd>Escape</kbd> stops</li>
-          <li><kbd>L</kbd>: the block's connections</li>
+          <li><kbd>N</kbd> / <kbd>P</kbd>: along the connections, to the next or the previous block</li>
           <li><kbd>Shift</kbd>+<kbd>F10</kbd> or the menu key: everything that can be done here</li>
           <li><kbd>Delete</kbd>: delete</li>
           <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd>: undo, redo</li>
           <li><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> / <kbd>D</kbd>: copy, cut, paste, duplicate</li>
-          <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>: zoom in, zoom out, 100 %; <kbd>Shift</kbd>+<kbd>1</kbd> shows everything</li>
+          <li><kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd>: zoom in, zoom out, show everything; <kbd>Ctrl</kbd>+arrow moves the view</li>
         </ul>
         <p className="mb-0">With a finger: tap a block to select it and tap <strong>+</strong> to add the next one; tap a kind in the palette and then a place; drag a selected block to move it, or anywhere else to pan; pinch to zoom; hold for the menu.</p>
       </details>

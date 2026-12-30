@@ -26,7 +26,7 @@ import { layeredLayout } from '@mintplayer/ui-core/flowchart-layout';
 const editor = new FlowEditor({
   chart,                                  // plain JSON
   kinds: [{ kind: 'set-pin', label: 'Set a pin', shape: 'process', ports: [...] }],
-  canConnect: (from, to) => to.kind !== 'start' || 'Nothing can lead to the start.',
+  canConnect: (from, to) => to.block.kind !== 'start' || 'Nothing can lead to the start.',
   layout: layeredLayout,                  // leave it out and it is not shipped
 });
 
@@ -35,7 +35,7 @@ editor.mark({ active: ['b7'] });          // 60 times a second: no document chan
 
 ```html
 <bs-flowchart [editor]="editor" (chartEdit)="save($event)">
-  <ng-template bsFlowBlock let-block>…</ng-template>
+  <ng-template bsFlowchartBlock let-block="block">…</ng-template>
 </bs-flowchart>
 <bs-flowchart-palette [editor]="editor" />
 <bs-flowchart-minimap [editor]="editor" />
@@ -148,7 +148,7 @@ interface FlowChart {
   version: 1;
   blocks: FlowBlock[];             // id, kind, x, y, width, height, text, tone?, data?, ports?, group?, lane?, chart?
   connections: FlowConnection[];   // id, from: {block, port}, to: {block, port}, label?, line?, waypoints?
-  groups: FlowGroup[];             // id, label, folded?, parent?
+  groups?: FlowGroup[];            // id, label, folded?, parent?
   lanes?: FlowLanes;               // direction, and an ordered list of { id, label, size }
 }
 ```
@@ -216,6 +216,11 @@ their port. A returning connection takes no part in the ordering: the router lea
 each layer it pushed other branches aside). A group is laid out first and then placed as one
 block. Lanes limit where a block may stand across the direction of flow. It is one edit, so one undo step.
 
+**The Reflow button** does this for the whole chart. It is in the toolbar of each chart that can be changed and has a layout, also while
+something is selected (owner, 2026-12-30): after a drag the dragged block is selected, and that is when it is wanted. It shows its name,
+since no icon explains it, and says so when everything is in its place already. With several blocks selected, the menu has "Reflow the
+selection".
+
 ### 4.7 Pieces that become shared
 
 | Piece | From | Also used by |
@@ -242,7 +247,8 @@ instead, as the dock and the file manager do, because the menu's pages ("Connect
 As built: in the palette a finger scrolls the list, so there it is a tap on the kind and a tap on the place; dragging from it is for a
 mouse or a pen. On the chart a finger drags only a block that is selected already, and pans otherwise. Ctrl+arrows pan.
 
-The keys are a proposal; S5 checks them against screen readers and the browsers' own shortcuts. A single letter works
+Further keys: N and P go along the connections, Shift+F10 opens the menu, Ctrl+0 shows the whole chart, Alt+Shift+arrows take five
+steps. The keys are a proposal; S5 checks them against screen readers and the browsers' own shortcuts. A single letter works
 only while the surface has focus (2.1.4).
 
 - **Ports.** A press belongs to the nearest port within 12 CSS px, worked out in screen px, so the drawn dot can be small and
@@ -309,7 +315,7 @@ direction on the screen. All texts go through `messages`, with functions for the
 | Layout of 500 blocks | under 1 s; under 100 ms for 50: **0.3 s and 4 ms** | S4 |
 | Server rendering of 500 blocks and 700 connections | under 500 ms | S3 |
 | Generated TypeScript against hand-written, router and layout | at most 1.5 times slower: **not measured**; the limits above are met, so it decides nothing | |
-| An app that doesn't use the layout, Mermaid or the export | no byte of them in its bundle | M12 |
+| An app that doesn't use the layout, Mermaid or the export | no byte of them in its bundle: **so** | M12 |
 
 ## 7. Not in this pull request
 
@@ -348,9 +354,12 @@ four fronts, stands. It now says "in TypeScript, written by hand or generated fr
   input; the router on fixed cases, and the same input twice; layout on the ten charts of S4; Mermaid there and back;
   the pan-zoom maths at 10 %, 100 % and 400 %; JSON to records and back,
   with an app's `data` untouched; the history, also with refusals.
-- **Core:** the gestures; Escape puts the DOM back; a refusal does too; `reattach.spec.ts` with a drag under way.
+- **Core:** keys, text, menus and marks; `reattach.spec.ts` with an open menu and a text being typed. jsdom has no layout, so gestures are
+  tested in the browser.
 - **`flowchart.aria.spec.ts`:** names, roles and states after edits too, and the outline.
 - **Compiler:** an SVG partial in the four fronts, and the refusal of a mixed one.
-- **e2e:** drag at 25 % and 400 %, pinch, tap to connect, the whole chart by keyboard, no JavaScript, hydration without a
-  difference, copy between two charts.
+- **e2e, the same file in three demos:** a drag and its undo, Escape during a drag, Reflow, adding and typing by keyboard, a kind placed by
+  two clicks, the outline, Mermaid both ways, a running program that refuses changes, view only. Without JavaScript: in Angular.
+- **Tried once in a browser, not automated:** pinch, long press, resize, a bend, dragging from a port, copy and paste, 500 blocks.
+- **Not tried:** a drag at 400 %, copy between two charts.
 - **By hand (owner):** NVDA, and a real phone.

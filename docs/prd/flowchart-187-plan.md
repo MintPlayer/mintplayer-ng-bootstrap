@@ -2,7 +2,7 @@
 
 PRD: [flowchart-187.md](./flowchart-187.md)
 
-Status: **Draft, 2026-12-30. S0, S1 and S6 have run; S2 is under way.** Branch `feat/flowchart-187`, from `master` at `5cb64ef29`. One pull request
+Status: **M0 to M12 are done, 2026-12-30.** Open is M13, with S5 and the verdict on S4: the owner. Branch `feat/flowchart-187`, from `master` at `5cb64ef29`. One pull request
 for everything. The spikes come first; the sweep runs once, at the end; push once.
 
 | Milestone | Scope | Done |
@@ -27,7 +27,7 @@ for everything. The spikes come first; the sweep runs once, at the end; push onc
 | M9 | Palette and minimap | done |
 | M10 | `flowchart-mermaid` and `flowchart-export` | done |
 | M11 | Demos in Angular, React and Vue; docs; `CHANGELOG.md` | done |
-| M12 | The sweep, the bundle check and the pull request | |
+| M12 | The sweep, the bundle check and the pull request | done: #524 |
 | M13 | The owner: NVDA, a real phone. Then Mercator, after the release | |
 
 ## Spikes
@@ -171,10 +171,10 @@ that chart's own. Its existing pinch and gesture specs must pass unchanged.
 `flowchart.component.ts`, `flowchart.core.ts`, `flowchart.view.vue`, `flowchart.scoped.scss`. The manifest lists the Bootstrap
 partials the markup uses and nothing more. `:style` is bound in the template, since the bags refuse it.
 
-**M7** The gestures use `DragGesture`. `context-menu` gets `openAt(point)` and a long press. Every row of §4.8's second and third column
+**M7** The gestures use `DragGesture`. `context-menu` stayed as it is: the flowchart draws its own menu (PRD §4.7). Every row of §4.8's second and third column
 is in this milestone, not left for later.
 
-**M8** `spatial.pg`: the nearest block in a direction. `outline.pg`: what is said about each block. The outline component. The messages.
+**M8** `spatial.pg`: the nearest block in a direction. What is said about each block. The outline component. The messages.
 
 **M9** The palette and the minimap. A drag from the palette ends on another component, so the editor holds the drag: the surface
 that is under the pointer takes the drop.
